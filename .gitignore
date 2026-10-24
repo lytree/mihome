@@ -1,0 +1,17 @@
+## .NET build output
+bin/
+obj/
+*.user
+*.suo
+
+## Rider / VS
+.idea/
+.vs/
+
+## Local credentials / caches
+auth.json
+.cache/
+miot-spec-cache/
+
+## WorkBuddy
+.workbuddy/memory/

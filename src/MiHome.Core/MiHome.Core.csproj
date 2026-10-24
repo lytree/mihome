@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>MiHome</RootNamespace>
+    <AssemblyName>MiHome.Core</AssemblyName>
+    <Description>小米米家（MIoT）设备接入库：米家云 API、MIoT-Spec 解析、局域网 miIO 协议。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 领域数据表：型号适配规则、型号定制、多语言词条、具名模板 -->
+    <EmbeddedResource Include="Data\*.json" />
+  </ItemGroup>
+
+</Project>
