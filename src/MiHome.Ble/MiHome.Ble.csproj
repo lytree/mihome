@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>MiHome.Ble</RootNamespace>
+    <Description>小米米家 BLE 接入：MiBeacon 广播解析（含 v2–v5 加密）与 Mi Service GATT 客户端</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MiHome.Core\MiHome.Core.csproj" />
+  </ItemGroup>
+
+</Project>

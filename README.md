@@ -15,6 +15,8 @@
 - **模板引擎**：数据表里的表达式模板需要一个 Jinja 子集解释器
 - **本地自检**：`mihome doctor` 一次看清凭据 / 规格缓存 / 局域网 / 中枢网关哪里不通
 - **MCP Server**：16 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
+- **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
+  v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
 
 ```
 MiHome.sln
@@ -32,14 +34,15 @@ MiHome.sln
 │  ├─ Data/               领域数据表（嵌入资源）
 │  └─ Json/               JSON 助手
 ├─ src/MiHome.Cli         命令行工具 mihome
+├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
-├─ tests/MiHome.Tests     xUnit 测试（239 个用例）
+├─ tests/MiHome.Tests     xUnit 测试（264 个用例）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
 ```
 
 ```bash
 dotnet build            # 构建全部项目
-dotnet test             # 239 个用例
+dotnet test             # 264 个用例
 ```
 
 > `tools/MiHomeDataGen.cs` 是 .NET 10 的 **file-based app**：没有 csproj、不进 sln，
@@ -486,6 +489,13 @@ dotnet test
   `devListChange` 增量增删（新增带详情并补订阅、未返回即移除）、
   属性 / 事件推送进事件流、场景动作组本地列表与执行、网关不回复时的超时报错、
   断线后自动重连并补订阅已知设备
+- `MiBeaconCryptoTests`：手工 CCM-CTR 与平台 `AesCcm` **对拍**（保证跳标签路径正确）、
+  错 key 抛异常、12 字节旧 key 的补齐规则
+- `MiBeaconParserTests`：4 个 v5 加密**真实抓包黄金向量**（取自 HA `xiaomi_ble` 公开测试数据，
+  CGG1 / CGDK2 / LYWSD03MMC / MJWSD06MMC）解出预期温湿度、无 key / 错 key 的状态区分、
+  v3 旧版帧识别与垃圾过滤、明文帧（温度 / 按键事件 / 电量电压 / 未知 object 保留）、
+  mesh 帧只标记不解析、帧内 MAC 与广播源不一致被拒、capability 字节偏移
+- `MiServiceClientTests`：假 GATT 连接验证 Product ID / Version / Device ID 读取、token 写入与长度校验
 
 ---
 
@@ -504,6 +514,7 @@ dotnet test
 | 场景本地判定 | 只比对 id，不解析场景内容。网关存的是 id 列表，云端存的是 id+名称，两边靠 id 对齐，避免复制一份场景编排逻辑 |
 | MIPS 主题解析 | 不依赖主题前缀判断设备：载荷里总有 `did`，主题只在缺失时兜底。不同固件对 `master/` 广播主题的改写方式不一致，靠主题匹配很容易踩坑 |
 | 通道抽象 | 只统一 `get/set/action`，不抽象「设备类型」。推送走独立的 `IDeviceEventSource`，云 MQTT 与中枢网关 MQTT 都已实现 |
+| BLE 覆盖范围 | 广播链路（MiBeacon 全量解析 + v2–v5 解密）是 BLE 设备的主要数据来源，全量实现并用真实抓包做黄金向量；GATT 控制链路只实现 Mi Service 的身份读取与平台抽象（`IBleGattConnection`），标准认证（SDS）涉及 ECDH 协商未实现——没有认证的 GATT 读写会被固件拒绝，宁缺毋滥 |
 | 本地通道失败缓存 | MCP 侧记住上次失败原因：没证书时立刻返回「未配置」，不让每个工具都白等一次连接超时；诊断类工具每次都重新实测，避免修好证书后仍被缓存挡住 |
 | 设备列表变更 | `devListChange` 载荷是 did 列表而非完整设备表，收到后按 did 再查一次（带 `filter`）。「请求了但没返回」才判移除，网关忽略 filter 时不会误删 |
 | 日志 | 用 `MiioClient.Log` 回调，库本身不依赖任何日志框架 |
