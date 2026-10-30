@@ -885,6 +885,76 @@ public sealed class PlatformService : IAsyncDisposable
         }
     }
 
+    // ---------------------------------------------------------------- 历史采样
+
+    /// <summary>
+    /// 采样一次：读取在线设备的关键数值，返回可落盘的历史点。
+    /// </summary>
+    /// <remarks>
+    /// 复用列表页那套批量读值（每台设备一次请求），不逐属性读：
+    /// 采样间隔以分钟计，没必要为了画曲线把云端打出限流。
+    /// </remarks>
+    public async Task<IReadOnlyList<DeviceSample>> SampleAsync(CancellationToken cancellationToken)
+    {
+        await EnsureLoadedAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        var dids = _devices
+            .Where(d => !string.IsNullOrEmpty(d.Did))
+            .Where(d => _options.Demo || d.IsOnline != false)
+            .Select(d => d.Did!)
+            .Take(40)
+            .ToList();
+
+        if (dids.Count == 0)
+        {
+            return Array.Empty<DeviceSample>();
+        }
+
+        if (!_options.Demo)
+        {
+            try
+            {
+                await ReadValuesAsync(dids, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "采样读值失败");
+            }
+        }
+
+        return dids
+            .Select(did => new DeviceSample(did, BuildSamplePoints(did)))
+            .Where(sample => sample.Values.Count > 0)
+            .ToList();
+    }
+
+    private IReadOnlyList<HistoryValue> BuildSamplePoints(string did)
+    {
+        var spec = FindSpec(did);
+        if (spec is null)
+        {
+            return Array.Empty<HistoryValue>();
+        }
+
+        var values = Snapshot(did);
+        var points = new List<HistoryValue>();
+
+        foreach (var property in ControlModel.SelectChartable(spec))
+        {
+            var key = ControlModel.PropertyKey(property.Service.Iid, property.Iid);
+            var value = values.TryGetValue(key, out var byKey)
+                ? byKey
+                : values.TryGetValue(property.Name, out var byName) ? byName : null;
+
+            if (value is not null && RuleEngine.TryNumber(value, out var number) && double.IsFinite(number))
+            {
+                points.Add(new HistoryValue(key, number));
+            }
+        }
+
+        return points;
+    }
+
     // ---------------------------------------------------------------- 场景
 
     /// <summary>场景列表（本地可执行的会标注）。</summary>

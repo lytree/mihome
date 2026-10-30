@@ -21,6 +21,15 @@ public sealed class PlatformOptions
     /// <summary>是否订阅设备推送（云 MQTT / 中枢网关）。</summary>
     public bool EnablePush { get; init; } = true;
 
+    /// <summary>是否定时采样设备数值并保存历史（画趋势图用）。</summary>
+    public bool EnableHistory { get; init; } = true;
+
+    /// <summary>历史采样间隔。</summary>
+    public TimeSpan HistoryInterval { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>历史保留天数。</summary>
+    public int HistoryDays { get; init; } = 7;
+
     /// <summary>演示模式：使用内置示例设备，不访问米家云。</summary>
     public bool Demo { get; init; }
 

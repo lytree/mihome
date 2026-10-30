@@ -12,6 +12,9 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
         var lan = true;
         var central = true;
         var push = true;
+        var history = true;
+        var historyInterval = TimeSpan.FromMinutes(5);
+        var historyDays = 7;
         var verbose = false;
 
         for (var i = 0; i < args.Length; i++)
@@ -42,6 +45,23 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
                 case "--no-push":
                     push = false;
                     break;
+                case "--no-history":
+                    history = false;
+                    break;
+                case "--history-interval":
+                    if (int.TryParse(Next(args, ref i), out var seconds))
+                    {
+                        historyInterval = TimeSpan.FromSeconds(Math.Clamp(seconds, 10, 3600));
+                    }
+
+                    break;
+                case "--history-days":
+                    if (int.TryParse(Next(args, ref i), out var days))
+                    {
+                        historyDays = Math.Clamp(days, 1, 90);
+                    }
+
+                    break;
                 case "--verbose":
                 case "-v":
                     verbose = true;
@@ -62,6 +82,9 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
                 EnableLan = lan,
                 EnableCentral = central,
                 EnablePush = push,
+                EnableHistory = history,
+                HistoryInterval = historyInterval,
+                HistoryDays = historyDays,
                 Verbose = verbose,
             },
             false);
@@ -83,12 +106,16 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
               --no-lan          不装配局域网 miIO 通道
               --no-central      不装配中枢网关本地通道
               --no-push         不订阅设备推送（云 MQTT / 中枢网关）
+              --no-history      不做历史采样（不生成趋势图数据）
+              --history-interval <秒>  历史采样间隔（默认 300，范围 10–3600）
+              --history-days <天>      历史保留天数（默认 7，范围 1–90）
           -v, --verbose         打印通道路由调试日志
           -h, --help            显示帮助
 
         说明:
           首次使用在页面扫码登录；已登录凭据会被核心库自动续期。
           云推送需要先在命令行执行 `mihome login --oauth`，中枢网关本地控制需要 `mihome central cert`。
+          历史曲线按采样间隔写入「数据目录/history」，只保留数值型属性。
         """);
     }
 

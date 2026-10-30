@@ -49,6 +49,8 @@ const state = {
   panelDid: null,
   panel: null,
   panelCache: {},
+  history: null,
+  historyHours: 24,
   editing: false,
   search: '',
   room: '',
@@ -457,6 +459,7 @@ function devicesHtml() {
 async function openPanel(did) {
   state.panelDid = did;
   state.editing = false;
+  state.history = null;
   drawerEl.classList.remove('hidden');
   drawerEl.innerHTML = `<div class="drawer-body"><div class="empty" style="margin-top:20px"><b>正在读取设备状态…</b>${esc(displayName(did))}</div></div>`;
 
@@ -465,6 +468,7 @@ async function openPanel(did) {
     state.panel = panel;
     state.panelCache[did] = panel;
     renderPanel();
+    loadHistory(did);
   } catch (err) {
     drawerEl.innerHTML = `<div class="drawer-head"><h2>${esc(displayName(did))}</h2><button class="icon-btn" data-act="close-drawer">${ICON.close}</button></div>
       <div class="drawer-body"><div class="empty"><b>读取失败</b>${esc(err.message)}</div></div>`;
@@ -514,6 +518,8 @@ function editFormHtml(p) {
 }
 
 function panelBodyHtml(p) {
+  let body = servicesHtml(p);
+
   if (p.sensors && p.sensors.length) {
     const chips = p.sensors
       .filter(s => s.value !== null && s.value !== undefined)
@@ -521,11 +527,11 @@ function panelBodyHtml(p) {
       .map(s => `<div class="sensor-chip"><div class="k">${esc(s.label)}</div><div class="v">${esc(fmtValue(s, s.value))}</div></div>`)
       .join('');
     if (chips) {
-      return `<div class="sensors">${chips}</div>` + servicesHtml(p);
+      body = `<div class="sensors">${chips}</div>` + body;
     }
   }
 
-  return servicesHtml(p);
+  return body + `<section class="history" id="historyBox">${historyInnerHtml()}</section>`;
 }
 
 function servicesHtml(p) {
@@ -596,6 +602,134 @@ function controlHtml(prop) {
   }
 
   return `<span class="readonly-value">${esc(fmtValue(prop, value))}</span>`;
+}
+
+// ------------------------------------------------------------------ 趋势
+
+const HISTORY_RANGES = [[6, '6 小时'], [24, '24 小时'], [168, '7 天']];
+
+function intervalText(seconds) {
+  const s = Number(seconds) || 0;
+  if (s < 60) return `${Math.max(1, Math.round(s))} 秒`;
+  if (s < 3600) return `${Math.round(s / 60)} 分钟`;
+  return `${Math.round(s / 3600)} 小时`;
+}
+
+async function loadHistory(did, hours) {
+  const span = hours || state.historyHours;
+  state.historyHours = span;
+  try {
+    const data = await api(`/api/history/${encodeURIComponent(did)}?hours=${span}`);
+    if (state.panelDid !== did) return;     // 用户已经切到别的设备，别把旧曲线画上去
+    state.history = data;
+  } catch (err) {
+    if (state.panelDid !== did) return;
+    state.history = { did, enabled: true, series: [], intervalSeconds: 300, retentionDays: 7, from: null, to: null };
+    toast(`曲线读取失败：${err.message}`, 'error');
+  }
+
+  const box = $('#historyBox');
+  if (box) box.innerHTML = historyInnerHtml();
+}
+
+function historyInnerHtml() {
+  const h = state.history;
+  const ranges = HISTORY_RANGES
+    .map(([hours, label]) => `<button class="filter ${state.historyHours === hours ? 'active' : ''}" data-act="history-range" data-hours="${hours}">${label}</button>`)
+    .join('');
+
+  const head = `<div class="trend-head-row"><h3>趋势</h3><div class="filters">${ranges}</div></div>`;
+
+  if (!h || !state.panel || h.did !== state.panel.did) {
+    return `${head}<div class="muted" style="font-size:12.5px">正在载入曲线…</div>`;
+  }
+
+  if (!h.enabled) {
+    return `${head}<div class="muted" style="font-size:12.5px">历史采样已关闭：启动时加了 <code>--no-history</code>，去掉即可开始记录。</div>`;
+  }
+
+  if (!h.series || !h.series.length) {
+    return `${head}<div class="muted" style="font-size:12.5px">
+      还没有曲线数据。平台每 ${esc(intervalText(h.intervalSeconds))}采样一次，只记录数值型属性
+      （开关量、枚举、颜色不画线），刚启动时等一个采样周期就会出现。</div>`;
+  }
+
+  const note = trendNote(h);
+  return `${head}${h.series.map(seriesCard).join('')}<div class="trend-note">${esc(note)}</div>`;
+}
+
+/* 说明行用「实际数据跨度」而不是查询窗口：窗口是 24 小时、库里只有 6 小时数据时，
+ * 写窗口时间会让人以为曲线丢了半截。 */
+function trendNote(h) {
+  const points = h.series[0].points || [];
+  const from = points.length ? points[0].t : null;
+  const to = points.length ? points[points.length - 1].t : null;
+  const withDate = from !== null && to !== null && to - from > 20 * 3600 * 1000;
+  const span = from === null ? '' : ` · ${stampText(from, withDate)} – ${stampText(to, withDate)}`;
+  return `每 ${intervalText(h.intervalSeconds)}采样 · 保留 ${h.retentionDays} 天${span}`;
+}
+
+function stampText(ms, withDate) {
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  const time = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  return withDate ? `${d.getMonth() + 1}/${d.getDate()} ${time}` : time;
+}
+
+function seriesCard(series) {
+  const unit = series.unit ? ` ${series.unit}` : '';
+  const change = Number(series.change) || 0;
+  const arrow = Math.abs(change) < 0.005 ? '—' : change > 0 ? '↑' : '↓';
+  const last = series.last === null || series.last === undefined ? series.points[series.points.length - 1].v : series.last;
+
+  return `<div class="trend">
+    <div class="trend-head">
+      <span class="trend-name">${esc(series.label)}</span>
+      <span class="trend-last">${esc(fmtNumber(last))}${esc(unit)}</span>
+      <span class="trend-delta">${arrow} ${esc(fmtNumber(Math.abs(change)))}${esc(unit)}</span>
+    </div>
+    ${sparkSvg(series)}
+    <div class="trend-foot">
+      <span>最小 ${esc(fmtNumber(series.min))}${esc(unit)}</span>
+      <span>平均 ${esc(fmtNumber(series.avg))}${esc(unit)}</span>
+      <span>最大 ${esc(fmtNumber(series.max))}${esc(unit)}</span>
+    </div>
+  </div>`;
+}
+
+/* 折线用内联 SVG 画：没有图表库，也没有构建链，一个 path 足够表达一条曲线。
+ * preserveAspectRatio=none 让曲线吃掉容器宽度，stroke 用 non-scaling-stroke 保持 2px。 */
+function sparkSvg(series) {
+  const points = series.points || [];
+  if (points.length < 2) return '';
+
+  const W = 300;
+  const H = 64;
+  const PAD = 6;
+  const t0 = points[0].t;
+  const t1 = points[points.length - 1].t;
+  const span = t1 - t0 || 1;
+
+  let lo = Math.min(...points.map(p => p.v));
+  let hi = Math.max(...points.map(p => p.v));
+  if (hi - lo < 1e-9) {
+    hi += 0.5;
+    lo -= 0.5;      // 完全平坦的曲线也要落在中间，不能贴边
+  }
+
+  const xOf = t => PAD + ((t - t0) / span) * (W - PAD * 2);
+  const yOf = v => PAD + (1 - (v - lo) / (hi - lo)) * (H - PAD * 2);
+
+  const line = points.map((p, i) => `${i ? 'L' : 'M'}${xOf(p.t).toFixed(1)} ${yOf(p.v).toFixed(1)}`).join(' ');
+  const area = `${line} L${xOf(t1).toFixed(1)} ${H - PAD} L${xOf(t0).toFixed(1)} ${H - PAD} Z`;
+  const last = points[points.length - 1];
+
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <path class="spark-grid" d="M0 ${H / 2} H${W}"/>
+    <path class="spark-area" d="${area}"/>
+    <path class="spark-line" d="${line}" vector-effect="non-scaling-stroke"/>
+    <circle class="spark-dot" cx="${xOf(last.t).toFixed(1)}" cy="${yOf(last.v).toFixed(1)}" r="2.4"/>
+  </svg>`;
 }
 
 // ------------------------------------------------------------------ 场景
@@ -1410,6 +1544,13 @@ document.addEventListener('click', async (event) => {
 
   if (act === 'refresh-panel') {
     if (state.panelDid) openPanel(state.panelDid);
+    return;
+  }
+
+  if (act === 'history-range') {
+    const hours = Number(el.dataset.hours) || 24;
+    state.historyHours = hours;
+    if (state.panelDid) await loadHistory(state.panelDid, hours);
     return;
   }
 

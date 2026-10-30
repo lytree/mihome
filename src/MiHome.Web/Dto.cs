@@ -168,6 +168,35 @@ public sealed record EventDto(
     DateTimeOffset Timestamp,
     string? Message);
 
+// ------------------------------------------------------------------ 历史 / 趋势
+
+/// <summary>曲线上的一个点。</summary>
+public sealed record HistoryPointDto(long T, double V);
+
+/// <summary>一条曲线（对应一个数值属性）。</summary>
+public sealed record HistorySeriesDto(
+    string Key,
+    string Name,
+    string Label,
+    string? Unit,
+    IReadOnlyList<HistoryPointDto> Points,
+    double Min,
+    double Max,
+    double Avg,
+    double? Last,
+    double? Change);
+
+/// <summary>设备趋势数据。</summary>
+public sealed record HistoryDto(
+    string Did,
+    string DeviceName,
+    bool Enabled,
+    int IntervalSeconds,
+    int RetentionDays,
+    DateTimeOffset From,
+    DateTimeOffset To,
+    IReadOnlyList<HistorySeriesDto> Series);
+
 // ------------------------------------------------------------------ 概览 / 诊断
 
 /// <summary>概览统计。</summary>

@@ -38,13 +38,13 @@ MiHome.sln
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Web         管理平台：ASP.NET Core API + 免构建前端（wwwroot）
-├─ tests/MiHome.Tests     xUnit 测试（297 个用例）
+├─ tests/MiHome.Tests     xUnit 测试（313 个用例）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
 ```
 
 ```bash
 dotnet build            # 构建全部项目
-dotnet test             # 297 个用例
+dotnet test             # 313 个用例
 ```
 
 > `tools/MiHomeDataGen.cs` 是 .NET 10 的 **file-based app**：没有 csproj、不进 sln，
@@ -305,7 +305,7 @@ dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
 | 页面 | 内容 |
 | --- | --- |
 | **概览** | 设备/在线/场景/自动化统计、收藏设备卡片（开关直接可控）、实时事件流 |
-| **设备** | 按房间分组、搜索、快捷开关；点开设备是自动生成的控制面板 |
+| **设备** | 按房间分组、搜索、快捷开关；点开设备是自动生成的控制面板，底部是最近 6 小时 / 24 小时 / 7 天的趋势曲线 |
 | **场景** | 米家手动场景列表，标注「可本地执行」，一键运行（本地优先、失败回退云端） |
 | **自动化** | 规则 CRUD：属性满足条件或每天定时触发，串行执行「写属性 / 执行场景 / 等待 / 记日志」 |
 | **设置** | 登录与退出、设备别名/房间/收藏、通道自检、局域网设备发现 |
@@ -314,6 +314,15 @@ dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
 `bool → 开关`、`value-list → 分段选择`、`value-range → 滑块`、`0..0xFFFFFF 的 color → 取色器`、
 只读属性 → 数值展示；服务按 `device-information` 过滤，枚举值优先取 `description_zh_cn`。
 所以台灯、插座、窗帘、传感器共用同一套渲染逻辑，新设备接进来就有面板。
+
+**趋势曲线是怎么来的**：后台每 5 分钟批量读一次在线设备的数值属性，追加到「数据目录/history」
+下的 JSONL（每台设备一个文件，一行一次采样）。只记录数值型属性 —— 开关量、枚举、颜色不画线
+（把它们连成折线没有意义）；查询时按时间窗过滤后做等宽分桶平均，一次最多给前端 180 个点，
+所以保存 7 天也不会把几十万个点丢进浏览器。曲线由内联 SVG 绘制，没有图表库。
+
+采样节奏与保留时长可调：`--history-interval 60`（秒，10–3600）、`--history-days 30`（1–90），
+`--no-history` 直接关掉（此时设备面板不显示趋势区）。演示模式会一次性补最近 6 小时的合成曲线，
+方便没有账号时看效果。
 
 几个实现上的取舍：
 
@@ -342,6 +351,8 @@ GET  /api/devices/{did}?refresh=true   设备面板（控件模型）
 POST /api/devices/{did}/properties     写属性（服务端按规格校验，非法值 400）
 POST /api/devices/{did}/actions        执行动作
 
+GET  /api/history/{did}?hours=&max=    趋势曲线（按属性分组，服务端降采样）
+
 GET  /api/scenes                  场景列表
 POST /api/scenes/{id}/run         执行场景（preferLocal=true 本地优先）
 
@@ -362,6 +373,7 @@ GET  /api/discover?seconds=4      局域网发现（UDP 握手 + mDNS）
 | --- | --- |
 | `platform.json` | 设备别名、房间、收藏、隐藏、排序 |
 | `rules.json` | 自动化规则与最近执行结果 |
+| `history/{did}.jsonl` | 设备数值历史，一行一次采样；按保留天数自动裁剪 |
 
 **实时推送的前提**：中枢网关证书已签发（`mihome central cert`）时自动订阅网关本地通知；
 云 MQTT 需要先执行一次 `mihome login --oauth`（令牌与 `auth.json` 共用）。两者都没有时平台照常可用，
@@ -528,7 +540,7 @@ dotnet run tools/MiHomeDataGen.cs -- verify
 dotnet test
 ```
 
-**297 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
+**313 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
 
 - `CryptoTests`：`signed_nonce`、签名、5 个加密参数（含顺序）、RC4 密文、gzip 响应解密
 - `MiioProtocolTests`：完整报文字节 hex 比对，另含往返、越界、坏 token 用例
@@ -585,6 +597,9 @@ dotnet test
 - `WebPlatformTests`：规格→控件类型推导（开关/滑块/枚举/取色器/只读）、类别从 URN 或型号回退、
   面板服务分组与别名覆盖、规则比较运算符（含非数值不误判）、自定义配置落盘与空白别名归一化、
   演示规格可解析、命令行参数解析
+- `HistoryTests`：JSONL 写入与按时间窗读取、坏行容错、等宽分桶降采样（点数不超上限、时间有序）、
+  超出保留天数的裁剪与空文件清理、非有限值被丢弃、设备 id 文件名安全化（`a:b` 与 `a_b` 不撞名）、
+  演示模式一次性补 6 小时曲线、曲线接口的标签/单位/排序、未登录与关闭采样两种降级、参数夹紧
 
 ---
 
@@ -594,6 +609,7 @@ dotnet test
 | --- | --- |
 | 实体层 | 不提供 Entity/Coordinator 抽象。要做面板或自动化，直接消费 `MiotSpec` + `MijiaDevice` + `Miio2Miot` |
 | 零第三方依赖 | `MiHome.Core` 只用 BCL。QR 图片渲染在 CLI 层用 QRCoder，不进核心库 |
+| 历史存储 | 为一根曲线不引入 SQLite（多一个原生包、多一套迁移）：每设备一个 JSONL，纯追加写、进程被杀最多丢最后一行；查询时按时间窗降采样，前端拿到的点数固定 |
 | 模板覆盖范围 | 只实现数据表实际用到的子集。未实现的过滤器会抛 `No filter named ...`，不会静默算错 |
 | 位运算 | 数据表未使用 `&`/`\|`/`^`/`<<`（`\|` 只作过滤器），故未实现；自定义模板请改用函数形式 |
 | 浮点步长校验 | 用 `(value-min)/step` 是否接近整数判断，避免 `0.5`、步长 `0.1` 这类合法值被误杀 |

@@ -15,6 +15,7 @@ public static class ApiEndpoints
     {
         MapSession(app);
         MapDevices(app);
+        MapHistory(app);
         MapScenes(app);
         MapRules(app);
         MapEvents(app);
@@ -121,6 +122,15 @@ public static class ApiEndpoints
             var result = await platform.RunActionAsync(did, request.Siid, request.Aiid, args, ct);
             return Results.Ok(result);
         }));
+    }
+
+    // ---------------------------------------------------------------- 历史
+
+    private static void MapHistory(WebApplication app)
+    {
+        // hours 与 max 都在服务端夹紧：前端传什么都不会把几十万个点拉给浏览器
+        app.MapGet("/api/history/{did}", (string did, double? hours, int? max, HistoryService history, CancellationToken ct) => Guard(async () =>
+            Results.Ok(await history.GetSeriesAsync(did, hours ?? 24, max ?? 180, ct))));
     }
 
     // ---------------------------------------------------------------- 场景

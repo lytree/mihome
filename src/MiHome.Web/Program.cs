@@ -29,6 +29,7 @@ builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<PlatformService>();
 builder.Services.AddSingleton<RuleEngine>();
 builder.Services.AddSingleton<LoginManager>();
+builder.Services.AddSingleton<HistoryService>();
 
 var app = builder.Build();
 
@@ -55,6 +56,8 @@ _ = Task.Run(async () =>
 {
     try
     {
+        // 先拿到采样服务：注册的是单例，解析一次才会真正启动定时器
+        app.Services.GetRequiredService<HistoryService>();
         await app.Services.GetRequiredService<PlatformService>().EnsureLoadedAsync();
     }
     catch (Exception ex)
@@ -79,6 +82,7 @@ static void Banner(PlatformOptions options, WebApplication app)
     Console.WriteLine($"  数据目录  {session.DataDirectory}");
     Console.WriteLine($"  凭据文件  {session.AuthFile}");
     Console.WriteLine($"  登录状态  {(session.Demo ? "演示模式（示例设备）" : session.LoggedIn ? $"已登录（uid {session.UserId}）" : "未登录，请打开页面扫码")}");
+    Console.WriteLine($"  历史曲线  {(options.EnableHistory ? $"{IntervalText(options.HistoryInterval)}采样一次，保留 {options.HistoryDays} 天" : "已关闭（--no-history）")}");
     if (!string.IsNullOrEmpty(session.AuthError))
     {
         Console.WriteLine($"  最近错误  {session.AuthError}");
@@ -88,3 +92,10 @@ static void Banner(PlatformOptions options, WebApplication app)
     Console.WriteLine("  Ctrl+C 停止服务");
     Console.WriteLine();
 }
+
+static string IntervalText(TimeSpan interval)
+    => interval.TotalSeconds < 60
+        ? $"每 {interval.TotalSeconds:0} 秒"
+        : interval.TotalMinutes < 60
+            ? $"每 {interval.TotalMinutes:0.#} 分钟"
+            : $"每 {interval.TotalHours:0.#} 小时";

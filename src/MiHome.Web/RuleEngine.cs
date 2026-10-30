@@ -454,7 +454,8 @@ public sealed class RuleEngine : IDisposable
         return string.Equals(actual?.ToString(), expected?.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool TryNumber(object? value, out double number)
+    /// <summary>把值当数值比较（布尔按 0/1，数字字符串也能解析）。</summary>
+    public static bool TryNumber(object? value, out double number)
     {
         switch (value)
         {

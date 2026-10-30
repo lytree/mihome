@@ -292,6 +292,78 @@ public static class ControlModel
     public static string PropertyKey(int siid, int piid)
         => string.Create(CultureInfo.InvariantCulture, $"{siid}.{piid}");
 
+    /// <summary>单位（<c>celsius → °C</c>）；没有单位时为 <c>null</c>。</summary>
+    public static string? UnitFor(MiotProperty property) => UnitOf(property.Unit);
+
+    /// <summary>曲线里最值得看的属性名，越靠前越优先。</summary>
+    private static readonly string[] ChartPriority =
+    {
+        "temperature",
+        "relative-humidity",
+        "pm2_5",
+        "pm10",
+        "co2",
+        "illuminance",
+        "electrical-power",
+        "power-consumption",
+        "battery-level",
+        "voltage",
+    };
+
+    /// <summary>
+    /// 能画成曲线的属性：数值型、可读、不是颜色、不是枚举。
+    /// </summary>
+    /// <remarks>
+    /// 布尔量与枚举值虽然能当 0/1 存，但连成折线没有意义（开关的历史应该是状态条而不是曲线），
+    /// 颜色是 0xRRGGBB，纵向比较毫无意义。这三类直接排除。
+    /// </remarks>
+    public static bool IsChartable(MiotProperty property)
+    {
+        if (!property.Readable || property.ValueList.Count > 0 || HiddenProperties.Contains(property.Name))
+        {
+            return false;
+        }
+
+        if (property.Format is not (MiotFormat.Int or MiotFormat.UInt or MiotFormat.Float))
+        {
+            return false;
+        }
+
+        return !IsColor(property, out _);
+    }
+
+    /// <summary>采样时挑哪些数值属性，顺序即前端曲线的展示优先级。</summary>
+    public static IReadOnlyList<MiotProperty> SelectChartable(MiotSpec spec, int limit = 12)
+    {
+        var properties = new List<MiotProperty>();
+        foreach (var service in spec.Services)
+        {
+            if (HiddenServices.Contains(service.Name))
+            {
+                continue;
+            }
+
+            foreach (var property in service.Properties)
+            {
+                if (IsChartable(property))
+                {
+                    properties.Add(property);
+                }
+            }
+        }
+
+        return properties
+            .OrderBy(p => Array.IndexOf(ChartPriority, p.Name) is var i && i >= 0 ? i : 99)
+            .ThenBy(p => p.Service.Iid)
+            .ThenBy(p => p.Iid)
+            .Take(limit)
+            .ToList();
+    }
+
+    /// <summary>曲线排序权重（越小越靠前）。</summary>
+    public static int ChartRank(MiotProperty? property)
+        => property is null ? 99 : Array.IndexOf(ChartPriority, property.Name) is var i && i >= 0 ? i : 50;
+
     /// <summary>属性标签（中文描述优先）。</summary>
     public static string LabelFor(MiotProperty property) => LabelOf(property.Name, property.Description);
 
