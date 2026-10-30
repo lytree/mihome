@@ -1,0 +1,97 @@
+namespace MiHome.Web;
+
+/// <summary>命令行参数解析结果。</summary>
+public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
+{
+    public static StartupOptions Parse(string[] args)
+    {
+        string? auth = null;
+        string? data = null;
+        var listen = "http://127.0.0.1:5080";
+        var demo = false;
+        var lan = true;
+        var central = true;
+        var push = true;
+        var verbose = false;
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--auth":
+                case "-a":
+                    auth = Next(args, ref i);
+                    break;
+                case "--data":
+                case "-d":
+                    data = Next(args, ref i);
+                    break;
+                case "--listen":
+                case "-l":
+                    listen = Next(args, ref i) ?? listen;
+                    break;
+                case "--demo":
+                    demo = true;
+                    break;
+                case "--no-lan":
+                    lan = false;
+                    break;
+                case "--no-central":
+                    central = false;
+                    break;
+                case "--no-push":
+                    push = false;
+                    break;
+                case "--verbose":
+                case "-v":
+                    verbose = true;
+                    break;
+                case "--help":
+                case "-h":
+                    return new StartupOptions(new PlatformOptions(), true);
+            }
+        }
+
+        return new StartupOptions(
+            new PlatformOptions
+            {
+                AuthFile = auth,
+                DataDirectory = data,
+                Listen = listen,
+                Demo = demo,
+                EnableLan = lan,
+                EnableCentral = central,
+                EnablePush = push,
+                Verbose = verbose,
+            },
+            false);
+    }
+
+    public static void PrintHelp()
+    {
+        Console.WriteLine("""
+        米家设备管理平台
+
+        用法:
+          dotnet run --project src/MiHome.Web -- [选项]
+
+        选项:
+          -a, --auth <path>     凭据文件（默认 %APPDATA%\mihome\auth.json）
+          -d, --data <dir>      平台数据目录（自定义配置、自动化规则）
+          -l, --listen <url>    监听地址（默认 http://127.0.0.1:5080）
+              --demo            演示模式：内置示例设备，不访问米家云
+              --no-lan          不装配局域网 miIO 通道
+              --no-central      不装配中枢网关本地通道
+              --no-push         不订阅设备推送（云 MQTT / 中枢网关）
+          -v, --verbose         打印通道路由调试日志
+          -h, --help            显示帮助
+
+        说明:
+          首次使用在页面扫码登录；已登录凭据会被核心库自动续期。
+          云推送需要先在命令行执行 `mihome login --oauth`，中枢网关本地控制需要 `mihome central cert`。
+        """);
+    }
+
+    private static string? Next(string[] args, ref int index)
+        => index + 1 < args.Length ? args[++index] : null;
+}

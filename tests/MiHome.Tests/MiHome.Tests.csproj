@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\MiHome.Core\MiHome.Core.csproj" />
     <ProjectReference Include="..\..\src\MiHome.Mcp\MiHome.Mcp.csproj" />
     <ProjectReference Include="..\..\src\MiHome.Ble\MiHome.Ble.csproj" />
+    <ProjectReference Include="..\..\src\MiHome.Web\MiHome.Web.csproj" />
   </ItemGroup>
 
   <ItemGroup>

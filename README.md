@@ -15,6 +15,7 @@
 - **模板引擎**：数据表里的表达式模板需要一个 Jinja 子集解释器
 - **本地自检**：`mihome doctor` 一次看清凭据 / 规格缓存 / 局域网 / 中枢网关哪里不通
 - **MCP Server**：16 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
+- **管理平台**（`MiHome.Web`）：本地 Web 控制台，设备面板由 MIoT-Spec 自动生成，含场景、自动化、实时推送与通道诊断
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
 
@@ -36,13 +37,14 @@ MiHome.sln
 ├─ src/MiHome.Cli         命令行工具 mihome
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
-├─ tests/MiHome.Tests     xUnit 测试（264 个用例）
+├─ src/MiHome.Web         管理平台：ASP.NET Core API + 免构建前端（wwwroot）
+├─ tests/MiHome.Tests     xUnit 测试（297 个用例）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
 ```
 
 ```bash
 dotnet build            # 构建全部项目
-dotnet test             # 264 个用例
+dotnet test             # 297 个用例
 ```
 
 > `tools/MiHomeDataGen.cs` 是 .NET 10 的 **file-based app**：没有 csproj、不进 sln，
@@ -285,6 +287,90 @@ Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自�
   优先走中枢网关本地，设备不在网关直连列表（BLE/Zigbee 子设备）时自动落到云端
 - 中枢通道惰性建立并缓存失败原因：没证书时立刻按「未配置」返回，不会让每个工具都白等一次连接超时
 
+### 1.4 管理平台（Web 控制台）
+
+```bash
+# 默认只监听本机回环，打开 http://127.0.0.1:5080 扫码登录
+dotnet run --project src/MiHome.Web
+
+# 没有账号也可以看界面：内置 6 台示例设备，不访问米家云
+dotnet run --project src/MiHome.Web -- --demo
+
+# 局域网里其它设备访问（自行评估风险，见下方「安全边界」）
+dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
+```
+
+页面分五块：
+
+| 页面 | 内容 |
+| --- | --- |
+| **概览** | 设备/在线/场景/自动化统计、收藏设备卡片（开关直接可控）、实时事件流 |
+| **设备** | 按房间分组、搜索、快捷开关；点开设备是自动生成的控制面板 |
+| **场景** | 米家手动场景列表，标注「可本地执行」，一键运行（本地优先、失败回退云端） |
+| **自动化** | 规则 CRUD：属性满足条件或每天定时触发，串行执行「写属性 / 执行场景 / 等待 / 记日志」 |
+| **设置** | 登录与退出、设备别名/房间/收藏、通道自检、局域网设备发现 |
+
+**面板是怎么来的**：没有针对型号写死任何控件。平台把 MIoT-Spec 的属性翻译成控件类型 ——
+`bool → 开关`、`value-list → 分段选择`、`value-range → 滑块`、`0..0xFFFFFF 的 color → 取色器`、
+只读属性 → 数值展示；服务按 `device-information` 过滤，枚举值优先取 `description_zh_cn`。
+所以台灯、插座、窗帘、传感器共用同一套渲染逻辑，新设备接进来就有面板。
+
+几个实现上的取舍：
+
+- **读写统一走通道路由**：设备读写与命令行一致，中枢网关 → 局域网 miIO → 云 HTTP 逐级降级，
+  每次成功读写都会在设备卡片上留下实际走的是哪条通道
+- **批量读值而不是逐条读**：一台设备一次请求读主控服务的可读属性 + 关键传感器（上限 20 个），
+  避免空调/扫地机这类上百属性的设备把云端打出限流
+- **乐观更新**：写属性成功后本地立即更新，界面不等推送；收到推送再覆盖一次，值一致所以不会跳
+- **实时通道用 SSE**：`/api/events/stream` 把 `DeviceEvent` 直接推给浏览器，断线由 `EventSource` 自动重连
+- **自动化只做一层**：单触发 + 动作链，条件交给属性的比较运算符。规则有冷却时间与执行期互斥，
+  不会因为「自己触发自己」打转；每次执行结果写进规则卡片
+- **不引入前端构建链**：`wwwroot` 下三个文件（`index.html` / `styles.css` / `app.js`），
+  没有 npm、没有打包步骤，`dotnet run` 直接可用
+
+**REST API**（前端只依赖这些 JSON）：
+
+```
+GET  /api/session                 登录态、凭据路径、数据目录
+POST /api/session/qr              生成二维码（SVG 内联，无需图片资源）
+GET  /api/session/qr/{id}         轮询扫码结果
+POST /api/session/logout|refresh  退出 / 重新加载设备
+
+GET  /api/overview                概览（统计 + 设备卡片 + 最近事件 + 规则执行记录）
+GET  /api/devices                 设备卡片（?values=true 会顺带刷新一次读数）
+GET  /api/devices/{did}?refresh=true   设备面板（控件模型）
+POST /api/devices/{did}/properties     写属性（服务端按规格校验，非法值 400）
+POST /api/devices/{did}/actions        执行动作
+
+GET  /api/scenes                  场景列表
+POST /api/scenes/{id}/run         执行场景（preferLocal=true 本地优先）
+
+GET|POST /api/rules              规则列表 / 新建
+PUT|DELETE /api/rules/{id}       更新 / 删除
+POST /api/rules/{id}/toggle|run  启停 / 立即执行
+
+GET  /api/events?limit=           最近事件
+GET  /api/events/stream           SSE 实时事件
+PUT  /api/customizations/{did}    别名、房间、收藏、隐藏
+GET  /api/diagnostics             凭据、通道、网关证书、规格缓存自检
+GET  /api/discover?seconds=4      局域网发现（UDP 握手 + mDNS）
+```
+
+**数据文件**：平台自己的配置落在凭据同目录（默认 `%APPDATA%\mihome`）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `platform.json` | 设备别名、房间、收藏、隐藏、排序 |
+| `rules.json` | 自动化规则与最近执行结果 |
+
+**实时推送的前提**：中枢网关证书已签发（`mihome central cert`）时自动订阅网关本地通知；
+云 MQTT 需要先执行一次 `mihome login --oauth`（令牌与 `auth.json` 共用）。两者都没有时平台照常可用，
+只是事件流为空、状态需要手动刷新 —— 面板与开关仍然走云 API。
+
+**安全边界**：默认只监听 `127.0.0.1`，没有内置鉴权，因为定位是「本机/内网控制台」。
+如果改成 `0.0.0.0`，请自行放在反向代理与访问控制之后；凭据文件是明文 token，等同于米家账号权限，
+不要把它所在的目录共享出去。
+
 ---
 
 ## 2. 实现要点
@@ -442,7 +528,7 @@ dotnet run tools/MiHomeDataGen.cs -- verify
 dotnet test
 ```
 
-**239 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
+**297 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
 
 - `CryptoTests`：`signed_nonce`、签名、5 个加密参数（含顺序）、RC4 密文、gzip 响应解密
 - `MiioProtocolTests`：完整报文字节 hex 比对，另含往返、越界、坏 token 用例
@@ -496,6 +582,9 @@ dotnet test
   v3 旧版帧识别与垃圾过滤、明文帧（温度 / 按键事件 / 电量电压 / 未知 object 保留）、
   mesh 帧只标记不解析、帧内 MAC 与广播源不一致被拒、capability 字节偏移
 - `MiServiceClientTests`：假 GATT 连接验证 Product ID / Version / Device ID 读取、token 写入与长度校验
+- `WebPlatformTests`：规格→控件类型推导（开关/滑块/枚举/取色器/只读）、类别从 URN 或型号回退、
+  面板服务分组与别名覆盖、规则比较运算符（含非数值不误判）、自定义配置落盘与空白别名归一化、
+  演示规格可解析、命令行参数解析
 
 ---
 
@@ -519,6 +608,10 @@ dotnet test
 | 设备列表变更 | `devListChange` 载荷是 did 列表而非完整设备表，收到后按 did 再查一次（带 `filter`）。「请求了但没返回」才判移除，网关忽略 filter 时不会误删 |
 | 日志 | 用 `MiioClient.Log` 回调，库本身不依赖任何日志框架 |
 | MCP 传输 | 只实现 stdio；HTTP/SSE 传输未实现 |
+| 管理平台形态 | 本地 Web 控制台，不引入前端构建链（三份静态文件）与数据库：配置是 `platform.json`、规则是 `rules.json`，备份就等于复制目录 |
+| 面板生成 | 只从 MIoT-Spec 推导控件，不内置任何型号面板；型号差异交给已有的 `device_customizes` 数据表，避免面板逻辑与型号耦合 |
+| 平台鉴权 | 默认只监听回环地址、不内置登录。它持有的是米家账号凭据，放在公网前必须自行加访问控制 |
+| 自动化边界 | 只做「单触发 + 动作链」，不做条件树与设备影子。复杂编排仍留在米家 App，平台负责跨设备组合与本地优先执行 |
 
 ---
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -860,7 +861,8 @@ public sealed class MijiaApiClient : IDisposable
         cts.CancelAfter(timeout);
 
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false);
-        var body = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+        var bytes = await response.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
+        var body = DecodeBody(bytes);
 
         if (request.RequestUri is { } uri)
         {
@@ -868,6 +870,22 @@ public sealed class MijiaApiClient : IDisposable
         }
 
         return (response.StatusCode, body);
+    }
+
+    /// <summary>
+    /// 按魔数判断并解开 gzip：账号接口会无视 accept-encoding 直接回 gzip，
+    /// 而注册的 handler 关闭了自动解压（避免和 miot-accept-encoding 冲突）。
+    /// </summary>
+    private static string DecodeBody(byte[] bytes)
+    {
+        if (bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B)
+        {
+            using var gzip = new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress);
+            using var reader = new StreamReader(gzip, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+
+        return Encoding.UTF8.GetString(bytes);
     }
 
     private void CaptureCookies(Uri uri, HttpResponseMessage response)
