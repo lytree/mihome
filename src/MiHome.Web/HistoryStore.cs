@@ -14,6 +14,9 @@ public sealed record DeviceSample(string Did, IReadOnlyList<HistoryValue> Values
 /// <summary>查询结果中的单个时间点（毫秒时间戳 + 数值）。</summary>
 public sealed record HistoryPoint(long Time, double Value);
 
+/// <summary>未降采样的原始采样行：一次采样的全部数值（键为 <c>siid.piid</c>）。</summary>
+public sealed record HistoryRow(long Time, IReadOnlyDictionary<string, double> Values);
+
 /// <summary>
 /// 设备历史数据存储：每台设备一个 JSONL 文件，一行一次采样。
 /// </summary>
@@ -111,17 +114,39 @@ public sealed class HistoryStore
     /// </summary>
     public IReadOnlyDictionary<string, List<HistoryPoint>> Read(string did, DateTimeOffset from, int maxPoints)
     {
-        var fromMs = from.ToUnixTimeMilliseconds();
-        var limit = Math.Clamp(maxPoints, 8, 2000);
+        var rows = LoadRows(did, from.ToUnixTimeMilliseconds());
+        return Downsample(rows, Math.Clamp(maxPoints, 8, 2000));
+    }
 
-        // 逐行解析：窗口外的行直接丢弃，坏行（写一半被中断）也跳过，不影响其余数据
+    /// <summary>
+    /// 读取时间窗内的原始采样行（不降采样），按时间升序；超过 <paramref name="maxRows"/> 时保留最新的部分。
+    /// </summary>
+    /// <remarks>导出 CSV 用：曲线可以平均，导出给表格算账不能，把分桶后的平均值写进文件是错的。</remarks>
+    public IReadOnlyList<HistoryRow> ReadRows(string did, DateTimeOffset from, int maxRows = 50_000)
+    {
+        var limit = Math.Clamp(maxRows, 1, 200_000);
+        var rows = LoadRows(did, from.ToUnixTimeMilliseconds());
+
+        if (rows.Count > limit)
+        {
+            rows.RemoveRange(0, rows.Count - limit);
+        }
+
+        return rows
+            .Select(row => new HistoryRow(row.Time, row.Values))
+            .ToArray();
+    }
+
+    /// <summary>逐行解析时间窗内的采样；窗口外的行与写一半的坏行都跳过。</summary>
+    private List<(long Time, Dictionary<string, double> Values)> LoadRows(string did, long fromMs)
+    {
         var rows = new List<(long Time, Dictionary<string, double> Values)>();
         try
         {
             var path = PathFor(did);
             if (!File.Exists(path))
             {
-                return new Dictionary<string, List<HistoryPoint>>(StringComparer.Ordinal);
+                return rows;
             }
 
             foreach (var line in File.ReadLines(path))
@@ -151,15 +176,15 @@ public sealed class HistoryStore
         }
         catch (IOException)
         {
-            return new Dictionary<string, List<HistoryPoint>>(StringComparer.Ordinal);
+            return rows;
         }
         catch (UnauthorizedAccessException)
         {
-            return new Dictionary<string, List<HistoryPoint>>(StringComparer.Ordinal);
+            return rows;
         }
 
         rows.Sort((a, b) => a.Time.CompareTo(b.Time));
-        return Downsample(rows, limit);
+        return rows;
     }
 
     /// <summary>按保留天数裁剪，返回删掉的行数。</summary>

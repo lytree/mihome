@@ -435,6 +435,12 @@ main { flex: 1; min-width: 0; }
 }
 .trend-head-row .filters { margin-left: auto; }
 .history .filter { padding: 3px 10px; font-size: 11.5px; }
+.trend-head-row .export-link { font-size: 11.5px; padding: 3px 10px; text-decoration: none; }
+
+/* 命中通知设置 */
+.notify-form { display: flex; flex-direction: column; gap: 12px; }
+.notify-enable { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.notify-error { color: var(--danger); font-size: 12px; }
 .trend {
   border: 1px solid var(--line); border-radius: 12px;
   padding: 10px 12px 8px; margin-bottom: 10px; background: var(--panel);

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using MiHome.Spec;
 
 namespace MiHome.Web;
 
@@ -12,6 +14,13 @@ namespace MiHome.Web;
 /// </remarks>
 public sealed class HistoryService : IDisposable
 {
+    /// <summary>单次导出最多多少行采样。</summary>
+    /// <remarks>默认 5 分钟采样、保留 7 天也只有 2016 行；把采样调到 10 秒才会撞上这个上限。</remarks>
+    private const int MaxExportRows = 50_000;
+
+    /// <summary>跨平台统一的非法文件名字符（Linux 上 <see cref="Path.GetInvalidFileNameChars"/> 不包含这些）。</summary>
+    private static readonly char[] InvalidFileNameChars = "<>:\"/\\|?*".ToCharArray();
+
     private readonly PlatformService _platform;
     private readonly PlatformOptions _options;
     private readonly ILogger<HistoryService> _logger;
@@ -164,6 +173,85 @@ public sealed class HistoryService : IDisposable
                 .ToList());
     }
 
+    /// <summary>
+    /// 把某台设备的时间窗数据导成 CSV（UTF-8 带 BOM，Excel 直接双击可读）。
+    /// </summary>
+    /// <remarks>
+    /// <para>用原始采样行而不是曲线上的点：曲线做了等宽分桶平均，平均值写进表格会让人对不上账。</para>
+    /// <para>表头取规格里的中文标签与单位（<c>温度(°C)</c>），列按图表优先级排序，和页面上的曲线顺序一致；
+    /// 某一行缺某个属性时留空，不拿 0 顶替。</para>
+    /// </remarks>
+    public async Task<HistoryExportDto> ExportCsvAsync(string did, double hours, CancellationToken cancellationToken)
+    {
+        await _platform.EnsureLoadedAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        var info = _platform.Devices.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal))
+                   ?? throw new PlatformException(404, $"设备不存在：{did}");
+        did = info.Did ?? did;
+
+        var span = TimeSpan.FromHours(Math.Clamp(hours, 1, Math.Max(1, Store.RetentionDays * 24)));
+        var to = DateTimeOffset.UtcNow;
+        var from = to - span;
+
+        // 多要一行用来判断有没有被截断，截断时保留最新的那段
+        var rows = _options.EnableHistory
+            ? Store.ReadRows(did, from, MaxExportRows + 1)
+            : Array.Empty<HistoryRow>();
+
+        var truncated = rows.Count > MaxExportRows;
+        if (truncated)
+        {
+            rows = rows.Skip(rows.Count - MaxExportRows).ToArray();
+        }
+
+        var spec = _platform.FindSpec(did);
+        var columns = rows
+            .SelectMany(row => row.Values.Keys)
+            .Distinct(StringComparer.Ordinal)
+            .Select(key => (
+                Key: key,
+                Property: TryParseKey(key, out var siid, out var piid) ? spec?.GetProperty(siid, piid) : null))
+            .OrderBy(column => ControlModel.ChartRank(column.Property))
+            .ThenBy(column => column.Key, StringComparer.Ordinal)
+            .ToList();
+
+        var builder = new StringBuilder();
+        builder.Append('\uFEFF');   // Excel 靠 BOM 认 UTF-8，否则中文表头是乱码
+        builder.Append("时间");
+        foreach (var column in columns)
+        {
+            builder.Append(',');
+            builder.Append(CsvCell(ColumnTitle(column.Property, column.Key)));
+        }
+
+        builder.Append("\r\n");
+
+        foreach (var row in rows)
+        {
+            builder.Append(DateTimeOffset.FromUnixTimeMilliseconds(row.Time)
+                .ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+
+            foreach (var column in columns)
+            {
+                builder.Append(',');
+                if (row.Values.TryGetValue(column.Key, out var value) && double.IsFinite(value))
+                {
+                    builder.Append(value.ToString("0.###", CultureInfo.InvariantCulture));
+                }
+            }
+
+            builder.Append("\r\n");
+        }
+
+        return new HistoryExportDto(
+            FileName: $"{SafeFileName(_platform.DescribeDevice(did))}-{to.ToLocalTime():yyyyMMdd-HHmm}.csv",
+            Content: builder.ToString(),
+            Rows: rows.Count,
+            Columns: columns.Count,
+            Truncated: truncated);
+    }
+
     /// <summary>裁掉过期历史；每小时最多跑一次。</summary>
     private void PruneIfNeeded(DateTimeOffset now)
     {
@@ -232,6 +320,38 @@ public sealed class HistoryService : IDisposable
         }
 
         _logger.LogInformation("演示模式已生成示例曲线（demo-ht / demo-plug，最近 6 小时）");
+    }
+
+    /// <summary>表头文字：规格里有中文标签就带上单位，否则退回 <c>siid.piid</c>。</summary>
+    private static string ColumnTitle(MiotProperty? property, string key)
+    {
+        if (property is null)
+        {
+            return key;
+        }
+
+        var label = ControlModel.LabelFor(property);
+        var unit = ControlModel.UnitFor(property);
+        return string.IsNullOrEmpty(unit) ? label : $"{label}({unit})";
+    }
+
+    /// <summary>CSV 单元格转义：含逗号、引号或换行时加引号，内部引号翻倍。</summary>
+    private static string CsvCell(string text)
+        => text.IndexOfAny(new[] { ',', '"', '\r', '\n' }) < 0
+            ? text
+            : $"\"{text.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+
+    /// <summary>把设备名变成安全的文件名片段（非法字符换下划线，去掉首尾空白与点）。</summary>
+    private static string SafeFileName(string name)
+    {
+        var builder = new StringBuilder(name.Length);
+        foreach (var ch in name)
+        {
+            builder.Append(char.IsControl(ch) || Array.IndexOf(InvalidFileNameChars, ch) >= 0 ? '_' : ch);
+        }
+
+        var text = builder.ToString().Trim().Trim('.', '_', ' ');
+        return text.Length == 0 ? "device" : text;
     }
 
     private static bool TryParseKey(string key, out int siid, out int piid)

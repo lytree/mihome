@@ -51,6 +51,7 @@ const state = {
   panelCache: {},
   history: null,
   historyHours: 24,
+  notify: null,
   editing: false,
   search: '',
   room: '',
@@ -313,6 +314,7 @@ function render() {
   else if (state.view === 'settings') {
     viewEl.innerHTML = settingsHtml();
     loadDiagnostics();
+    loadNotifications();
   }
 }
 
@@ -638,7 +640,12 @@ function historyInnerHtml() {
     .map(([hours, label]) => `<button class="filter ${state.historyHours === hours ? 'active' : ''}" data-act="history-range" data-hours="${hours}">${label}</button>`)
     .join('');
 
-  const head = `<div class="trend-head-row"><h3>趋势</h3><div class="filters">${ranges}</div></div>`;
+  const head = `<div class="trend-head-row"><h3>趋势</h3>
+    <div class="filters">${ranges}</div>
+    ${h && h.did && h.series && h.series.length
+      ? `<a class="btn small ghost export-link" href="/api/history/${encodeURIComponent(h.did)}/export?hours=${state.historyHours}" download title="导出当前时间窗的原始采样（不降采样）">导出 CSV</a>`
+      : ''}
+  </div>`;
 
   if (!h || !state.panel || h.did !== state.panel.did) {
     return `${head}<div class="muted" style="font-size:12.5px">正在载入曲线…</div>`;
@@ -785,7 +792,11 @@ function ruleCardHtml(rule) {
     if (a.type === 'set') return `<div class="line"><span class="tag then">执行</span>${esc(a.deviceName || a.did)} · ${esc(a.property)} = ${esc(formatRaw(a.value))}</div>`;
     if (a.type === 'scene') return `<div class="line"><span class="tag then">场景</span>${esc(a.sceneName || a.sceneId)}</div>`;
     if (a.type === 'delay') return `<div class="line"><span class="tag">等待</span>${a.delayMs} ms</div>`;
-    return `<div class="line"><span class="tag">记录</span>只写一条日志</div>`;
+    if (a.type === 'notify') {
+      const text = typeof a.value === 'string' && a.value ? a.value : '命中摘要';
+      return `<div class="line"><span class="tag then">通知</span>${esc(text)}</div>`;
+    }
+    return `<div class="line"><span class="tag">未知</span>${esc(a.type)}</div>`;
   }).join('') || '<div class="line muted">没有动作</div>';
 
   return `<div class="card rule-card">
@@ -1006,7 +1017,7 @@ function renderRuleEditor() {
     } else if (action.type === 'delay') {
       fields = `<input type="number" min="0" step="100" data-field="actions.${index}.delayMs" value="${action.delayMs || 0}" placeholder="毫秒">`;
     } else {
-      fields = `<span class="muted" style="font-size:12px">只记录一条执行日志</span>`;
+      fields = `<input type="text" style="flex:1;min-width:220px" data-field="actions.${index}.value" value="${esc(typeof action.value === 'string' ? action.value : '')}" placeholder="可选：自定义文字，支持 {rule} {message} {reason}">`;
     }
 
     return `<div class="action-row">
@@ -1014,7 +1025,7 @@ function renderRuleEditor() {
         <option value="set" ${action.type === 'set' ? 'selected' : ''}>写属性</option>
         <option value="scene" ${action.type === 'scene' ? 'selected' : ''}>执行场景</option>
         <option value="delay" ${action.type === 'delay' ? 'selected' : ''}>等待</option>
-        <option value="notify" ${action.type === 'notify' ? 'selected' : ''}>记日志</option>
+        <option value="notify" ${action.type === 'notify' ? 'selected' : ''}>发送通知</option>
       </select>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${fields}</div>
       <button class="icon-btn" data-act="remove-action" data-index="${index}" title="删除">${ICON.trash}</button>
@@ -1092,7 +1103,11 @@ async function saveRule() {
       type: a.type,
       did: a.type === 'set' ? a.did : null,
       property: a.type === 'set' ? a.property : null,
-      value: a.type === 'set' ? coerce(a.did, a.property, a.value) : null,
+      value: a.type === 'set'
+        ? coerce(a.did, a.property, a.value)
+        : a.type === 'notify' && a.value
+          ? String(a.value)
+          : null,
       sceneId: a.type === 'scene' ? a.sceneId : null,
       delayMs: a.type === 'delay' ? Number(a.delayMs) || 0 : 0,
     })),
@@ -1175,6 +1190,15 @@ function settingsHtml() {
     </div>
 
     <div class="card panel-block" style="grid-column:1/-1">
+      <h2>命中通知</h2>
+      <p class="desc">
+        规则里加了「发送通知」动作后，命中就把结果推到群机器人；企业微信与钉钉都是「添加机器人 → 复制 Webhook 地址」。
+        相同内容在最小间隔内只发一次，避免属性抖动刷屏。
+      </p>
+      ${notificationInnerHtml()}
+    </div>
+
+    <div class="card panel-block" style="grid-column:1/-1">
       <h2>设备自定义</h2>
       <p class="desc">给设备起一个更顺手的名字、归到房间并决定是否出现在概览页。修改只影响本平台。</p>
       ${settingsDeviceTable()}
@@ -1224,6 +1248,90 @@ async function loadDiagnostics() {
     }
   } catch (err) {
     if (state.view === 'settings') toast(err.message, 'error');
+  }
+}
+
+function notificationInnerHtml() {
+  const n = state.notify;
+  if (!n) return '<div class="muted">正在读取…</div>';
+
+  const recent = (n.recent || []).slice(0, 5);
+  const last = n.lastSentAt ? stampText(Date.parse(n.lastSentAt), true) : '—';
+
+  return `<div class="notify-form">
+    <label class="notify-enable"><input type="checkbox" id="notifyEnabled" ${n.enabled ? 'checked' : ''}> 启用通知</label>
+    <div class="field"><label>Webhook 地址</label>
+      <input type="text" id="notifyUrl" value="${esc(n.url || '')}" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" autocomplete="off"></div>
+    <div class="field-row">
+      <div class="field"><label>格式</label>
+        <select id="notifyFormat">
+          <option value="wecom" ${n.format === 'wecom' ? 'selected' : ''}>企业微信群机器人</option>
+          <option value="dingtalk" ${n.format === 'dingtalk' ? 'selected' : ''}>钉钉群机器人</option>
+          <option value="generic" ${n.format === 'generic' ? 'selected' : ''}>自定义 JSON</option>
+        </select>
+      </div>
+      <div class="field"><label>触发时机</label>
+        <select id="notifyOn">
+          <option value="always" ${n.notifyOn === 'always' ? 'selected' : ''}>每次命中</option>
+          <option value="failure" ${n.notifyOn === 'failure' ? 'selected' : ''}>仅执行失败</option>
+        </select>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field"><label>最小间隔（秒）</label><input type="number" id="notifyInterval" min="0" max="3600" value="${n.minIntervalSeconds}"></div>
+      <div class="field"><label>超时（秒）</label><input type="number" id="notifyTimeout" min="2" max="30" value="${n.timeoutSeconds}"></div>
+    </div>
+    <div class="actions-row">
+      <button class="btn small primary" data-act="notify-save">保存</button>
+      <button class="btn small" data-act="notify-test">发送测试</button>
+      <span class="muted" style="font-size:12px">已发送 ${n.sentCount} · 失败 ${n.failedCount} · 忽略 ${n.skippedCount} · 最近 ${esc(last)}</span>
+    </div>
+    ${n.lastError ? `<div class="notify-error">最近错误：${esc(n.lastError)}</div>` : ''}
+    ${recent.length ? `<div class="kv">${recent.map(r => `<div class="line"><span class="k mono">${esc(stampText(Date.parse(r.at), true))}</span><span class="v">${esc(r.message)}</span></div>`).join('')}</div>` : ''}
+  </div>`;
+}
+
+async function loadNotifications() {
+  try {
+    state.notify = await api('/api/notifications');
+    if (state.view === 'settings') {
+      viewEl.innerHTML = settingsHtml();
+    }
+  } catch (err) {
+    if (state.view === 'settings') toast(err.message, 'error');
+  }
+}
+
+async function saveNotifications() {
+  const payload = {
+    enabled: $('#notifyEnabled').checked,
+    url: $('#notifyUrl').value.trim(),
+    format: $('#notifyFormat').value,
+    notifyOn: $('#notifyOn').value,
+    minIntervalSeconds: Number($('#notifyInterval').value) || 0,
+    timeoutSeconds: Number($('#notifyTimeout').value) || 5,
+  };
+
+  try {
+    state.notify = await api('/api/notifications', { method: 'PUT', body: payload });
+    render();
+    toast('通知设置已保存', 'ok');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function testNotification(el) {
+  el.disabled = true;
+  try {
+    const res = await api('/api/notifications/test', { method: 'POST', body: {} });
+    toast(res.status === 'sent' ? '测试消息已发送，去群里看看' : `没有发出：${res.message}`, res.ok ? 'ok' : 'error');
+    state.notify = await api('/api/notifications');
+    if (state.view === 'settings') render();
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    el.disabled = false;
   }
 }
 
@@ -1551,6 +1659,16 @@ document.addEventListener('click', async (event) => {
     const hours = Number(el.dataset.hours) || 24;
     state.historyHours = hours;
     if (state.panelDid) await loadHistory(state.panelDid, hours);
+    return;
+  }
+
+  if (act === 'notify-save') {
+    await saveNotifications();
+    return;
+  }
+
+  if (act === 'notify-test') {
+    await testNotification(el);
     return;
   }
 

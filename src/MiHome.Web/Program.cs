@@ -26,6 +26,7 @@ builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Services.AddSingleton(parsed.Options);
 builder.Services.AddSingleton(_ => new CustomizationStore(parsed.Options.ResolveDataDirectory()));
 builder.Services.AddSingleton<EventHub>();
+builder.Services.AddSingleton(_ => new NotificationService(parsed.Options.ResolveDataDirectory()));
 builder.Services.AddSingleton<PlatformService>();
 builder.Services.AddSingleton<RuleEngine>();
 builder.Services.AddSingleton<LoginManager>();

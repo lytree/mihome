@@ -15,7 +15,8 @@
 - **模板引擎**：数据表里的表达式模板需要一个 Jinja 子集解释器
 - **本地自检**：`mihome doctor` 一次看清凭据 / 规格缓存 / 局域网 / 中枢网关哪里不通
 - **MCP Server**：16 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
-- **管理平台**（`MiHome.Web`）：本地 Web 控制台，设备面板由 MIoT-Spec 自动生成，含场景、自动化、实时推送与通道诊断
+- **管理平台**（`MiHome.Web`）：本地 Web 控制台，设备面板由 MIoT-Spec 自动生成，含场景、自动化、实时推送与通道诊断；
+  趋势数据可导出 CSV，规则命中可推送到企业微信 / 钉钉群机器人
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
 
@@ -38,13 +39,13 @@ MiHome.sln
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Web         管理平台：ASP.NET Core API + 免构建前端（wwwroot）
-├─ tests/MiHome.Tests     xUnit 测试（313 个用例）
+├─ tests/MiHome.Tests     xUnit 测试（335 个用例）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
 ```
 
 ```bash
 dotnet build            # 构建全部项目
-dotnet test             # 313 个用例
+dotnet test             # 335 个用例
 ```
 
 > `tools/MiHomeDataGen.cs` 是 .NET 10 的 **file-based app**：没有 csproj、不进 sln，
@@ -305,10 +306,10 @@ dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
 | 页面 | 内容 |
 | --- | --- |
 | **概览** | 设备/在线/场景/自动化统计、收藏设备卡片（开关直接可控）、实时事件流 |
-| **设备** | 按房间分组、搜索、快捷开关；点开设备是自动生成的控制面板，底部是最近 6 小时 / 24 小时 / 7 天的趋势曲线 |
+| **设备** | 按房间分组、搜索、快捷开关；点开设备是自动生成的控制面板，底部是最近 6 小时 / 24 小时 / 7 天的趋势曲线，可一键导出当前时间窗的 CSV |
 | **场景** | 米家手动场景列表，标注「可本地执行」，一键运行（本地优先、失败回退云端） |
-| **自动化** | 规则 CRUD：属性满足条件或每天定时触发，串行执行「写属性 / 执行场景 / 等待 / 记日志」 |
-| **设置** | 登录与退出、设备别名/房间/收藏、通道自检、局域网设备发现 |
+| **自动化** | 规则 CRUD：属性满足条件或每天定时触发，串行执行「写属性 / 执行场景 / 等待 / 发送通知」 |
+| **设置** | 登录与退出、设备别名/房间/收藏、通道自检、局域网设备发现、规则通知（Webhook） |
 
 **面板是怎么来的**：没有针对型号写死任何控件。平台把 MIoT-Spec 的属性翻译成控件类型 ——
 `bool → 开关`、`value-list → 分段选择`、`value-range → 滑块`、`0..0xFFFFFF 的 color → 取色器`、
@@ -323,6 +324,19 @@ dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
 采样节奏与保留时长可调：`--history-interval 60`（秒，10–3600）、`--history-days 30`（1–90），
 `--no-history` 直接关掉（此时设备面板不显示趋势区）。演示模式会一次性补最近 6 小时的合成曲线，
 方便没有账号时看效果。
+
+**导出 CSV**：趋势区右上角的「导出 CSV」直接请求 `GET /api/history/{did}/export`，拿到的是**原始采样行**
+而不是曲线上的点 —— 曲线的等宽分桶会做平均，拿平均值去核对电费是错的。文件是 UTF-8 带 BOM
+（Excel 双击打开中文不乱码）、CRLF 换行、本地时间，表头取规格里的中文标签与单位（`温度(°C)`），
+列顺序与页面曲线一致；某一行没采到某个属性时留空，不拿 0 顶替。单次最多 5 万行（默认 5 分钟采样
+7 天只有 2016 行，只有把采样调到 10 秒才会撞上）。
+
+**命中通知**：给规则加一个「发送通知」动作，执行完就把摘要 POST 到 Webhook。企业微信与钉钉的
+文本消息是同一套结构（`msgtype=text`），填机器人地址即可；`generic` 发 `{title,text,at}` 给自建接收端。
+同一条内容在「最小间隔」（默认 20 秒）内只发一次，挡住属性抖动刷屏；HTTP 5xx 与网络错误重试一次，
+机器人返回 `errcode != 0` 直接判失败（密钥错了重试没有意义）。动作的 `value` 支持自定义模板
+（`{rule}` / `{message}` / `{reason}`），留空则发「规则名 + ✓/✗ + 做了什么 + 触发原因」。
+通知失败只会在事件流里留一条提示，不会影响规则本身的执行结果。
 
 几个实现上的取舍：
 
@@ -352,6 +366,7 @@ POST /api/devices/{did}/properties     写属性（服务端按规格校验，�
 POST /api/devices/{did}/actions        执行动作
 
 GET  /api/history/{did}?hours=&max=    趋势曲线（按属性分组，服务端降采样）
+GET  /api/history/{did}/export?hours=   导出原始采样 CSV（UTF-8 带 BOM）
 
 GET  /api/scenes                  场景列表
 POST /api/scenes/{id}/run         执行场景（preferLocal=true 本地优先）
@@ -361,6 +376,8 @@ PUT|DELETE /api/rules/{id}       更新 / 删除
 POST /api/rules/{id}/toggle|run  启停 / 立即执行
 
 GET  /api/events?limit=           最近事件
+GET|PUT /api/notifications        通知配置与状态（回显地址时 query 被遮掉）
+POST /api/notifications/test      发一条测试消息（绕过去重）
 GET  /api/events/stream           SSE 实时事件
 PUT  /api/customizations/{did}    别名、房间、收藏、隐藏
 GET  /api/diagnostics             凭据、通道、网关证书、规格缓存自检
@@ -374,6 +391,7 @@ GET  /api/discover?seconds=4      局域网发现（UDP 握手 + mDNS）
 | `platform.json` | 设备别名、房间、收藏、隐藏、排序 |
 | `rules.json` | 自动化规则与最近执行结果 |
 | `history/{did}.jsonl` | 设备数值历史，一行一次采样；按保留天数自动裁剪 |
+| `notify.json` | 规则通知的 Webhook 配置（启用、地址、格式、最小间隔） |
 
 **实时推送的前提**：中枢网关证书已签发（`mihome central cert`）时自动订阅网关本地通知；
 云 MQTT 需要先执行一次 `mihome login --oauth`（令牌与 `auth.json` 共用）。两者都没有时平台照常可用，
@@ -540,7 +558,7 @@ dotnet run tools/MiHomeDataGen.cs -- verify
 dotnet test
 ```
 
-**313 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
+**335 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
 
 - `CryptoTests`：`signed_nonce`、签名、5 个加密参数（含顺序）、RC4 密文、gzip 响应解密
 - `MiioProtocolTests`：完整报文字节 hex 比对，另含往返、越界、坏 token 用例
@@ -599,7 +617,11 @@ dotnet test
   演示规格可解析、命令行参数解析
 - `HistoryTests`：JSONL 写入与按时间窗读取、坏行容错、等宽分桶降采样（点数不超上限、时间有序）、
   超出保留天数的裁剪与空文件清理、非有限值被丢弃、设备 id 文件名安全化（`a:b` 与 `a_b` 不撞名）、
-  演示模式一次性补 6 小时曲线、曲线接口的标签/单位/排序、未登录与关闭采样两种降级、参数夹紧
+  演示模式一次性补 6 小时曲线、曲线接口的标签/单位/排序、未登录与关闭采样两种降级、参数夹紧、
+  原始行读取不降采样（超限保留最新）、CSV 的 BOM/中文表头/时间格式/缺值留空/文件名安全化
+- `NotificationTests`：企业微信/钉钉/自定义三种载荷结构、`errcode != 0` 判失败且不重试、
+  5xx 重试一次 / 4xx 不重试、同内容最小间隔去重（测试消息可绕过）、未启用直接跳过、
+  启用时地址必须 http(s)、越界参数夹紧、URL query 脱敏、配置落盘与损坏文件降级
 
 ---
 

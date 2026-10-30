@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -19,6 +20,7 @@ public static class ApiEndpoints
         MapScenes(app);
         MapRules(app);
         MapEvents(app);
+        MapNotifications(app);
         MapSettings(app);
     }
 
@@ -131,6 +133,14 @@ public static class ApiEndpoints
         // hours 与 max 都在服务端夹紧：前端传什么都不会把几十万个点拉给浏览器
         app.MapGet("/api/history/{did}", (string did, double? hours, int? max, HistoryService history, CancellationToken ct) => Guard(async () =>
             Results.Ok(await history.GetSeriesAsync(did, hours ?? 24, max ?? 180, ct))));
+
+        // 导出的是原始采样行而不是曲线上的分桶平均值；CSV 自带 BOM，Excel 打开中文不乱码
+        app.MapGet("/api/history/{did}/export", (string did, double? hours, HistoryService history, CancellationToken ct) => Guard(async () =>
+        {
+            var file = await history.ExportCsvAsync(did, hours ?? 24, ct);
+            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(file.Content);
+            return Results.File(bytes, "text/csv; charset=utf-8", file.FileName);
+        }));
     }
 
     // ---------------------------------------------------------------- 场景
@@ -238,6 +248,33 @@ public static class ApiEndpoints
                 // 客户端关闭
             }
         });
+    }
+
+    // ---------------------------------------------------------------- 通知
+
+    private static void MapNotifications(WebApplication app)
+    {
+        app.MapGet("/api/notifications", (NotificationService notifications) =>
+            Results.Ok(notifications.Snapshot()));
+
+        app.MapPut("/api/notifications", (NotificationSettings settings, NotificationService notifications) =>
+        {
+            try
+            {
+                return Results.Ok(notifications.Update(settings));
+            }
+            catch (PlatformException ex)
+            {
+                return Results.Json(new { error = ex.Message }, statusCode: ex.StatusCode);
+            }
+        });
+
+        // 测试消息绕过去重：连续点两次「发送测试」都应该真的发出
+        app.MapPost("/api/notifications/test", async (NotificationService notifications) =>
+            Results.Ok(await notifications.SendAsync(
+                "测试消息",
+                $"【米家】这是一条测试通知，来自 {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}。",
+                isTest: true)));
     }
 
     // ---------------------------------------------------------------- 设置 / 诊断

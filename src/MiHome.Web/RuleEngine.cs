@@ -83,6 +83,7 @@ public sealed class RuleEngine : IDisposable
     private readonly string _path;
     private readonly EventHub _hub;
     private readonly PlatformService _platform;
+    private readonly NotificationService? _notifications;
     private readonly object _gate = new();
     private readonly List<AutomationRule> _rules = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastFired = new(StringComparer.Ordinal);
@@ -91,10 +92,11 @@ public sealed class RuleEngine : IDisposable
     private readonly IDisposable _subscription;
     private readonly Timer _timer;
 
-    public RuleEngine(PlatformService platform, EventHub hub)
+    public RuleEngine(PlatformService platform, EventHub hub, NotificationService? notifications = null)
     {
         _platform = platform;
         _hub = hub;
+        _notifications = notifications;
         _path = Path.Combine(platform.DataDirectory, "rules.json");
         Load();
 
@@ -313,6 +315,7 @@ public sealed class RuleEngine : IDisposable
         }
 
         _lastFired[rule.Id] = DateTimeOffset.UtcNow;
+        var hasNotify = rule.Actions.Any(action => action.Type == "notify");
         try
         {
             var notes = new List<string>();
@@ -357,23 +360,94 @@ public sealed class RuleEngine : IDisposable
                     case "delay":
                         break;
 
+                    case "notify":
+                        // 真正的发送放在动作链跑完之后：否则通知里只有「已命中」，没有「做了什么」
+                        break;
+
                     default:
-                        notes.Add(action.Type == "notify" ? "记录一条日志" : $"未知动作 {action.Type}");
+                        notes.Add($"未知动作 {action.Type}");
                         break;
                 }
             }
 
-            var message = notes.Count == 0 ? $"{reason}：没有可执行的动作" : string.Join("；", notes);
-            return Record(rule, true, message, reason);
+            var message = notes.Count == 0
+                ? hasNotify
+                    ? $"{reason}：命中条件，没有其它动作"
+                    : $"{reason}：没有可执行的动作"
+                : string.Join("；", notes);
+
+            var executed = Record(rule, true, message, reason);
+            await NotifyAsync(rule, executed, reason, hasNotify).ConfigureAwait(false);
+            return executed;
         }
         catch (Exception ex)
         {
-            return Record(rule, false, $"{reason}：{ex.Message}", reason);
+            var failed = Record(rule, false, $"{reason}：{ex.Message}", reason);
+            await NotifyAsync(rule, failed, reason, hasNotify).ConfigureAwait(false);
+            return failed;
         }
         finally
         {
             _running.TryRemove(rule.Id, out _);
         }
+    }
+
+    /// <summary>规则里只要有一个 <c>notify</c> 动作，就在执行后按配置推送一条摘要。</summary>
+    private async Task NotifyAsync(AutomationRule rule, RuleRunDto run, string reason, bool hasNotify)
+    {
+        if (_notifications is null || !hasNotify)
+        {
+            return;
+        }
+
+        // 「仅失败时通知」的规则成功执行后就安静地留在页面上
+        if (string.Equals(_notifications.Settings.NotifyOn, "failure", StringComparison.OrdinalIgnoreCase)
+            && run.Success)
+        {
+            return;
+        }
+
+        var text = CustomNotifyText(rule) is { } template
+            ? template
+                .Replace("{rule}", rule.Name, StringComparison.Ordinal)
+                .Replace("{message}", run.Message, StringComparison.Ordinal)
+                .Replace("{reason}", reason, StringComparison.Ordinal)
+            : $"【米家】{rule.Name}\n{(run.Success ? "✓" : "✗")} {run.Message}\n触发：{reason}";
+
+        try
+        {
+            var result = await _notifications.SendAsync(rule.Name, text).ConfigureAwait(false);
+            _hub.PublishNotice("Notify", result.Ok
+                ? $"「{rule.Name}」{result.Message}"
+                : $"通知未发出：{result.Message}");
+        }
+        catch (Exception ex)
+        {
+            // 通知失败不能反过来影响规则本身，页面上留一条提示即可
+            _hub.PublishNotice("Notify", $"通知发送异常：{ex.Message}");
+        }
+    }
+
+    /// <summary>动作里写了字符串模板就用它，支持 <c>{rule}</c> / <c>{message}</c> / <c>{reason}</c>。</summary>
+    private static string? CustomNotifyText(AutomationRule rule)
+    {
+        foreach (var action in rule.Actions)
+        {
+            if (action.Type != "notify"
+                || action.Value is not { } value
+                || value.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var text = value.GetString();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                return text;
+            }
+        }
+
+        return null;
     }
 
     private RuleRunDto Record(AutomationRule rule, bool success, string message, string reason)

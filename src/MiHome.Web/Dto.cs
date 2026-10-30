@@ -197,6 +197,14 @@ public sealed record HistoryDto(
     DateTimeOffset To,
     IReadOnlyList<HistorySeriesDto> Series);
 
+/// <summary>历史导出结果：文件名 + 完整 CSV 文本（含 BOM）。</summary>
+public sealed record HistoryExportDto(
+    string FileName,
+    string Content,
+    int Rows,
+    int Columns,
+    bool Truncated);
+
 // ------------------------------------------------------------------ 概览 / 诊断
 
 /// <summary>概览统计。</summary>
