@@ -14,6 +14,7 @@ public static class ApiEndpoints
 
     public static void Map(WebApplication app)
     {
+        MapAuth(app);
         MapSession(app);
         MapDevices(app);
         MapHistory(app);
@@ -22,6 +23,46 @@ public static class ApiEndpoints
         MapEvents(app);
         MapNotifications(app);
         MapSettings(app);
+    }
+
+    // ---------------------------------------------------------------- 访问令牌
+
+    private static void MapAuth(WebApplication app)
+    {
+        // 这三个不需要令牌：前端要靠它判断该不该显示输入框
+        app.MapGet("/api/auth/status", (HttpContext context, AccessControl access) => Results.Ok(access.Status(context)));
+
+        app.MapPost("/api/auth/login", (LoginRequest? request, HttpContext context, AccessControl access, AccessThrottle throttle) =>
+        {
+            var source = context.Connection.RemoteIpAddress?.ToString() ?? "local";
+            var now = DateTimeOffset.UtcNow;
+
+            if (throttle.Blocked(source, now))
+            {
+                return Results.Json(new { error = "尝试次数过多，请稍后再试", code = "throttled" }, statusCode: 429);
+            }
+
+            if (!access.Required)
+            {
+                return Results.Ok(new { ok = true, required = false });
+            }
+
+            if (!access.Matches(request?.Token))
+            {
+                throttle.RecordFailure(source, now);
+                return Results.Json(new { error = "访问令牌不正确", code = "invalid_token" }, statusCode: 401);
+            }
+
+            throttle.Reset(source);
+            access.SignIn(context);
+            return Results.Ok(new { ok = true, required = true });
+        });
+
+        app.MapPost("/api/auth/logout", (HttpContext context, AccessControl access) =>
+        {
+            access.SignOut(context);
+            return Results.Ok(new { ok = true });
+        });
     }
 
     // ---------------------------------------------------------------- 会话
@@ -384,6 +425,9 @@ public static class ApiEndpoints
             return Results.Json(new { error = ex.Message }, statusCode: 500);
         }
     }
+
+    /// <summary>访问令牌登录请求。</summary>
+    public sealed record LoginRequest(string? Token);
 
     /// <summary>场景执行请求。</summary>
     public sealed record RunSceneRequest(bool PreferLocal = true);

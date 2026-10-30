@@ -16,6 +16,8 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
         var historyInterval = TimeSpan.FromMinutes(5);
         var historyDays = 7;
         var verbose = false;
+        string? token = null;
+        var noAuth = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -62,6 +64,13 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
                     }
 
                     break;
+                case "--token":
+                case "-t":
+                    token = Next(args, ref i);
+                    break;
+                case "--no-auth":
+                    noAuth = true;
+                    break;
                 case "--verbose":
                 case "-v":
                     verbose = true;
@@ -79,6 +88,8 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
                 DataDirectory = data,
                 Listen = listen,
                 Demo = demo,
+                AuthToken = token,
+                DisableAuth = noAuth,
                 EnableLan = lan,
                 EnableCentral = central,
                 EnablePush = push,
@@ -103,6 +114,8 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
           -d, --data <dir>      平台数据目录（自定义配置、自动化规则）
           -l, --listen <url>    监听地址（默认 http://127.0.0.1:5080）
               --demo            演示模式：内置示例设备，不访问米家云
+          -t, --token <令牌>    访问令牌（默认按监听地址自动决定，见下）
+              --no-auth         关闭访问令牌校验（对外监听时不建议）
               --no-lan          不装配局域网 miIO 通道
               --no-central      不装配中枢网关本地通道
               --no-push         不订阅设备推送（云 MQTT / 中枢网关）
@@ -116,6 +129,11 @@ public sealed record StartupOptions(PlatformOptions Options, bool ShowHelp)
           首次使用在页面扫码登录；已登录凭据会被核心库自动续期。
           云推送需要先在命令行执行 `mihome login --oauth`，中枢网关本地控制需要 `mihome central cert`。
           历史曲线按采样间隔写入「数据目录/history」，只保留数值型属性。
+
+          访问令牌：
+            只监听 127.0.0.1 / ::1 时不要求令牌；一旦监听 0.0.0.0 或局域网地址就自动启用，
+            令牌首次生成后写入「数据目录/access.json」，下次启动复用。
+            手机等设备第一次访问可以用 http://<地址>:5080/?token=<令牌> 打开，换取 Cookie 后自动跳转。
         """);
     }
 

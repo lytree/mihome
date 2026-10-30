@@ -502,7 +502,7 @@ input[type="range"]::-moz-range-thumb {
 }
 .segmented button.on { background: var(--accent-soft); border-color: #ffc9a3; color: #c2410c; font-weight: 600; }
 
-input[type="text"], input[type="number"], input[type="time"], select {
+input[type="text"], input[type="password"], input[type="number"], input[type="time"], select {
   border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px;
   background: #fff; outline: none; font-size: 13px; min-width: 0;
 }
@@ -605,6 +605,11 @@ input[type="color"] {
 .qr-box svg { width: 100%; height: 100%; display: block; }
 .qr-hint { font-size: 12px; color: var(--muted); min-height: 18px; }
 .login-actions { margin-top: 16px; display: flex; gap: 8px; justify-content: center; }
+.token-field { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.token-field label { font-size: 12px; color: var(--muted); }
+.token-field input { width: 100%; font-family: var(--mono, ui-monospace, monospace); letter-spacing: .5px; }
+.token-field .row { display: flex; gap: 8px; }
+.token-field .row input { flex: 1; }
 
 /* ---------------------------------------------------------------- 设置 */
 

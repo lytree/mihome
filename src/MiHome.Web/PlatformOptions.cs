@@ -33,6 +33,12 @@ public sealed class PlatformOptions
     /// <summary>演示模式：使用内置示例设备，不访问米家云。</summary>
     public bool Demo { get; init; }
 
+    /// <summary>访问令牌；为 <c>null</c> 时按监听地址自动决定（对外监听则生成一个）。</summary>
+    public string? AuthToken { get; init; }
+
+    /// <summary>强制关闭访问令牌校验（对外监听时相当于把控制台敞开）。</summary>
+    public bool DisableAuth { get; init; }
+
     /// <summary>打开通道调试日志（输出到控制台）。</summary>
     public bool Verbose { get; init; }
 

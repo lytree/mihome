@@ -16,7 +16,7 @@
 - **本地自检**：`mihome doctor` 一次看清凭据 / 规格缓存 / 局域网 / 中枢网关哪里不通
 - **MCP Server**：16 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
 - **管理平台**（`MiHome.Web`）：本地 Web 控制台，设备面板由 MIoT-Spec 自动生成，含场景、自动化、实时推送与通道诊断；
-  趋势数据可导出 CSV，规则命中可推送到企业微信 / 钉钉群机器人
+  趋势数据可导出 CSV，规则命中可推送到企业微信 / 钉钉群机器人；对外监听时自动启用访问令牌
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
 
@@ -39,13 +39,13 @@ MiHome.sln
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Web         管理平台：ASP.NET Core API + 免构建前端（wwwroot）
-├─ tests/MiHome.Tests     xUnit 测试（335 个用例）
+├─ tests/MiHome.Tests     xUnit 测试（359 个用例）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
 ```
 
 ```bash
 dotnet build            # 构建全部项目
-dotnet test             # 335 个用例
+dotnet test             # 359 个用例
 ```
 
 > `tools/MiHomeDataGen.cs` 是 .NET 10 的 **file-based app**：没有 csproj、不进 sln，
@@ -297,8 +297,11 @@ dotnet run --project src/MiHome.Web
 # 没有账号也可以看界面：内置 6 台示例设备，不访问米家云
 dotnet run --project src/MiHome.Web -- --demo
 
-# 局域网里其它设备访问（自行评估风险，见下方「安全边界」）
+# 局域网里其它设备访问：会自动生成访问令牌，控制台里会打印带令牌的地址
 dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
+
+# 自己指定令牌（至少 8 位），或用 --no-auth 明确关掉校验
+dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080 --token my-secret-token
 ```
 
 页面分五块：
@@ -309,7 +312,7 @@ dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
 | **设备** | 按房间分组、搜索、快捷开关；点开设备是自动生成的控制面板，底部是最近 6 小时 / 24 小时 / 7 天的趋势曲线，可一键导出当前时间窗的 CSV |
 | **场景** | 米家手动场景列表，标注「可本地执行」，一键运行（本地优先、失败回退云端） |
 | **自动化** | 规则 CRUD：属性满足条件或每天定时触发，串行执行「写属性 / 执行场景 / 等待 / 发送通知」 |
-| **设置** | 登录与退出、设备别名/房间/收藏、通道自检、局域网设备发现、规则通知（Webhook） |
+| **设置** | 登录与退出、设备别名/房间/收藏、通道自检、局域网设备发现、规则通知（Webhook）、访问控制状态 |
 
 **面板是怎么来的**：没有针对型号写死任何控件。平台把 MIoT-Spec 的属性翻译成控件类型 ——
 `bool → 开关`、`value-list → 分段选择`、`value-range → 滑块`、`0..0xFFFFFF 的 color → 取色器`、
@@ -354,6 +357,8 @@ dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
 **REST API**（前端只依赖这些 JSON）：
 
 ```
+GET  /api/auth/status             是否需要令牌、当前浏览器是否已通过
+POST /api/auth/login|logout       令牌换 Cookie / 清除 Cookie
 GET  /api/session                 登录态、凭据路径、数据目录
 POST /api/session/qr              生成二维码（SVG 内联，无需图片资源）
 GET  /api/session/qr/{id}         轮询扫码结果
@@ -392,14 +397,27 @@ GET  /api/discover?seconds=4      局域网发现（UDP 握手 + mDNS）
 | `rules.json` | 自动化规则与最近执行结果 |
 | `history/{did}.jsonl` | 设备数值历史，一行一次采样；按保留天数自动裁剪 |
 | `notify.json` | 规则通知的 Webhook 配置（启用、地址、格式、最小间隔） |
+| `access.json` | 访问令牌（只监听回环时不生成；Unix 上权限 600） |
 
 **实时推送的前提**：中枢网关证书已签发（`mihome central cert`）时自动订阅网关本地通知；
 云 MQTT 需要先执行一次 `mihome login --oauth`（令牌与 `auth.json` 共用）。两者都没有时平台照常可用，
 只是事件流为空、状态需要手动刷新 —— 面板与开关仍然走云 API。
 
-**安全边界**：默认只监听 `127.0.0.1`，没有内置鉴权，因为定位是「本机/内网控制台」。
-如果改成 `0.0.0.0`，请自行放在反向代理与访问控制之后；凭据文件是明文 token，等同于米家账号权限，
-不要把它所在的目录共享出去。
+**访问令牌**：只监听 `127.0.0.1` / `localhost` / `::1` 时不要求令牌（本机浏览器每次输入没有意义）；
+一旦 `--listen` 里出现 `0.0.0.0`、局域网 IP 或域名，就自动启用并要求令牌。令牌首次生成后写入
+「数据目录/`access.json`」，下次启动复用；也可以用 `--token` 自己指定（此时不落盘），
+`--no-auth` 则强制关闭（对外监听时会打印警告）。
+
+- 浏览器登录后保存的是 **HMAC-SHA256(令牌)** 的 HttpOnly Cookie，而不是令牌本身；服务重启后
+  仍然有效，因为派生是无状态的。想换绑就换令牌，旧 Cookie 立即失效。
+- 手机/平板第一次访问不方便输令牌时，用控制台打印的 `http://<地址>:5080/?token=<令牌>` 打开一次，
+  服务种完 Cookie 会 302 跳到不带令牌的地址（API 请求则直接用这次参数放行，方便下载 CSV）。
+- 同一来源连续输错 5 次会锁定 60 秒（`429`），避免对着 401 页面蛮力猜。
+- 静态资源与 `/api/auth/*` 不校验，因为前端要靠它们渲染令牌输入框；其余 `/api/*`（含 SSE 事件流）
+  一律 401。
+
+**仍然要提醒**：令牌只保护「谁能点开关」，不保护「数据本身」。凭据文件是明文 token，等同于米家账号
+权限，别把数据目录共享出去；真要放到公网，仍然建议套一层反向代理 + TLS。
 
 ---
 
@@ -558,7 +576,7 @@ dotnet run tools/MiHomeDataGen.cs -- verify
 dotnet test
 ```
 
-**335 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
+**359 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
 
 - `CryptoTests`：`signed_nonce`、签名、5 个加密参数（含顺序）、RC4 密文、gzip 响应解密
 - `MiioProtocolTests`：完整报文字节 hex 比对，另含往返、越界、坏 token 用例
@@ -619,6 +637,9 @@ dotnet test
   超出保留天数的裁剪与空文件清理、非有限值被丢弃、设备 id 文件名安全化（`a:b` 与 `a_b` 不撞名）、
   演示模式一次性补 6 小时曲线、曲线接口的标签/单位/排序、未登录与关闭采样两种降级、参数夹紧、
   原始行读取不降采样（超限保留最新）、CSV 的 BOM/中文表头/时间格式/缺值留空/文件名安全化
+- `AccessTests`：监听地址回环识别（含 IPv6 与混合列表）、对外监听自动生成令牌并复用、
+  显式 `--token` 覆盖且不落盘、`--no-auth` 关闭、损坏令牌文件降级、Cookie 由令牌派生且不含明文、
+  错令牌/空令牌拒绝、登录失败 5 次锁定与到期恢复、成功登录清零、窗口外的失败不累计
 - `NotificationTests`：企业微信/钉钉/自定义三种载荷结构、`errcode != 0` 判失败且不重试、
   5xx 重试一次 / 4xx 不重试、同内容最小间隔去重（测试消息可绕过）、未启用直接跳过、
   启用时地址必须 http(s)、越界参数夹紧、URL query 脱敏、配置落盘与损坏文件降级
@@ -648,7 +669,7 @@ dotnet test
 | MCP 传输 | 只实现 stdio；HTTP/SSE 传输未实现 |
 | 管理平台形态 | 本地 Web 控制台，不引入前端构建链（三份静态文件）与数据库：配置是 `platform.json`、规则是 `rules.json`，备份就等于复制目录 |
 | 面板生成 | 只从 MIoT-Spec 推导控件，不内置任何型号面板；型号差异交给已有的 `device_customizes` 数据表，避免面板逻辑与型号耦合 |
-| 平台鉴权 | 默认只监听回环地址、不内置登录。它持有的是米家账号凭据，放在公网前必须自行加访问控制 |
+| 平台鉴权 | 只监听回环时不设防（免掉本机每次输令牌），对外监听自动启用令牌；Cookie 存令牌的 HMAC 而非明文，无状态因而重启不失效。它持有的是米家账号凭据，公网仍建议加反向代理 |
 | 自动化边界 | 只做「单触发 + 动作链」，不做条件树与设备影子。复杂编排仍留在米家 App，平台负责跨设备组合与本地优先执行 |
 
 ---

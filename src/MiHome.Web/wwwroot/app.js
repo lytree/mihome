@@ -37,6 +37,7 @@ const OP_LABELS = { eq: '等于', ne: '不等于', gt: '大于', gte: '大于等
 const CHANNEL_LABELS = { CentralMqtt: '中枢网关', LanMiio: '局域网', CloudHttp: '米家云', CloudMqtt: '云推送', Demo: '演示', '—': '离线' };
 
 const state = {
+  auth: null,
   session: null,
   view: 'overview',
   overview: null,
@@ -89,7 +90,10 @@ async function api(path, options = {}) {
     try { data = JSON.parse(text); } catch { data = text; }
   }
   if (!res.ok) {
-    if (res.status === 401 && state.session) {
+    // 先分清是「没通过访问令牌」还是「米家账号失效」：前者要停在令牌页
+    if (data && data.code === 'token_required') {
+      renderTokenGate();
+    } else if (res.status === 401 && state.session) {
       state.session.loggedIn = false;
       renderLogin('登录状态已失效，请重新扫码');
     }
@@ -160,7 +164,84 @@ function displayName(did) {
 
 // ------------------------------------------------------------------ 启动
 
+// ------------------------------------------------------------------ 访问令牌
+
+function renderTokenGate(message) {
+  document.body.classList.add('auth');
+  stopQrPolling();
+  viewEl.innerHTML = `
+    <div class="login-wrap">
+      <div class="login-card">
+        <div class="brand">
+          <div class="brand-mark">米</div>
+          <div class="brand-text"><strong>米家</strong><span>设备管理平台</span></div>
+        </div>
+        <h1>需要访问令牌</h1>
+        <p>
+          平台监听在对外地址上，必须带令牌访问。令牌见启动服务的控制台输出，
+          也保存在数据目录的 <span class="mono">access.json</span> 里。
+        </p>
+        <div class="token-field">
+          <label for="tokenInput">访问令牌</label>
+          <div class="row">
+            <input id="tokenInput" type="password" autocomplete="current-password" spellcheck="false" placeholder="粘贴启动时显示的令牌">
+            <button class="btn primary" data-act="token-login">进入</button>
+          </div>
+        </div>
+        <div class="qr-hint" id="tokenHint">${esc(message || '')}</div>
+      </div>
+    </div>`;
+
+  const input = $('#tokenInput');
+  if (input) {
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        submitToken();
+      }
+    });
+    input.focus();
+  }
+}
+
+async function submitToken() {
+  const input = $('#tokenInput');
+  const hint = $('#tokenHint');
+  if (!input || !hint) return;
+
+  const token = input.value.trim();
+  if (!token) {
+    hint.style.color = 'var(--danger)';
+    hint.textContent = '请先输入令牌';
+    return;
+  }
+
+  hint.style.color = '';
+  hint.textContent = '正在验证…';
+  try {
+    await api('/api/auth/login', { method: 'POST', body: { token } });
+    input.value = '';
+    await boot();
+  } catch (err) {
+    hint.style.color = 'var(--danger)';
+    hint.textContent = err.message;
+    input.select();
+  }
+}
+
 async function boot() {
+  try {
+    state.auth = await api('/api/auth/status');
+  } catch {
+    state.auth = null;
+  }
+
+  // 平台对外监听时必须先过令牌这一关，否则任何能连上端口的人都能开关设备
+  if (state.auth && state.auth.required && !state.auth.authenticated) {
+    renderTokenGate();
+    return;
+  }
+
   try {
     state.session = await api('/api/session');
   } catch (err) {
@@ -1153,6 +1234,23 @@ function settingsHtml() {
 
   return `<div class="settings-grid">
     <div class="card panel-block">
+      <h2>访问控制</h2>
+      <p class="desc">
+        只监听 127.0.0.1 时不要求令牌；监听 0.0.0.0 或局域网地址时自动启用。
+        浏览器保存的是令牌的散列（HttpOnly Cookie），关掉浏览器再开仍然有效。
+      </p>
+      <div class="kv">
+        <div class="line"><span class="k">令牌校验</span><span class="v">${state.auth && state.auth.required ? '已启用' : '未启用（仅本机）'}</span></div>
+        <div class="line"><span class="k">当前浏览器</span><span class="v">${state.auth && state.auth.required ? '已通过' : '—'}</span></div>
+      </div>
+      <div class="actions-row">
+        ${state.auth && state.auth.required
+          ? '<button class="btn small danger" data-act="access-logout">退出访问（清除本机 Cookie）</button>'
+          : '<span class="muted" style="font-size:12px">用 --listen 0.0.0.0 启动时会自动启用</span>'}
+      </div>
+    </div>
+
+    <div class="card panel-block">
       <h2>账号</h2>
       <p class="desc">凭据保存在本机，由核心库自动续期；退出会删除凭据文件。</p>
       <div class="kv">
@@ -1474,6 +1572,20 @@ document.addEventListener('click', async (event) => {
   }
 
   if (act === 'start-qr') return startQrLogin();
+
+  if (act === 'token-login') return submitToken();
+
+  if (act === 'access-logout') {
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+    } catch (err) {
+      toast(err.message, 'error');
+      return;
+    }
+    state.session = null;
+    await boot();
+    return;
+  }
 
   if (act === 'recheck') {
     await boot();
