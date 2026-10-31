@@ -62,6 +62,31 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # trx 在附件里，但要下载才能看；把「哪个用例挂了」直接写成注解，
+      # 提交页与 PR 上一眼可见（注解对匿名访问者也可见，方便外部排查）
+      - name: 汇总失败用例
+        if: failure() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 - <<'PY' || echo "（没有解析到 trx，跳过）"
+          import glob, xml.etree.ElementTree as ET
+
+          ns = '{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}'
+          found = 0
+          for path in glob.glob('artifacts/**/*.trx', recursive=True):
+              for result in ET.parse(path).getroot().iter(ns + 'UnitTestResult'):
+                  if result.get('outcome') != 'Failed':
+                      continue
+                  name = result.get('testName') or '?'
+                  node = result.find(f'.//{ns}Message')
+                  detail = ''
+                  if node is not None and node.text:
+                      detail = node.text.strip().splitlines()[0][:300]
+                  print(f"::error title=失败用例 {name}::{detail}")
+                  found += 1
+          print(f"共 {found} 个失败用例")
+          PY
+
   publish:
     name: 发布冒烟（linux-x64）
     runs-on: ubuntu-latest
