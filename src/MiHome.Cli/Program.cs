@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -85,12 +86,26 @@ namespace MiHome.Cli
           --mdns                   discover 时同时用 mDNS 查询（_miio._udp.local）
           --central                get/set/action/info/watch/scene 优先走中枢网关本地 MQTT（需先 central cert）
           --insecure               跳过中枢网关的服务器证书校验（仅调试）
+          -V, --version            显示版本
         """;
+
+        /// <summary>发布流水线用：`mihome --version` 必须等于打出去的 tag。</summary>
+        public static string Version
+            => typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                   is { Length: > 0 } info
+                ? info.Split('+')[0]
+                : typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
         public static async Task<int> RunAsync(string[] args)
         {
             var cli = CommandLine.Parse(args);
             var command = cli.Positional.Count > 0 ? cli.Positional[0] : string.Empty;
+
+            if (cli.Has("version") || cli.Has("V") || command is "version")
+            {
+                Console.WriteLine($"mihome {Version}");
+                return 0;
+            }
 
             if (cli.Has("help") || string.IsNullOrEmpty(command) || command is "help")
             {

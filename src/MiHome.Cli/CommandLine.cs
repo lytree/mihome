@@ -7,7 +7,7 @@ internal sealed class CommandLine
     private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase)
     {
         "json", "help", "debug", "refresh", "no-cache", "mdns", "lan", "oauth", "status",
-        "insecure", "central", "online", "no-central",
+        "insecure", "central", "online", "no-central", "version",
     };
 
     private readonly Dictionary<string, string> _options = new(StringComparer.OrdinalIgnoreCase);

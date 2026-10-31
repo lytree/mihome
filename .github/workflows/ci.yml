@@ -1,0 +1,98 @@
+name: CI
+
+# 每次提交与 PR 都跑：构建 + 全量测试 + 发布冒烟。
+# 发布冒烟单独一步，是因为「能 build」不等于「能 publish」——
+# wwwroot 没被带进发布目录、单文件模式下少个 native 库，都只有 publish 完才暴露。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  test:
+    name: 构建与测试（${{ matrix.os }}）
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: 还原
+        run: dotnet restore MiHome.sln
+
+      - name: 构建
+        run: dotnet build MiHome.sln -c Release --no-restore
+
+      # 前端没有构建链，语法错只会在浏览器里炸；node 在 ubuntu runner 上自带
+      - name: 前端语法检查
+        if: runner.os == 'Linux'
+        run: node --check src/MiHome.Web/wwwroot/app.js
+
+      - name: 测试
+        run: dotnet test MiHome.sln -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory artifacts
+
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}
+          path: artifacts/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    name: 发布冒烟（linux-x64）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: 发布 CLI（自包含单文件）
+        run: >
+          dotnet publish src/MiHome.Cli -c Release -r linux-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -o out/cli
+
+      - name: 单文件产物能直接跑
+        run: |
+          chmod +x out/cli/mihome
+          out/cli/mihome --version
+          out/cli/mihome --help > /dev/null
+          ls -lh out/cli
+
+      - name: 发布 Web（自包含）
+        run: dotnet publish src/MiHome.Web -c Release -r linux-x64 --self-contained true -o out/web
+
+      - name: 发布目录里必须有前端与依赖
+        run: |
+          set -euo pipefail
+          test -f out/web/mihome-web
+          test -f out/web/wwwroot/index.html
+          test -f out/web/wwwroot/app.js
+          test -f out/web/wwwroot/styles.css
+          du -sh out/web out/web/wwwroot

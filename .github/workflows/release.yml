@@ -1,0 +1,234 @@
+name: Release
+
+# 打 tag 即发布：v1.2.3 / v1.2.3-rc.1
+#   1. prepare  解析 tag → 版本号（tag 是唯一真相，Directory.Build.props 只作参考）
+#   2. verify   先跑全量测试，红了就不发
+#   3. binaries 五个 RID 各出一份自包含 CLI；Win/Linux 各出一份自包含 Web
+#   4. release  统一打包（tar.gz / zip）、打 nupkg、生成校验和、创建 GitHub Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # 创建 Release、上传附件
+  actions: read     # download-artifact@v4 走 Actions API 取产物，少了这条会 403
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  prepare:
+    name: 解析版本
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.parse.outputs.version }}
+      prerelease: ${{ steps.parse.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: parse
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::tag 必须是 v1.2.3 或 v1.2.3-rc.1 形式，实际是 ${tag}"
+            exit 1
+          fi
+
+          version="${tag#v}"
+          declared=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props | head -1)
+          echo "tag 版本：${version}；Directory.Build.props 声明：${declared:-（无）}（以 tag 为准）"
+
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    name: 发布前校验
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: 全量测试
+        run: dotnet test MiHome.sln -c Release -p:Version=${{ needs.prepare.outputs.version }}
+
+  binaries:
+    name: 构建产物（${{ matrix.rid }}）
+    needs: [prepare, verify]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest, web: true }
+          - { rid: linux-x64, os: ubuntu-latest, web: true }
+          - { rid: linux-arm64, os: ubuntu-latest, web: false }
+          - { rid: osx-arm64, os: macos-latest, web: false }
+          - { rid: osx-x64, os: macos-latest, web: false }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: 发布 CLI
+        shell: bash
+        run: >
+          dotnet publish src/MiHome.Cli -c Release -r ${{ matrix.rid }} --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=${{ needs.prepare.outputs.version }}
+          -o publish/cli
+
+      # 跨架构产物本机跑不起来，只检查文件确实生成了
+      - name: 原生架构的产物自报版本
+        if: matrix.rid == 'linux-x64' || matrix.rid == 'win-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="publish/cli/mihome"
+          if [ -f "${bin}.exe" ]; then
+            bin="${bin}.exe"
+          fi
+          out=$("$bin" --version)
+          echo "产物报告：${out}"
+          if [[ "$out" != *"${{ needs.prepare.outputs.version }}"* ]]; then
+            echo "::error::产物版本与 tag 不一致（期望 ${{ needs.prepare.outputs.version }}）"
+            exit 1
+          fi
+
+      - name: 发布 Web
+        if: matrix.web
+        shell: bash
+        run: >
+          dotnet publish src/MiHome.Web -c Release -r ${{ matrix.rid }} --self-contained true
+          -p:Version=${{ needs.prepare.outputs.version }}
+          -o publish/web
+
+      - name: 检查 Web 发布目录
+        if: matrix.web
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f publish/web/wwwroot/index.html
+          test -f publish/web/wwwroot/app.js
+          test -f publish/web/wwwroot/styles.css
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.rid }}
+          path: publish/cli
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.web
+        with:
+          name: web-${{ matrix.rid }}
+          path: publish/web
+          if-no-files-found: error
+
+  release:
+    name: 打包并发布
+    needs: [prepare, binaries]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: 组装压缩包
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist staging
+
+          for dir in artifacts/cli-*; do
+            rid="${dir#artifacts/cli-}"
+            name="mihome-${VERSION}-${rid}"
+            mkdir -p "staging/${name}"
+            cp -r "${dir}/." "staging/${name}/"
+            cp LICENSE "staging/${name}/"
+            if [[ "$rid" == win-* ]]; then
+              (cd staging && zip -qr "../dist/${name}.zip" "${name}")
+            else
+              tar -czf "dist/${name}.tar.gz" -C staging "${name}"
+            fi
+          done
+
+          for dir in artifacts/web-*; do
+            rid="${dir#artifacts/web-}"
+            name="mihome-web-${VERSION}-${rid}"
+            mkdir -p "staging/${name}"
+            cp -r "${dir}/." "staging/${name}/"
+            cp LICENSE README.md "staging/${name}/"
+            if [[ "$rid" == win-* ]]; then
+              (cd staging && zip -qr "../dist/${name}.zip" "${name}")
+            else
+              tar -czf "dist/${name}.tar.gz" -C staging "${name}"
+            fi
+          done
+
+          ls -lh dist
+
+      - name: 打 NuGet 包
+        run: |
+          dotnet pack src/MiHome.Core/MiHome.Core.csproj -c Release -p:Version="${VERSION}" -o dist
+          dotnet pack src/MiHome.Ble/MiHome.Ble.csproj -c Release -p:Version="${VERSION}" -o dist
+
+      - name: 生成校验和
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum *.tar.gz *.zip *.nupkg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 创建 GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--title "MiHome.NET ${VERSION}" --generate-notes --verify-tag)
+          if [[ "${PRERELEASE}" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" dist/* "${args[@]}"
+
+      # 首次发布通常没有这个密钥：包已经挂在 Release 上，手动下载即可
+      - name: 推送到 nuget.org（配了 NUGET_API_KEY 才推）
+        if: ${{ needs.prepare.outputs.prerelease == 'false' }}
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${NUGET_API_KEY}" ]]; then
+            echo "未配置 NUGET_API_KEY，跳过推送（nupkg 已附在 Release 里）"
+            exit 0
+          fi
+          dotnet nuget push dist/*.nupkg --api-key "${NUGET_API_KEY}" \
+            --source https://api.nuget.org/v3/index.json --skip-duplicate

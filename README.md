@@ -1,5 +1,8 @@
 # MiHome.NET
 
+[![CI](https://github.com/lytree/mihome/actions/workflows/ci.yml/badge.svg)](https://github.com/lytree/mihome/actions/workflows/ci.yml)
+[![Release](https://github.com/lytree/mihome/actions/workflows/release.yml/badge.svg)](https://github.com/lytree/mihome/actions/workflows/release.yml)
+
 米家（Mi Home）设备的 **.NET 8** 客户端库 + 命令行 + MCP Server。
 
 - **米家云 API**：二维码登录、Token 静默续期、家庭/设备/场景/耗材、属性读写、动作、统计、小爱音箱
@@ -40,6 +43,7 @@ MiHome.sln
 ├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Web         管理平台：ASP.NET Core API + 免构建前端（wwwroot）
 ├─ tests/MiHome.Tests     xUnit 测试（359 个用例）
+├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
 ```
 
@@ -646,7 +650,43 @@ dotnet test
 
 ---
 
-## 5. 设计取舍
+## 5. 持续集成与发布
+
+两个工作流，构建全部走标准 `dotnet` 命令，没有第三方构建 action：
+
+| 工作流 | 触发 | 做什么 |
+| --- | --- | --- |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`；`node --check` 兜前端语法（前端没有构建链）；再跑一次**发布冒烟**：自包含单文件 CLI 必须能启动并自报版本，Web 发布目录里必须有 `wwwroot` |
+| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ 五个 RID 出自包含 CLI、Win/Linux 出自包含 Web → 归档 + nupkg + `SHA256SUMS.txt` → 创建 GitHub Release |
+
+发布一个版本就是打 tag：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+- **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `-p:Version` 注入，
+  `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
+- 产物命名：`mihome-<版本>-<rid>.tar.gz|.zip`（CLI，单文件自包含，解压即用）、
+  `mihome-web-<版本>-<rid>.tar.gz|.zip`（Web，解开后 `./mihome-web --listen http://0.0.0.0:5080`）、
+  `MiHome.Core.<版本>.nupkg` / `MiHome.Ble.<版本>.nupkg`，外加 `SHA256SUMS.txt`。
+- 流水线会用 `mihome --version` 自检产物版本是否等于 tag，避免「发出去的包还是上个版本」。
+- 想发布到 nuget.org：在仓库 Secrets 里加 `NUGET_API_KEY`；没配就只把 nupkg 附在 Release 上。
+- 跨架构产物（linux-arm64 / osx-*）在 CI 上只能交叉编译、无法执行，因此只校验文件存在；
+  原生架构（linux-x64 / win-x64）才真正跑一遍。
+
+本地复现核心发布命令（不需要 Docker）：
+
+```bash
+dotnet publish src/MiHome.Cli -c Release -r linux-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/cli
+dotnet publish src/MiHome.Web -c Release -r linux-x64 --self-contained true -o out/web
+```
+
+---
+
+## 6. 设计取舍
 
 | 项 | 说明 |
 | --- | --- |
@@ -674,7 +714,7 @@ dotnet test
 
 ---
 
-## 6. 许可证与致谢
+## 7. 许可证与致谢
 
 本仓库以 **GPL-3.0** 发布，见 `LICENSE`。
 
