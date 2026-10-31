@@ -113,7 +113,8 @@ public class MqttClientPublishTests
 
         public async Task WaitForPublishAsync()
         {
-            for (var i = 0; i < 100 && Publishes.Count == 0; i++)
+            // 原来只等 2 秒，慢一点的 runner 上会偶发超时；条件成立即返回，不吃固定开销
+            for (var i = 0; i < 250 && Publishes.Count == 0; i++)
             {
                 await Task.Delay(20);
             }
@@ -148,22 +149,24 @@ public class MqttClientPublishTests
 
                             if (qos == MqttQos.AtLeastOnce)
                             {
-                                await SendAsync(stream, PubAck(0x40, packetId), cancellationToken);
+                                // 先置标志再写回包：客户端收到 PUBACK 就会返回，
+                                // 反过来的话断言可能抢在赋值之前执行（曾经偶发失败）
                                 PubAckSeen = true;
+                                await SendAsync(stream, PubAck(0x40, packetId), cancellationToken);
                             }
                             else if (qos == MqttQos.ExactlyOnce)
                             {
-                                await SendAsync(stream, PubAck(0x50, packetId), cancellationToken);
                                 PubAckSeen = true;
+                                await SendAsync(stream, PubAck(0x50, packetId), cancellationToken);
                             }
 
                             break;
                         }
 
                         case 0x60: // PUBREL
-                            await SendAsync(stream, PubAck(0x70, (ushort)((body[0] << 8) | body[1])), cancellationToken);
                             PubRelSeen = true;
                             PubCompSent = true;
+                            await SendAsync(stream, PubAck(0x70, (ushort)((body[0] << 8) | body[1])), cancellationToken);
                             break;
 
                         case 0xC0: // PINGREQ

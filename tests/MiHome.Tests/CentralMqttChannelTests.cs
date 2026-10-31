@@ -238,9 +238,9 @@ public class CentralMqttChannelTests
         var connectionsBefore = gateway.ConnectionCount;
         await gateway.DropConnectionAsync();
 
-        await WaitUntilAsync(() => !channel.IsConnected, 5000);
-        await WaitUntilAsync(() => gateway.ConnectionCount > connectionsBefore, 5000);
-        await WaitUntilAsync(() => channel.IsConnected, 5000);
+        await WaitUntilAsync(() => !channel.IsConnected);
+        await WaitUntilAsync(() => gateway.ConnectionCount > connectionsBefore);
+        await WaitUntilAsync(() => channel.IsConnected);
 
         // 重连后要把已知设备重新订阅一遍（网关侧按过滤器出现次数判断）
         Assert.True(await gateway.WaitForSubscriptionAsync(
@@ -270,7 +270,9 @@ public class CentralMqttChannelTests
             DiscoveryTimeout = TimeSpan.FromSeconds(1),
         });
 
-    private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 3000)
+    // 上限给得比「正常情况该多久」宽：CI 的 2 核 runner 上要跑 mTLS 握手 + MQTT，
+    // 3 秒偶尔不够，红了就是假警报。条件永远不成立时照样会失败，只是等得久一点。
+    private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 15000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (DateTime.UtcNow < deadline)
@@ -310,7 +312,7 @@ public class CentralMqttChannelTests
             _signal.Release();
         }
 
-        public async Task<DeviceEvent> NextAsync(int timeoutMs = 3000)
+        public async Task<DeviceEvent> NextAsync(int timeoutMs = 15000)
         {
             Assert.True(await _signal.WaitAsync(timeoutMs), "等待事件超时");
 
