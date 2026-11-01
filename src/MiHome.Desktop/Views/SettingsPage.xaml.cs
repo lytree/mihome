@@ -1,0 +1,122 @@
+using System.Diagnostics;
+using System.Reflection;
+using MiHome.Desktop.Services;
+using MiHome.Desktop.ViewModels;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
+
+namespace MiHome.Desktop.Views;
+
+/// <summary>设置页：主题、列表过滤、通道、定时开关、自定义名称与账号。</summary>
+public sealed partial class SettingsPage : Page
+{
+    /// <summary>创建设置页。</summary>
+    public SettingsPage()
+    {
+        InitializeComponent();
+        ViewModel = new SettingsPageViewModel(App.Current.Hub, App.Current.Settings);
+
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.1.0";
+        VersionText.Text = $"MiHome.Desktop {version}";
+    }
+
+    /// <summary>视图模型。</summary>
+    public SettingsPageViewModel ViewModel { get; }
+
+    /// <inheritdoc />
+    protected override async void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+
+        ThemeButtons.SelectedIndex = ViewModel.ThemeIndex;
+        await ViewModel.LoadDevicesAsync();
+        ViewModel.ReloadCustomNames();
+    }
+
+    private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ThemeButtons.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        ViewModel.ThemeIndex = ThemeButtons.SelectedIndex;
+    }
+
+    private void OnAddScheduleClick(object sender, RoutedEventArgs e)
+    {
+        if (ScheduleDeviceBox.SelectedItem is not DeviceOption device)
+        {
+            ViewModel.Status = "先选择一台设备";
+            return;
+        }
+
+        var time = ScheduleTimePicker.SelectedTime ?? TimeSpan.FromHours(7);
+        var turnOn = ScheduleActionBox.SelectedIndex != 1;
+        ViewModel.AddSchedule(device, time, turnOn);
+
+        ScheduleHintText.Text = ViewModel.ScheduleHint;
+    }
+
+    private async void OnRunScheduleClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ScheduleEntryViewModel entry })
+        {
+            await ViewModel.RunScheduleNowAsync(entry);
+        }
+    }
+
+    private void OnDeleteScheduleClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ScheduleEntryViewModel entry })
+        {
+            ViewModel.RemoveSchedule(entry);
+            ScheduleHintText.Text = ViewModel.ScheduleHint;
+        }
+    }
+
+    private void OnResetNameClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: CustomNameEntryViewModel entry })
+        {
+            ViewModel.RemoveCustomName(entry);
+            CustomNameHintText.Text = ViewModel.CustomNameHint;
+        }
+    }
+
+    private void OnOpenDataDirectoryClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(SettingsStore.DataDirectory);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = SettingsStore.DataDirectory,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            ViewModel.Status = $"打不开目录：{ex.Message}";
+        }
+    }
+
+    private async void OnSignOutClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "退出登录",
+            Content = "会删除本机保存的米家凭据，下次需要重新扫码。本地设置与定时规则保留。",
+            PrimaryButtonText = "退出",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            ViewModel.SignOut();
+        }
+    }
+}

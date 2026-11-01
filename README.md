@@ -22,6 +22,9 @@
   趋势数据可导出 CSV，规则命中可推送到企业微信 / 钉钉群机器人；对外监听时自动启用访问令牌
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
+- **桌面端**（`MiHome.Desktop`）：**WinUI 3** 原生窗口，扫码登录、按房间浏览设备、卡片直接开关、
+  详情面板按 MIoT-Spec 现画控件（开关 / 滑块 / 下拉 / 动作按钮）、场景一键执行、本地定时开关、
+  自定义设备名与深浅色主题
 
 ```
 MiHome.sln
@@ -42,6 +45,7 @@ MiHome.sln
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Web         管理平台：ASP.NET Core API + 免构建前端（wwwroot）
+├─ src/MiHome.Desktop     桌面端：WinUI 3 窗口（不进 sln，Windows 专用，见 1.5）
 ├─ tests/MiHome.Tests     xUnit 测试（359 个用例）
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
@@ -422,6 +426,72 @@ GET  /api/discover?seconds=4      局域网发现（UDP 握手 + mDNS）
 
 **仍然要提醒**：令牌只保护「谁能点开关」，不保护「数据本身」。凭据文件是明文 token，等同于米家账号
 权限，别把数据目录共享出去；真要放到公网，仍然建议套一层反向代理 + TLS。
+
+### 1.5 桌面端（WinUI 3）
+
+`src/MiHome.Desktop` 是同一套核心库上的 **原生 Windows 界面**（C# + WinUI 3），
+对标 [MiHome-Windows](https://github.com/huanyuejue/MiHome-Windows) 的 PySide6 版本，
+把「窗口 + 托盘 + 挂件」那套 Python 实现换成了 .NET：界面逻辑仍是 MIoT-Spec 驱动，不针对型号写控件。
+
+```bash
+# 运行（需要 .NET 8+ 运行时与 Windows App Runtime 2.6）
+dotnet run --project src/MiHome.Desktop
+
+# 发布绿色包：把运行时一起带上，拷走即可运行
+dotnet publish src/MiHome.Desktop -c Release -p:WindowsAppSDKSelfContained=true -o out/desktop
+```
+
+**页面与功能**
+
+| 区域 | 内容 |
+| --- | --- |
+| **登录** | 米家 App 扫码；二维码用 QRCoder 算点阵后由 WinUI 直接画（不落图片、不反色，深色主题下照样能扫）。凭据与 `mihome` 命令行共用同一份 `auth.json` |
+| **设备** | 按房间分组，卡片显示主数值（温湿度/功率）与在线状态，卡上开关直接可控；搜索、房间筛选、按间隔自动刷新，记住上次停留的房间 |
+| **详情** | 标题旁可改本机设备名（不影响手机端，可一键恢复）；可挑「外显值」决定卡片上显示哪两项数值；面板按规格现画：`bool → 开关`、`value-range → 滑块`（松手才写云端）、`value-list → 下拉`、只读 → 数值；动作按钮带二次确认 |
+| **场景** | 米家手动场景一键执行，标注「本地可执行」，执行结果显示在卡片上 |
+| **设置** | 主题（跟随系统/浅色/深色）、开机自启动（HKCU Run）、隐藏离线或无规格设备、刷新间隔、局域网与云推送开关、定时开关规则、自定义名称管理、退出登录、数据目录 |
+
+**几个实现取舍**
+
+- **复用 `MiHome.Core` 而不是抄一遍协议**：`DeviceHub` 只是把云客户端、`MiChannelRouter`、
+  `MiotSpecClient`、`MijiaSceneService` 缝起来；读写仍然走「中枢网关 → 局域网 miIO → 云 HTTP」的降级链
+- **规格驱动渲染**：详情页没有任何按型号的分支，控件类型由 `MiotFormat` / `ValueList` / `ValueRange` 决定，
+  所以新设备接进来就有面板；没有公开规格的蓝牙设备退化成「只能改名 + 显示状态」
+- **滑块不边拖边写**：拖动只更新本地数字，`PointerCaptureLost` 才发一次请求，
+  否则一条滑块能打出几十个云端调用（也避免"拖到一半断网"留下一串中间态）
+- **定时开关只在本机**：`ScheduleService` 每 20 秒比对一次规则，到点写属性；**只在应用运行时生效**，
+  错过超过 3 分钟不补执行，只提示一次 —— 补执行会让人回家发现灯自己亮了
+- **乐观更新 + 推送回写**：写成功先改本地值，收到云端/网关推送再覆盖一次，值一致所以不会跳；
+  写失败则把控件拨回原状态并弹提示条
+
+**尚未移植的**（参考项目里那些重活，这一版刻意没做，避免半成品）：
+
+| 功能 | 说明 |
+| --- | --- |
+| 系统托盘常驻 | 需要 `Shell_NotifyIcon` + Win32 消息窗口，WinUI 3 没有现成控件；关窗即退出 |
+| 桌面挂件 | 独立置顶窗口 + 拖动/透明度，属于额外一层窗体管理 |
+| 小爱语音输入 | 核心库已有小爱音箱接口（`mihome audio` 那一套），界面侧还没接 |
+| 界面缩放 / 自定义强调色 | 依赖系统 DPI 与主题色，暂只提供深/浅/跟随系统 |
+| 更新检测 | 没接 GitHub Releases 比对 |
+
+**构建上的两个坑（都写进 csproj 了）**
+
+- WinUI 3 的 PRI 生成/打包输出组依赖 **Visual Studio 的 UWP 构建任务**（`AppxPackage` 目录下的
+  `Microsoft.Build.AppxPackage.dll`）。只装了 dotnet SDK 的机器上没有这些任务，会报 `MSB4062`；
+  csproj 里会探测该 DLL 是否存在，不存在就设 `EnableCoreMrtTooling=false` —— XAML 仍编译成 `.xbf`
+  松散文件随产物输出，非打包应用照常运行
+- 桌面工程**不进 `MiHome.sln`**：`net8.0-windows` + XAML 编译器只存在于 Windows，
+  进了 sln 会让 Linux 那条 CI 直接红。CI 里单独有一个 `desktop` 作业在 windows-latest 上构建它
+
+**数据文件**（`%LOCALAPPDATA%\MiHome.NET\desktop`）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `settings.json` | 主题、过滤开关、刷新间隔、自定义设备名、卡片外显值、定时规则、上次房间、窗口尺寸 |
+| `app.log` | 启动关键路径与未处理异常（超过 2 MB 滚一次到 `app.log.1`） |
+
+> 界面相关的问题先看 `app.log`：桌面程序崩在 XAML/WinRT 里时控制台什么都留不下，
+> 启动到哪一步、抛了什么异常，只有这个文件里有。
 
 ---
 

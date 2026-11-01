@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MiHome.Desktop.Views.ScenesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:vm="using:MiHome.Desktop.ViewModels"
+    mc:Ignorable="d">
+
+    <Grid Padding="24,16,24,20" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock
+                VerticalAlignment="Center"
+                FontSize="26"
+                FontWeight="SemiBold"
+                Text="场景" />
+
+            <Button Grid.Column="2" Click="OnRefreshClick">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                    <TextBlock Text="刷新" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ProgressRing
+                Width="16"
+                Height="16"
+                VerticalAlignment="Center"
+                IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" />
+
+            <TextBlock
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionStyle}"
+                Text="{x:Bind ViewModel.Status, Mode=OneWay}"
+                TextWrapping="Wrap" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="2" Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+                <ItemsRepeater ItemsSource="{x:Bind ViewModel.Scenes, Mode=OneWay}">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout
+                            ItemsStretch="Fill"
+                            MinColumnSpacing="12"
+                            MinItemHeight="92"
+                            MinItemWidth="248"
+                            MinRowSpacing="12" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SceneTileViewModel">
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <Grid RowSpacing="6">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock
+                                        FontWeight="SemiBold"
+                                        MaxLines="2"
+                                        Text="{x:Bind Name}"
+                                        TextWrapping="Wrap" />
+
+                                    <StackPanel
+                                        Grid.Row="1"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="8">
+                                        <TextBlock
+                                            Style="{StaticResource CaptionStyle}"
+                                            Text="{x:Bind SourceText}" />
+                                        <TextBlock
+                                            Style="{StaticResource CaptionStyle}"
+                                            Text="{x:Bind Status, Mode=OneWay}" />
+                                    </StackPanel>
+
+                                    <Grid Grid.Row="2">
+                                        <Button
+                                            HorizontalAlignment="Left"
+                                            Click="OnRunClick"
+                                            Content="执行"
+                                            Visibility="{x:Bind IdleVisibility, Mode=OneWay}" />
+                                        <ProgressRing
+                                            Width="20"
+                                            Height="20"
+                                            HorizontalAlignment="Left"
+                                            IsActive="{x:Bind Running, Mode=OneWay}"
+                                            Visibility="{x:Bind RunVisibility, Mode=OneWay}" />
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+
+                <StackPanel
+                    Margin="0,50,0,0"
+                    HorizontalAlignment="Center"
+                    Spacing="8"
+                    Visibility="{x:Bind ViewModel.EmptyVisibility, Mode=OneWay}">
+                    <FontIcon
+                        FontSize="34"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Glyph="&#xE945;" />
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        Style="{StaticResource CaptionStyle}"
+                        Text="{x:Bind ViewModel.Status, Mode=OneWay}"
+                        TextAlignment="Center"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

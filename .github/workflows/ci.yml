@@ -87,6 +87,27 @@ jobs:
           print(f"共 {found} 个失败用例")
           PY
 
+  desktop:
+    # 桌面端（WinUI 3）只跑 Windows：net8.0-windows + XAML 编译器在 Linux 上没有，
+    # 所以它不进 MiHome.sln，单独在这里构建（SDK 10 才能解析 WinAppSDK 2.6 的构建资产）
+    name: 桌面端构建（windows / WinUI 3）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-desktop-${{ runner.os }}-${{ hashFiles('src/MiHome.Desktop/**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: nuget-desktop-${{ runner.os }}-
+
+      - name: 构建
+        run: dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Release
+
   publish:
     name: 发布冒烟（linux-x64）
     runs-on: ubuntu-latest

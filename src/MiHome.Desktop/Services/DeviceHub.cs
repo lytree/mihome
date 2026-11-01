@@ -1,0 +1,734 @@
+using System.Collections.Concurrent;
+using MiHome.Channels;
+using MiHome.Cloud;
+using MiHome.Cloud.Models;
+using MiHome.Devices;
+using MiHome.Scenes;
+using MiHome.Spec;
+
+namespace MiHome.Desktop.Services;
+
+/// <summary>设备属性变化事件。</summary>
+public sealed class DeviceValueEventArgs : EventArgs
+{
+    /// <summary>设备 did。</summary>
+    public required string Did { get; init; }
+
+    /// <summary>属性所属服务 iid。</summary>
+    public required int Siid { get; init; }
+
+    /// <summary>属性 iid。</summary>
+    public required int Piid { get; init; }
+
+    /// <summary>新值。</summary>
+    public object? Value { get; init; }
+}
+
+/// <summary>
+/// 桌面端的设备中枢：把云客户端、通道路由、MIoT-Spec 缓存与场景服务缝合成一个供界面使用的门面。
+/// </summary>
+/// <remarks>
+/// <para>和 <c>MiHome.Web</c> 的 <c>PlatformService</c> 相比，这里没有 ASP.NET 依赖，也不做演示数据，
+/// 只保留桌面窗口真正需要的那几条路径：登录态、设备目录、读值、写值、动作、场景。</para>
+/// <para>事件可能来自后台线程（云 MQTT / 局域网友好通道），订阅方负责切回 UI 线程。</para>
+/// </remarks>
+public sealed class DeviceHub : IDisposable
+{
+    private readonly object _gate = new();
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
+    private readonly SemaphoreSlim _readGate = new(4, 4);
+    private readonly Dictionary<string, MiotSpec> _specs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _specErrors = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, MijiaDevice> _facades = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, object?>> _values = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _channels = new(StringComparer.Ordinal);
+    private readonly List<DeviceInfo> _devices = new();
+    private readonly List<HomeInfo> _homes = new();
+    private readonly List<IDisposable> _subscriptions = new();
+
+    private MiotSpecClient? _specClient;
+    private MiChannelRouter? _router;
+    private LanMiioChannel? _lan;
+    private CloudMqttChannel? _cloudMqtt;
+    private MijiaSceneService? _sceneService;
+    private IReadOnlyList<MijiaScene>? _sceneCache;
+    private DateTimeOffset _sceneCacheAt;
+    private DateTimeOffset _loadedAt;
+    private bool _eventsSubscribed;
+
+    /// <summary>创建设备中枢。</summary>
+    public DeviceHub(AppSettings settings)
+    {
+        Settings = settings;
+
+        // 凭据沿用 mihome CLI 写出的 auth.json：桌面端与命令行共用一次扫码结果
+        Api = new MijiaApiClient();
+    }
+
+    /// <summary>当前设置（自定义名称、通道开关等由它决定）。</summary>
+    public AppSettings Settings { get; private set; }
+
+    /// <summary>云客户端。</summary>
+    public MijiaApiClient Api { get; }
+
+    /// <summary>设备目录快照。</summary>
+    public IReadOnlyList<DeviceInfo> Devices
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _devices.ToList();
+            }
+        }
+    }
+
+    /// <summary>家庭目录快照。</summary>
+    public IReadOnlyList<HomeInfo> Homes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _homes.ToList();
+            }
+        }
+    }
+
+    /// <summary>最近一次加载失败的原因。</summary>
+    public string? LoadError { get; private set; }
+
+    /// <summary>属性值变化（云推送或本地写成功后触发）。</summary>
+    public event EventHandler<DeviceValueEventArgs>? ValueChanged;
+
+    /// <summary>设备上下线。</summary>
+    public event EventHandler<(string Did, bool Online)>? OnlineChanged;
+
+    /// <summary>是否已有可用凭据。</summary>
+    public bool HasCredentials => Api.HasCredentials;
+
+    /// <summary>凭据文件路径。</summary>
+    public string AuthFilePath => Api.AuthFilePath;
+
+    /// <summary>应用设置被外部替换后同步一份引用。</summary>
+    public void UpdateSettings(AppSettings settings) => Settings = settings;
+
+    // ---------------------------------------------------------------- 会话
+
+    /// <summary>校验当前凭据是否还能用（会走一次网络）。</summary>
+    public async Task<bool> IsSessionValidAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Api.HasCredentials)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await Api.IsAvailableAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>清空凭据与全部缓存。</summary>
+    public void Logout()
+    {
+        Api.Logout();
+        Reset();
+    }
+
+    /// <summary>清空设备、规格与通道缓存。</summary>
+    public void Reset()
+    {
+        lock (_gate)
+        {
+            _devices.Clear();
+            _homes.Clear();
+            _specs.Clear();
+            _specErrors.Clear();
+            _facades.Clear();
+            _values.Clear();
+            _channels.Clear();
+            _sceneCache = null;
+            _sceneCacheAt = default;
+            _loadedAt = default;
+            _eventsSubscribed = false;
+        }
+
+        foreach (var subscription in _subscriptions)
+        {
+            subscription.Dispose();
+        }
+
+        _subscriptions.Clear();
+
+        _router = null;
+        _lan = null;
+        _sceneService = null;
+
+        if (_cloudMqtt is not null)
+        {
+            _ = _cloudMqtt.DisposeAsync();
+            _cloudMqtt = null;
+        }
+    }
+
+    // ---------------------------------------------------------------- 加载
+
+    /// <summary>加载家庭、设备与规格（默认 30 秒内复用快照）。</summary>
+    public async Task EnsureLoadedAsync(bool force = false, CancellationToken cancellationToken = default)
+    {
+        await _loadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!force && _loadedAt != default && DateTimeOffset.UtcNow - _loadedAt < TimeSpan.FromSeconds(30))
+            {
+                return;
+            }
+
+            LoadError = null;
+
+            if (!Api.HasCredentials)
+            {
+                lock (_gate)
+                {
+                    _devices.Clear();
+                    _homes.Clear();
+                    _loadedAt = DateTimeOffset.UtcNow;
+                }
+
+                return;
+            }
+
+            try
+            {
+                var homes = await Api.GetHomesListAsync(cancellationToken).ConfigureAwait(false);
+                var devices = await Api.GetDevicesListAsync(null, cancellationToken).ConfigureAwait(false);
+
+                lock (_gate)
+                {
+                    _homes.Clear();
+                    _homes.AddRange(homes);
+                    _devices.Clear();
+                    _devices.AddRange(devices);
+                }
+
+                EnsureRouter();
+                await PreloadSpecsAsync(cancellationToken).ConfigureAwait(false);
+                SubscribeEvents();
+
+                _loadedAt = DateTimeOffset.UtcNow;
+            }
+            catch (Exception ex) when (ex is MiHomeException or HttpRequestException or OperationCanceledException)
+            {
+                LoadError = ex.Message;
+                throw;
+            }
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
+    }
+
+    private void EnsureRouter()
+    {
+        if (_router is not null)
+        {
+            var snapshot = Devices;
+            _lan?.Clear();
+            _lan?.AddRange(snapshot);
+            return;
+        }
+
+        var router = new MiChannelRouter();
+
+        if (Settings.EnableLan)
+        {
+            _lan = new LanMiioChannel();
+            _lan.AddRange(Devices);
+            if (_lan.DeviceIds.Count > 0)
+            {
+                router.Add(_lan);
+            }
+        }
+
+        router.Add(new CloudHttpChannel(Api));
+
+        if (Settings.EnablePush)
+        {
+            TryAttachCloudMqtt(router);
+        }
+
+        _router = router;
+    }
+
+    private void TryAttachCloudMqtt(MiChannelRouter router)
+    {
+        try
+        {
+            var oauth = new MiOAuthClient(
+                new MiOAuthOptions { CloudServer = Api.Region.ToLowerInvariant() },
+                new AuthStore(Api.AuthFilePath));
+
+            if (!oauth.Load())
+            {
+                // 没做 OAuth 授权时不启用推送：界面靠定时刷新兜底
+                return;
+            }
+
+            _cloudMqtt = new CloudMqttChannel(oauth);
+            router.AddEventSource(_cloudMqtt);
+        }
+        catch (Exception)
+        {
+            _cloudMqtt = null;
+        }
+    }
+
+    private async Task PreloadSpecsAsync(CancellationToken cancellationToken)
+    {
+        var snapshot = Devices;
+        var tasks = snapshot.Select(info => LoadSpecAsync(info, cancellationToken));
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    /// <summary>取设备规格（带磁盘缓存；失败返回 <c>null</c> 并记录原因）。</summary>
+    public async Task<MiotSpec?> LoadSpecAsync(DeviceInfo info, CancellationToken cancellationToken = default)
+    {
+        var did = info.Did;
+        if (string.IsNullOrEmpty(did))
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (_specs.TryGetValue(did, out var cached))
+            {
+                return cached;
+            }
+
+            if (info.EffectiveSpecType is null)
+            {
+                _specErrors[did] = "该设备在云端没有公开的功能规格（常见于纯蓝牙产品）";
+                return null;
+            }
+        }
+
+        _specClient ??= new MiotSpecClient();
+
+        await _readGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var spec = await _specClient.GetAsync(info, cancellationToken).ConfigureAwait(false);
+            lock (_gate)
+            {
+                _specs[did] = spec;
+                _specErrors.Remove(did);
+                _facades[did] = MijiaDevice.From(Api, info, spec, TimeSpan.Zero)
+                    .WithRouter(_router ?? new MiChannelRouter().Add(new CloudHttpChannel(Api)));
+            }
+
+            return spec;
+        }
+        catch (Exception ex) when (ex is MiHomeException or HttpRequestException or OperationCanceledException or InvalidOperationException)
+        {
+            lock (_gate)
+            {
+                _specErrors[did] = ex.Message;
+            }
+
+            return null;
+        }
+        finally
+        {
+            _readGate.Release();
+        }
+    }
+
+    /// <summary>取已缓存的规格。</summary>
+    public MiotSpec? FindSpec(string did)
+    {
+        lock (_gate)
+        {
+            return _specs.TryGetValue(did, out var spec) ? spec : null;
+        }
+    }
+
+    /// <summary>规格加载失败的原因。</summary>
+    public string? SpecError(string did)
+    {
+        lock (_gate)
+        {
+            return _specErrors.TryGetValue(did, out var error) ? error : null;
+        }
+    }
+
+    private void SubscribeEvents()
+    {
+        var router = _router;
+        if (router is null || !Settings.EnablePush || _eventsSubscribed)
+        {
+            return;
+        }
+
+        _eventsSubscribed = true;
+        var observer = new CallbackObserver<DeviceEvent>(OnDeviceEvent);
+        var devices = Devices;
+
+        foreach (var source in router.EventSources)
+        {
+            _subscriptions.Add(source.Events.Subscribe(observer));
+
+            // 云 MQTT 要逐设备下发 SUBSCRIBE；单台失败不影响其它设备
+            _ = Task.Run(async () =>
+            {
+                foreach (var device in devices)
+                {
+                    if (string.IsNullOrEmpty(device.Did))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        await source.SubscribeAsync(device.Did).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // 单台订阅失败静默跳过：定时刷新仍然能拿到值
+                    }
+                }
+            });
+        }
+    }
+
+    private void OnDeviceEvent(DeviceEvent e)
+    {
+        if (e.Kind == DeviceEventKind.PropertyChanged)
+        {
+            var property = FindSpec(e.Did)?.GetProperty(e.Siid, e.Piid);
+            if (property is not null)
+            {
+                StoreValue(e.Did, property, e.Value);
+            }
+
+            ValueChanged?.Invoke(this, new DeviceValueEventArgs
+            {
+                Did = e.Did,
+                Siid = e.Siid,
+                Piid = e.Piid,
+                Value = e.Value,
+            });
+        }
+        else if (e.Kind is DeviceEventKind.Online or DeviceEventKind.Offline)
+        {
+            var online = e.Kind == DeviceEventKind.Online;
+            lock (_gate)
+            {
+                var info = _devices.FirstOrDefault(d => string.Equals(d.Did, e.Did, StringComparison.Ordinal));
+                if (info is not null)
+                {
+                    info.IsOnline = online;
+                }
+            }
+
+            OnlineChanged?.Invoke(this, (e.Did, online));
+        }
+    }
+
+    // ---------------------------------------------------------------- 值缓存
+
+    /// <summary>取设备当前值快照（键为 <c>siid.piid</c>）。</summary>
+    public Dictionary<string, object?> Snapshot(string did)
+        => _values.TryGetValue(did, out var bucket)
+            ? new Dictionary<string, object?>(bucket, StringComparer.Ordinal)
+            : new Dictionary<string, object?>(StringComparer.Ordinal);
+
+    /// <summary>取单个属性值。</summary>
+    public object? ValueOf(string did, int siid, int piid)
+        => _values.TryGetValue(did, out var bucket)
+           && bucket.TryGetValue(PropertyKey(siid, piid), out var value) ? value : null;
+
+    /// <summary>属性键。</summary>
+    public static string PropertyKey(int siid, int piid) => $"{siid}.{piid}";
+
+    /// <summary>设备最近一次实际使用的通道。</summary>
+    public string? ChannelOf(string did) => _channels.TryGetValue(did, out var channel) ? channel : null;
+
+    private void StoreValue(string did, MiotProperty property, object? value)
+    {
+        var bucket = _values.GetOrAdd(did, _ => new ConcurrentDictionary<string, object?>(StringComparer.Ordinal));
+        bucket[PropertyKey(property.Service.Iid, property.Iid)] = value;
+        bucket[property.Name] = value;
+    }
+
+    // ---------------------------------------------------------------- 读值
+
+    /// <summary>批量读取设备属性（每台设备一次请求）。</summary>
+    public async Task ReadValuesAsync(IEnumerable<string> dids, CancellationToken cancellationToken = default)
+    {
+        var snapshot = Devices;
+        var targets = dids.Distinct(StringComparer.Ordinal).ToList();
+
+        await Task.WhenAll(targets.Select(async did =>
+        {
+            var info = snapshot.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal));
+            if (info is null || info.IsOnline == false)
+            {
+                return;
+            }
+
+            var spec = FindSpec(did) ?? await LoadSpecAsync(info, cancellationToken).ConfigureAwait(false);
+            if (spec is null)
+            {
+                return;
+            }
+
+            await ReadDeviceAsync(info, spec, cancellationToken).ConfigureAwait(false);
+        })).ConfigureAwait(false);
+    }
+
+    private async Task ReadDeviceAsync(DeviceInfo info, MiotSpec spec, CancellationToken cancellationToken)
+    {
+        var did = info.Did!;
+        var properties = SelectReadable(spec);
+        if (properties.Count == 0)
+        {
+            return;
+        }
+
+        var requests = properties
+            .Select(p => new PropertyRequest(did, p.Service.Iid, p.Iid))
+            .ToList();
+
+        await _readGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var results = await Router.GetPropertiesAsync(requests, cancellationToken).ConfigureAwait(false);
+            foreach (var result in results)
+            {
+                if (result.Code != 0)
+                {
+                    continue;
+                }
+
+                var property = spec.GetProperty(result.Siid, result.Piid);
+                if (property is not null)
+                {
+                    StoreValue(did, property, Normalize(result.Value));
+                }
+            }
+
+            if (_router?.LastChannel(did) is { } last)
+            {
+                _channels[did] = last.ToString();
+            }
+        }
+        catch (Exception ex) when (ex is MiHomeException or HttpRequestException or ChannelUnavailableException or OperationCanceledException)
+        {
+            // 单台设备读失败不影响整轮刷新
+        }
+        finally
+        {
+            _readGate.Release();
+        }
+    }
+
+    /// <summary>把云端返回的 JSON 值收敛成 CLR 基元，界面绑定才好处理。</summary>
+    private static object? Normalize(object? value)
+    {
+        if (value is System.Text.Json.JsonElement element)
+        {
+            return element.ValueKind switch
+            {
+                System.Text.Json.JsonValueKind.True => true,
+                System.Text.Json.JsonValueKind.False => false,
+                System.Text.Json.JsonValueKind.Number => element.TryGetInt64(out var integer) ? integer : element.GetDouble(),
+                System.Text.Json.JsonValueKind.String => element.GetString(),
+                _ => element.ToString(),
+            };
+        }
+
+        return value;
+    }
+
+    /// <summary>挑出值得读取的属性：跳过设备信息，可写优先，最多 20 个。</summary>
+    public static IReadOnlyList<MiotProperty> SelectReadable(MiotSpec spec)
+    {
+        return spec.Properties
+            .Where(p => p.Service.Iid != 1 && p.Readable)
+            .OrderByDescending(p => p.Writable)
+            .ThenBy(p => p.Service.Iid)
+            .ThenBy(p => p.Iid)
+            .Take(20)
+            .ToList();
+    }
+
+    // ---------------------------------------------------------------- 写值
+
+    /// <summary>写属性值。</summary>
+    public async Task<ActionResult> SetPropertyAsync(string did, MiotProperty property, object? value, CancellationToken cancellationToken = default)
+    {
+        if (!property.Writable)
+        {
+            throw new MiHomeException($"属性「{property.Description}」只读");
+        }
+
+        var normalized = property.Validate(value);
+        var facade = FacadeOf(did);
+        var result = await facade.SetAsync(property.FullName, normalized, cancellationToken).ConfigureAwait(false);
+
+        if (result.Code is 0 or 1)
+        {
+            StoreValue(did, property, normalized);
+            ValueChanged?.Invoke(this, new DeviceValueEventArgs
+            {
+                Did = did,
+                Siid = property.Service.Iid,
+                Piid = property.Iid,
+                Value = normalized,
+            });
+        }
+
+        return result;
+    }
+
+    /// <summary>执行动作。</summary>
+    public async Task<ActionResult> RunActionAsync(
+        string did,
+        int siid,
+        int aiid,
+        IReadOnlyList<object?>? arguments = null,
+        CancellationToken cancellationToken = default)
+    {
+        var facade = FacadeOf(did);
+        return await facade.RunActionAsync(facade.Spec.GetAction(siid, aiid)?.FullName
+                                           ?? throw new MiHomeException($"动作 {siid}.{aiid} 不存在"), arguments, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private MijiaDevice FacadeOf(string did)
+    {
+        lock (_gate)
+        {
+            if (_facades.TryGetValue(did, out var facade))
+            {
+                return facade;
+            }
+        }
+
+        var info = Devices.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal))
+                   ?? throw new MiHomeException($"设备不存在：{did}");
+        var spec = FindSpec(did) ?? throw new MiHomeException($"设备 {info.Name} 的规格还没加载完成");
+
+        var created = MijiaDevice.From(Api, info, spec, TimeSpan.Zero).WithRouter(Router);
+        lock (_gate)
+        {
+            _facades[did] = created;
+        }
+
+        return created;
+    }
+
+    private MiChannelRouter Router
+    {
+        get
+        {
+            if (_router is null)
+            {
+                EnsureRouter();
+            }
+
+            return _router!;
+        }
+    }
+
+    // ---------------------------------------------------------------- 场景
+
+    /// <summary>场景列表（30 秒内复用）。</summary>
+    public async Task<IReadOnlyList<MijiaScene>> GetScenesAsync(bool force = false, CancellationToken cancellationToken = default)
+    {
+        if (!force && _sceneCache is not null && DateTimeOffset.UtcNow - _sceneCacheAt < TimeSpan.FromSeconds(30))
+        {
+            return _sceneCache;
+        }
+
+        var scenes = await SceneService.ListAsync(null, cancellationToken).ConfigureAwait(false);
+        _sceneCache = scenes;
+        _sceneCacheAt = DateTimeOffset.UtcNow;
+        return scenes;
+    }
+
+    /// <summary>执行场景（本地可执行时优先走中枢网关）。</summary>
+    public Task<SceneRunResult> RunSceneAsync(string sceneId, CancellationToken cancellationToken = default)
+        => SceneService.RunAsync(sceneId, null, preferLocal: true, cancellationToken);
+
+    private MijiaSceneService SceneService => _sceneService ??= new MijiaSceneService(
+        new CloudSceneCatalog(Api),
+        local: null);
+
+    // ---------------------------------------------------------------- 展示名
+
+    /// <summary>设备显示名：自定义名称优先。</summary>
+    public string DisplayName(DeviceInfo info)
+    {
+        var did = info.Did ?? string.Empty;
+        return Settings.CustomNameFor(did) ?? info.Name ?? did;
+    }
+
+    /// <summary>按 did 取显示名。</summary>
+    public string DisplayName(string did)
+    {
+        var info = Devices.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal));
+        return info is null ? did : DisplayName(info);
+    }
+
+    /// <summary>设备所在房间名（云端下发时带 <c>room_name</c>，没有则归到「未分配」）。</summary>
+    public static string RoomOf(DeviceInfo info)
+    {
+        if (info.Additional is not null)
+        {
+            foreach (var key in new[] { "room_name", "roomName" })
+            {
+                if (info.Additional.TryGetValue(key, out var element))
+                {
+                    var name = element.ValueKind == System.Text.Json.JsonValueKind.String
+                        ? element.GetString()
+                        : element.ToString();
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        return name!;
+                    }
+                }
+            }
+        }
+
+        return "未分配房间";
+    }
+
+    /// <summary>家庭名。</summary>
+    public string? HomeName(string? homeId)
+        => homeId is null
+            ? null
+            : Homes.FirstOrDefault(h => string.Equals(h.Id, homeId, StringComparison.Ordinal))?.Name;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Reset();
+        if (_cloudMqtt is not null)
+        {
+            _ = _cloudMqtt.DisposeAsync();
+            _cloudMqtt = null;
+        }
+
+        Api.Dispose();
+        _loadGate.Dispose();
+        _readGate.Dispose();
+    }
+}

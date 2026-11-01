@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>MiHome.Desktop</RootNamespace>
+    <AssemblyName>mihome-desktop</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Description>米家设备的 Windows 桌面控制端（WinUI 3）：扫码登录、按房间浏览、规格驱动的设备面板、场景与定时开关。</Description>
+
+    <!-- WinUI 3 非打包（WindowsPackageType=None）：直接 dotnet run 就能起窗口，不需要 MSIX 证书 -->
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <EnableMsixTooling>false</EnableMsixTooling>
+
+    <!--
+      非打包 WinUI 3（WindowsPackageType=None）：直接 dotnet run 就能起窗口，不需要 MSIX 证书。
+      框架依赖模式要求机器上装有 Windows App Runtime 2.6（WinAppSDK 2.6.4 对应的运行时）；
+      想做成「拷走就能跑」的绿色包时，把 WindowsAppSDKSelfContained 改成 true 再 publish。
+    -->
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+
+    <!-- 桌面端只发 x64：WinUI 3 需要具体 RID，ARM64 需另外加一条发布任务 -->
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <!--
+    MRT 的 PRI 生成/打包输出组依赖 Visual Studio 的 UWP 构建任务
+    （$(MSBuildExtensionsPath)\Microsoft\VisualStudio\vXX.0\AppxPackage\Microsoft.Build.AppxPackage.dll）。
+    只装了 dotnet SDK 的机器上没有这些任务，直接跑会报 MSB4062；此时关掉 MRT 工具链，
+    XAML 仍然编译成 .xbf 并以松散文件形式随产物输出，非打包应用照常运行。
+  -->
+  <PropertyGroup Condition="'$(EnableCoreMrtTooling)' == ''">
+    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
+    <EnableCoreMrtTooling Condition="Exists('$(MSBuildExtensionsPath)\Microsoft\VisualStudio\v17.0\AppxPackage\Microsoft.Build.AppxPackage.dll')">true</EnableCoreMrtTooling>
+    <EnableCoreMrtTooling Condition="Exists('$(MSBuildExtensionsPath)\Microsoft\VisualStudio\v18.0\AppxPackage\Microsoft.Build.AppxPackage.dll')">true</EnableCoreMrtTooling>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" />
+    <!-- 扫码登录：只用来算二维码点阵，渲染交给 WinUI 自己画 -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MiHome.Core\MiHome.Core.csproj" />
+  </ItemGroup>
+
+</Project>
