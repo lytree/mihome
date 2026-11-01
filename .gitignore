@@ -15,3 +15,6 @@ miot-spec-cache/
 
 ## WorkBuddy
 .workbuddy/memory/
+
+# 逆向分析资料（第三方二进制，勿提交）
+_re/

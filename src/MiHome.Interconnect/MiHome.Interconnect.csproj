@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>MiHome.Interconnect</RootNamespace>
+    <AssemblyName>MiHome.Interconnect</AssemblyName>
+    <Description>小米互联服务（HyperConnect）互联 RPC 契约层：JSON-RPC over 命名管道、握手、设备/文件传输/共享桌面模型与客户端门面。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- nupkg 的包说明直接用仓库根目录的 README -->
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

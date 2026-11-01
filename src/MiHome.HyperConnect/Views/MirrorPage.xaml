@@ -1,0 +1,165 @@
+<Page
+    x:Class="MiHome.HyperConnect.Views.MirrorPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:client="using:MiHome.Interconnect.Client"
+    Background="Transparent">
+
+    <Grid Padding="24,12,24,20" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
+            <Border Style="{StaticResource ShellIconTileStyle}">
+                <FontIcon
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    FontSize="16"
+                    Foreground="{ThemeResource ShellOnAccentBrush}"
+                    Glyph="&#xE8A5;" />
+            </Border>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+                <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="屏幕镜像" />
+                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.DesktopStatusText, Mode=OneWay}" />
+            </StackPanel>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16" Padding="0,0,12,0">
+                <!-- 控制栏位置 -->
+                <Border Style="{StaticResource ShellCardStyle}">
+                    <StackPanel Padding="20,14" Spacing="12">
+                        <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="控制栏在平板上的显示位置" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <RadioButton GroupName="MirrorBar" IsChecked="{x:Bind ViewModel.ControlBarHidden, Mode=TwoWay}">
+                                <StackPanel Spacing="6">
+                                    <Border
+                                        Width="150"
+                                        Height="92"
+                                        Background="{ThemeResource ShellIllustrationFillBrush}"
+                                        BorderBrush="{ThemeResource ShellIllustrationStrokeBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8" />
+                                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource ShellCaptionStyle}" Text="隐藏控制栏" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton GroupName="MirrorBar" IsChecked="{x:Bind ViewModel.ControlBarLeft, Mode=TwoWay}">
+                                <StackPanel Spacing="6">
+                                    <Border
+                                        Width="150"
+                                        Height="92"
+                                        Background="{ThemeResource ShellIllustrationFillBrush}"
+                                        BorderBrush="{ThemeResource ShellAccentBrush}"
+                                        BorderThickness="1.5"
+                                        CornerRadius="8">
+                                        <Border
+                                            Width="12"
+                                            Height="56"
+                                            Margin="8,0,0,0"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource ShellAccentBrush}"
+                                            CornerRadius="4" />
+                                    </Border>
+                                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource ShellCaptionStyle}" Text="在平板左侧显示" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton GroupName="MirrorBar" IsChecked="{x:Bind ViewModel.ControlBarRight, Mode=TwoWay}">
+                                <StackPanel Spacing="6">
+                                    <Border
+                                        Width="150"
+                                        Height="92"
+                                        Background="{ThemeResource ShellIllustrationFillBrush}"
+                                        BorderBrush="{ThemeResource ShellIllustrationStrokeBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8">
+                                        <Border
+                                            Width="12"
+                                            Height="56"
+                                            Margin="0,0,8,0"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource ShellIllustrationStrokeBrush}"
+                                            CornerRadius="4" />
+                                    </Border>
+                                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource ShellCaptionStyle}" Text="在平板右侧显示" />
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 比例 / 音频 -->
+                <Border Style="{StaticResource ShellCardStyle}">
+                    <StackPanel Padding="20,14" Spacing="12">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="260" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource ShellBodyStyle}" Text="屏幕比例" />
+                                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="镜像时当前设备（笔记本）与平板的屏幕比例" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" VerticalAlignment="Center" SelectedIndex="{x:Bind ViewModel.AspectMode, Mode=TwoWay}">
+                                <ComboBoxItem Content="与笔记本电脑长宽比例保持一致" />
+                                <ComboBoxItem Content="填充平板屏幕" />
+                            </ComboBox>
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="260" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource ShellBodyStyle}" Text="音频输出设备" />
+                                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="镜像到平板时，选择当前笔记本或平板作为音频输出设备" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" VerticalAlignment="Center" SelectedIndex="{x:Bind ViewModel.AudioOutput, Mode=TwoWay}">
+                                <ComboBoxItem Content="平板" />
+                                <ComboBoxItem Content="电脑" />
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 运行控制 -->
+                <Border Style="{StaticResource ShellCardStyle}">
+                    <StackPanel Padding="20,14" Spacing="12">
+                        <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="镜像控制" />
+                        <ComboBox
+                            Width="320"
+                            HorizontalAlignment="Left"
+                            ItemsSource="{x:Bind ViewModel.Devices}"
+                            SelectedItem="{x:Bind ViewModel.SelectedDevice, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="client:InterconnectDevice">
+                                    <TextBlock Text="{x:Bind DisplayName}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="刷新" Command="{x:Bind ViewModel.RefreshCommand}" />
+                            <Button
+                                Command="{x:Bind ViewModel.OpenCommand}"
+                                Content="开始镜像"
+                                Style="{ThemeResource AccentButtonStyle}" />
+                            <Button Content="激活" Command="{x:Bind ViewModel.ActivateCommand}" />
+                            <Button Content="断开" Command="{x:Bind ViewModel.DisconnectCommand}" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource ShellCaptionStyle}" Text="{x:Bind ViewModel.MirrorStatusText, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <TextBlock
+            Grid.Row="2"
+            Style="{StaticResource ShellCaptionStyle}"
+            Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
+    </Grid>
+</Page>

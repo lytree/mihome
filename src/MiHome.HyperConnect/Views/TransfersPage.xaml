@@ -1,0 +1,177 @@
+<Page
+    x:Class="MiHome.HyperConnect.Views.TransfersPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:MiHome.HyperConnect.ViewModels"
+    xmlns:client="using:MiHome.Interconnect.Client"
+    Background="Transparent">
+
+    <Grid
+        Padding="24"
+        RowSpacing="12"
+        AllowDrop="True"
+        DragEnter="OnDragOver"
+        DragOver="OnDragOver"
+        DragLeave="OnDragLeave"
+        Drop="OnDrop">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 拖入文件的提示层（原生 DragDrop，不依赖网页/WebView） -->
+        <Border
+            x:Name="DropHint"
+            Grid.RowSpan="5"
+            Background="{ThemeResource AccentFillColorDefaultBrush}"
+            CornerRadius="8"
+            Opacity="0.9"
+            IsHitTestVisible="False"
+            Visibility="Collapsed">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+                <FontIcon Glyph="&#xE896;" FontSize="32" Foreground="White" HorizontalAlignment="Center" />
+                <TextBlock Text="松开即可发送到当前设备" Foreground="White" FontWeight="SemiBold" />
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
+            <TextBlock Style="{StaticResource ShellPageTitleStyle}" Text="文件互传" />
+            <TextBlock Text="{x:Bind ViewModel.TransferStatusText, Mode=OneWay}" VerticalAlignment="Bottom" Opacity="0.7" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Spacing="8">
+            <!-- 小米互传设置：接收范围 + 文件保存位置（对齐电脑管家「小米互传」页） -->
+            <Border
+                Padding="18,12"
+                Style="{StaticResource ShellCardStyle}"
+                CornerRadius="8">
+                <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="260" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="小米互传接收范围" />
+                            <TextBlock
+                                Style="{StaticResource ShellDescriptionStyle}"
+                                Text="同账号设备可发现本机，并可接收其文件（确认小米设备系统版本为 OS1.0 及以上，且小米互传版本为 3.0.0 及以上）"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" VerticalAlignment="Center" SelectedIndex="{x:Bind ViewModel.ReceiveScopeIndex, Mode=TwoWay}">
+                            <ComboBoxItem Content="仅同账号设备" />
+                            <ComboBoxItem Content="附近所有设备" />
+                        </ComboBox>
+                    </Grid>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="260" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="文件保存位置" />
+                            <TextBlock
+                                Style="{StaticResource ShellDescriptionStyle}"
+                                Text="通过小米互传接收的文件将保存在此处"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                            <TextBlock Text="{x:Bind ViewModel.SaveDirectoryText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                            <Button HorizontalAlignment="Left" Content="更改" Click="OnPickSaveDirectoryClick" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <ComboBox
+                    Width="240"
+                    HorizontalAlignment="Left"
+                    ItemsSource="{x:Bind ViewModel.Devices}"
+                    SelectedItem="{x:Bind ViewModel.SelectedDevice, Mode=TwoWay}"
+                    PlaceholderText="选择目标设备">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="client:InterconnectDevice">
+                            <TextBlock Text="{x:Bind DisplayName}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Text="{x:Bind ViewModel.TargetDeviceText, Mode=OneWay}"
+                    Opacity="0.7" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="刷新状态" Command="{x:Bind ViewModel.RefreshCommand}" />
+                <Button Content="发送文件" Click="OnSendFilesClick" Style="{ThemeResource AccentButtonStyle}" />
+                <Button Content="取消当前传输" Command="{x:Bind ViewModel.CancelCommand}" />
+            </StackPanel>
+        </StackPanel>
+
+        <Border
+            Grid.Row="2"
+            Padding="12"
+            CornerRadius="8"
+            Style="{StaticResource ShellCardStyle}"
+            Visibility="{x:Bind ViewModel.HasPending, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Spacing="8">
+                <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="待确认的传输请求" />
+                <TextBlock Text="{x:Bind ViewModel.IncomingText, Mode=OneWay}" Opacity="0.75" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="接受" Command="{x:Bind ViewModel.AcceptCommand}" Style="{ThemeResource AccentButtonStyle}" />
+                    <Button Content="拒绝" Command="{x:Bind ViewModel.RejectCommand}" />
+                    <Button Content="取消接收" Command="{x:Bind ViewModel.CancelReceiveCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <ListView Grid.Row="3" ItemsSource="{x:Bind ViewModel.Transfers}">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="vm:TransferItem">
+                    <Grid Padding="4" RowSpacing="4">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{x:Bind Direction}" FontWeight="SemiBold" />
+                            <TextBlock
+                                Grid.Column="1"
+                                Text="{x:Bind TitleText, Mode=OneWay}"
+                                Opacity="0.85"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind StatusText, Mode=OneWay}" Opacity="0.7" />
+                        </Grid>
+
+                        <StackPanel Grid.Row="1" Spacing="4">
+                            <ProgressBar Value="{x:Bind Percent, Mode=OneWay}" Maximum="100" />
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="{x:Bind SizeText, Mode=OneWay}" Style="{StaticResource ShellCaptionStyle}" Opacity="0.7" />
+                                <TextBlock Text="{x:Bind DeviceId}" Style="{StaticResource ShellCaptionStyle}" Opacity="0.55" />
+                            </StackPanel>
+                            <TextBlock
+                                Text="{x:Bind ErrorText, Mode=OneWay}"
+                                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                Style="{StaticResource ShellCaptionStyle}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind HasError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <TextBlock Grid.Row="4" Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Opacity="0.8" />
+    </Grid>
+</Page>

@@ -108,6 +108,27 @@ jobs:
       - name: 构建
         run: dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Release
 
+  hyperconnect:
+    # 小米互联服务重写（WinUI 3）同样只跑 Windows：net8.0-windows + WinAppSDK 构建资产在 Linux 上没有，
+    # 所以它也像桌面端一样不进 MiHome.sln，单独在这里构建（契约层 MiHome.Interconnect 已在 sln 里）
+    name: 互联服务重写构建（windows / WinUI 3）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-hyperconnect-${{ runner.os }}-${{ hashFiles('src/MiHome.HyperConnect/**/*.csproj', 'src/MiHome.Interconnect/**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: nuget-hyperconnect-${{ runner.os }}-
+
+      - name: 构建
+        run: dotnet build src/MiHome.HyperConnect/MiHome.HyperConnect.csproj -c Release
+
   publish:
     name: 发布冒烟（linux-x64）
     runs-on: ubuntu-latest

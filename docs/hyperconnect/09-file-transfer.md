@@ -1,0 +1,257 @@
+# 文件互传真实编解码（阶段四落地说明）
+
+本文件记录阶段四：把「互传」从 Mock / 伪进度换成**对真实原生宿主 `MiPcContinuity.exe`
+（FileAdapter 1.2.0.34）的编解码**。结论先行：
+
+- 文件内容**不走 RPC**。`sendFileTransfer` 只传 `{deviceId, filePaths}`，原生自己从磁盘读
+  （实测日志 `[FileAdapter] Added file: ...`），网络传输与校验都在 `micont_rtm.dll` / `micontinuity_sdk.dll` 里。
+  C# 侧没有任何"文件分块 / binary-channel"逻辑，也不应该有。
+- 契约文档（[03-interconnect-rpc.md](03-interconnect-rpc.md) §3.8）里的 `{running,status,progress}`
+  与实测形状**不一致**；真实形状是 `{count,transfers[]}`，本层两种都读，写回给 UI 用真实形状。
+- `respondToTransfer` 只认 **`accept`**，传 `accepted` 会被原生拒绝。
+- `deviceId` 在原生侧按**十六进制**解析，事件里回写成 8 位小写 hex；不规范化会出现"设备号对不上"。
+
+## 1. 链路总览
+
+```
+WinUI3 互传页（TransfersPage / TransfersViewModel）
+   └─ InterconnectClient（本地校验 + 参数规范化 + 结果解码）
+        └─ FileTransferCodec（JSON ↔ 模型，宽容解析）
+             └─ NativeInterconnectHost（C# 作 RPC 服务端，见 08 文档）
+                  └─ MiPcContinuity.exe / FileAdapter（读盘、建连、传文件、推事件）
+```
+
+| 谁做 | 做什么 |
+| --- | --- |
+| C#（`MiHome.Interconnect`） | 参数拼装（deviceId 规范化、`accept` 字段）、本地前置校验、忙判定、把原生事件/状态解码成模型、热点事件合成进度 |
+| 原生 FileAdapter | 从 `filePaths` 读盘、`RegisterPendingTransfer`、按扩展名推断 `fileType`、传输与进度上报、接收确认后落盘到 `fileTransferSaveDirectory` |
+| 原生运行时（`micont_rtm.dll` 等） | 设备发现/建连/实际传输，C# 不参与 |
+
+## 2. 探针方法与实测环境
+
+- 宿主：`C:\Program Files\MI\HyperConnect\2.0.3.566\resources\native-interconnect\win32\MiPcContinuity.exe`
+  （`--pipe <pipe>` 启动，`getPlatformStatus` 回 `hostVersion = 1.0.0.100`、`platform = win32`）。
+- 探针：临时进程内工程 `%TEMP%\miconset-probe`（引用 `MiHome.Interconnect`，用
+  `NativeInterconnectHost` + `JsonRpcServerHost` 起服务端再拉起宿主），日志
+  `%TEMP%\probe-transfer.log`、`%TEMP%\probe-transfer2.log`。
+- 复现要点（与 `NativeHostTests` 的真实链路用例同一套代码）：
+  1. `new NativeInterconnectHost(options)` → `StartAsync()`（起命名管道服务端并拉起宿主）；
+  2. `host.CallAsync("interconnect.xxx", params, timeoutMs)` 反向调用；
+  3. 订阅 `host.Notification` 抓 `interconnect.transferProgress` 等事件。
+
+**一个容易踩的坑**：方法名必须带 `interconnect.` 前缀。探针第一轮用小写无前缀名字调用，
+原生回的全是 `method not found: getFileTransferStatus`（`-32601`），看起来像"未实现"；
+带上前缀后同一方法正常返回。因此判断"某方法没实现"时，必须先确认调用名是完整方法名。
+
+## 3. 实测证据（原文摘录）
+
+```
+[call] interconnect.sendFileTransfer params={"deviceId":"10001","filePaths":["C:\\...\\probe-single.bin"]}
+    => {"accepted":false,"operationId":"op-808494902","reason":"Device not found or unavailable"}
+[event] interconnect.transferProgress payload={"currentSize":0,"deviceId":"00010001","direction":"send",
+    "error":"Device not found","fileCount":1,"fileName":"probe-single.bin","fileType":"file",
+    "operationId":"op-808494902","progress":0.0,"status":"failed","thumbnailData":"","totalSize":0}
+[call] interconnect.getFileTransferStatus params=<null>
+    => {"count":1,"transfers":[{"currentSize":0,"deviceId":"00010001","fileCount":1,"fileType":"file",
+        "message":"Device not found","operationId":"op-808494902","progress":0.0,"status":"failed",
+        "thumbnailData":"","totalSize":0}]}
+[call] interconnect.respondToTransfer params={"operationId":"probe-operation","deviceId":"probe-device","accepted":true}
+    => {"accepted":false,"reason":"Missing required params: operationId or accept"}
+[call] interconnect.openFileTransfer params={}
+    => {"accepted":false,"reason":"MiDropUI not available"}
+[call] interconnect.cancelFileTransfer params={}
+    => {"accepted":true,"reason":"All transfers cancelled"}
+[call] interconnect.sendFileListConfirmed params={"operationId":"probe-operation","accepted":true}
+    FAILED: [-32601] Method not found
+```
+
+对应原生日志（说明"原生自己读盘 + deviceId 十六进制"）：
+
+```
+[FileAdapter] Request params: {"deviceId":"10001","filePaths":[...]}
+[FileAdapter] deviceId (from hex string '10001'): 65537
+[FileAdapter] Added file: C:\Users\hiyan\AppData\Local\Temp\miconset-probe-files\probe-single.bin
+[FileAdapter] RegisterPendingTransfer: operationId=op-808494902 deviceId=65537 fileCount=1
+    fileName=probe-single.bin fileType=file thumbnailDataSize=0
+```
+
+### 3.1 各调用的实测行为
+
+| 调用 | 实测返回 / 行为 |
+| --- | --- |
+| `sendFileTransfer`（`deviceId:"10001"`，真实文件） | 原生先 `Added file`、建 `op-<9位>`，设备不存在 → `{accepted:false, operationId, reason:"Device not found or unavailable"}`，**并推一条 failed 的 `transferProgress`** |
+| `sendFileTransfer`（`filePaths: []`） | `{accepted:false, reason:"No valid file paths provided"}`（deviceId 合法时才会走到这条） |
+| `sendFileTransfer`（`deviceId:"probe-device"`） | `{accepted:false, reason:"Invalid deviceId format: invalid stoul argument"}`；**先校验 deviceId，再校验文件** |
+| `sendFileTransfer`（不存在的文件路径） | 仍 `Added file:` 并建 operationId，随后按"设备不存在"失败；**不校验文件是否存在** |
+| `sendFileTransfer`（文件名含 `\|`） | 原生**不校验**非法字符（`bad\|name.txt` 照收，`fileType:"txt"`）；非法字符是 JS 层规则 |
+| `sendFileTransfer`（目录） | 照收，`fileName:"folder"`、`fileType:"file"`（目录不当普通文件，但原生不拒） |
+| `respondToTransfer`（`accept:true`，id 不存在） | `{accepted:false, reason:"operationId not found: probe-operation"}` |
+| `respondToTransfer`（只有 `accepted:true`） | `{accepted:false, reason:"Missing required params: operationId or accept"}` |
+| `cancelReceiveTransfer`（id 不存在） | `{accepted:false, reason:"operationId not found: ..."}` |
+| `cancelFileTransfer({})` | `{accepted:true, reason:"All transfers cancelled"}` |
+| `openFileTransfer({})` / `（带 filePaths）` | `{accepted:false, reason:"MiDropUI not available"}`（HyperConnect 不带 MIdrop UI） |
+| `refreshFileTransferDiscovery` | `-32601`（**未实现**，且 `getPlatformStatus.supportedMethods` 里也没有） |
+| `sendFileListConfirmed` | `-32601`（**未实现**） |
+| `getFileTransferStatus`（空闲） | `{"count":0,"transfers":[]}` |
+| `getFeatureSettings` | `{"settings":{crossDeviceClipboardEnabled,downloadPath,fileTransferSaveDirectory,sharedDesktopAutoHideControls,userExperienceProgramEnabled}}`（**只有 5 项**，没有 `fileTransferEnabled` 等布尔位） |
+| `listDevices` | `{"devices":[]}`（本机 0 台，故**成功传输 / 接收路径无法端到端实测**） |
+
+`getPlatformStatus.supportedMethods`（32 个）：`ping/getPlatformStatus/getNetworkStatus/getFeatureSettings/
+setFeatureSetting/acceptPrivacyConsent/withdrawPrivacyConsent/openNativePanel/checkEnv/getAccountStatus/
+syncAccount/listDevices/switchDevice/removeDevice/openSharedDesktop/activateSharedDesktop/
+disconnectSharedDesktop/getSharedDesktopStatus/getSharedDesktopFocus/getRecentApps/openRecentApp/
+checkAppIsValid/disconnectRecentApp/openFileTransfer/sendFileTransfer/cancelFileTransfer/
+getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr/cancelAddDeviceQr`。
+
+## 4. 真实数据形状
+
+### 4.1 `deviceId`
+
+- 原生 `std::stoul(deviceId, nullptr, 16)`：`"10001"` → `65537`，事件/状态回写 `"00010001"`。
+- 非十六进制串 → `Invalid deviceId format: invalid stoul argument`（`accepted:false`，不抛异常）。
+- 落到 `DeviceIdCodec`：去空白与 `0x` 前缀；1–8 位 hex → 固定 8 位小写（`ToString("x8")`）；
+  其余原样透传（Mock 的 `mock-xiaomi-15` 这类 id 不能被改坏）；`AreEquivalent("10001","00010001") == true`。
+
+### 4.2 `sendFileTransfer` 参数
+
+```jsonc
+{ "deviceId": "00010001",          // 必填，已规范化为 8 位 hex
+  "filePaths": ["C:\\...\\a.bin"] } // 必填，非空；绝对路径；原生自行读盘
+```
+
+没有 `totalSize`、没有文件内容、没有 `fileId`。总大小只在 JS 层用于**回填进度事件**
+（`TransferProgressNormalizer.RecordSendPreparation`），不发给原生。
+
+### 4.3 `interconnect.transferProgress`（发送方向）
+
+| 字段 | 说明 |
+| --- | --- |
+| `operationId` | `op-<9 位数字>`；原生状态/事件一致。老版本可能只给 `taskId` |
+| `deviceId` | 8 位小写 hex（规范化后的 deviceId） |
+| `direction` | `send` / `receive`（**事件**用 `direction`；热点事件用 `role`） |
+| `status` | `running` / `completed` / `failed` / `cancelled` / `rejected` / `waiting` |
+| `progress` | `0.0`–`1.0` 的比例（失败/未开始为 `0.0`） |
+| `currentSize` / `totalSize` | 字节数；设备不存在时都是 `0` |
+| `fileCount` / `fileName` / `fileType` | 本次传输文件数与首文件名；`fileType` 由扩展名推断 |
+| `thumbnailData` | 缩略图（字符串，实测为空串） |
+| `error` / `message` | 失败原因（事件里叫 `error`，`getFileTransferStatus` 里叫 `message`） |
+
+### 4.4 `getFileTransferStatus`（真实形状）
+
+```jsonc
+{ "count": 1,
+  "transfers": [ { "operationId","deviceId","direction"?, "status","progress",
+                   "currentSize","totalSize","fileCount","fileType","thumbnailData","message" } ] }
+```
+
+- 已完成/失败的条目**不会被原生清空**（会一直是 `failed`），所以"是否忙"必须按状态过滤，
+  不能看 `count`。
+- 真实条目**没有** `direction`（发送/接收方向在状态表里缺失），UI 用 `send` 作为默认并靠
+  `transferProgress` 事件纠正。
+
+### 4.5 `fileType` 推断
+
+| 输入（实测） | `fileType` |
+| --- | --- |
+| `probe-single.bin` | `file` |
+| `bad\|name.txt` | `txt` |
+| 目录 `folder` | `file` |
+
+规则：按扩展名对照白名单，命中 → 扩展名本身（大写小写按原生实现内部归一）；未知扩展名与目录
+→ `file`。除 `.txt` / `.bin` / 目录三种情况外，`.jpg` / `.png` / `.mp4` 等属于**按同一规则的推断**
+（本机无设备、无法构造真实图片传输来实测）。Mock 与原生一致（`KnownFileTypes` 白名单 + 未知回落
+`file`），保证界面在 Mock 下也是同一套表现。
+
+### 4.6 `respondToTransfer` / `cancelReceiveTransfer`
+
+```jsonc
+// 接受/拒绝
+{ "operationId": "op-123", "accept": true, "deviceId": "00010001" }   // deviceId 可选
+// 取消接收
+{ "operationId": "op-123", "deviceId": "00010001" }
+```
+
+- `accept` 是**布尔字段名**，不是 `accepted`；缺 `operationId` 或 `accept` → 
+  `Missing required params: operationId or accept`。
+- id 必须来自真实的 `operationId`/`transferArrived`，否则 `operationId not found: <id>`。
+
+### 4.7 `transferArrived`（未实测，按 JS 规则宽容解析）
+
+本机 `listDevices = 0`，没有任何设备能真正发起接收，所以到达事件只做了**形状宽容**：
+`files` 可能是数组、单个对象、或字符串；缺 `files` 时用 `fileName` + `fileCount`
+（都没有则计 0）；`operationId` 与 `taskId` 任一存在即可，都没有则整条忽略。
+
+## 5. C# 落点
+
+| 文件 | 职责 |
+| --- | --- |
+| `Protocol/DeviceIdCodec.cs` | deviceId 规范化 / `IsNativeHex` / `AreEquivalent` |
+| `Client/FileTransferCodec.cs` | `DecodeStatus`、`DecodeProgress`、`DecodeArrival`、`DecodeHotspot`、`ComposeHotspotPending`、`ComposeHotspotFailure`、`BuildSendPayload`、`BuildRespondPayload` |
+| `Client/InterconnectModels.cs` | `FileTransferStatus`（新增 `Count/Transfers` + `EffectiveStatus`/`IsBusyFor`）、`FileTransferItem`、`TransferArrival`、`TransferFile`、`HotspotTransferEvent`；`TransferProgress` 增 `FileCount/FileName/FileType/ThumbnailData/Message/TitleText` |
+| `Client/InterconnectClient.cs` | 发送前置校验 → deviceId 规范化 → `IsBusyFor` 忙判定 → `BeginSend/RecordSendPreparation` → 发请求 → 成功才 `RecordSendAccepted`；`GetFileTransferStatusAsync` 走 `DecodeStatus`；`RespondToTransferAsync(operationId, accept, deviceId)` 走 `BuildRespondPayload`；`TryRefreshFileTransferDiscoveryAsync` 容忍 `-32601` |
+| `Mock/MockInterconnectServer.cs` | 对齐原生：`count/transfers` 状态表、空列表/非法 deviceId/未知设备/`accept` 字段/`operationId not found`/`All transfers cancelled`、事件字段补齐、`fileType` 白名单推断 |
+| `MiHome.HyperConnect/ViewModels/TransfersViewModel.cs` | `SyncFromStatus` 把 `transfers[]` 并入列表；事件按 `DecodeProgress/DecodeArrival/DecodeHotspot` 解码后分派；接受/拒绝/取消都检查回执 `Accepted`；刷新区分"原生不支持刷新设备发现" |
+| `MiHome.HyperConnect/Views/TransfersPage.xaml` | 列表项 = 方向 + 文件名/文件数 + 状态；第二行进度条 + 体积 + deviceId；失败原因单独一行（`HasError` 控制可见） |
+
+### 5.1 与 JS 业务规则的对应
+
+| JS（`InterconnectService.ts`） | C# |
+| --- | --- |
+| `Bpr(filePaths)`：所有路径必须是普通文件，否则总大小 `undefined`；总和 ≤0 也 `undefined` | `InterconnectClient.SumFileSize` 返回 `long?`（任一不存在/读不了/总和非正 → null） |
+| 忙判定：顶层状态不在可接受集合 → `FILE_TRANSFER_DEVICE_BUSY` | `FileTransferStatus.IsBusyFor`（真实形状按设备过滤，旧形状回落顶层 `Status`） |
+| 归一化：`operationId ← operationId\|taskId`；`send` 缺 `deviceId` 回填；同设备缺 `totalSize` 回填；`taskId` 存 `nativeTaskId` | `DecodeProgress`（taskId 作候选）+ `TransferProgressNormalizer.Normalize`（未改动） |
+| 热点事件用 `role`，`role:"send" && success:false` 额外合成 failed 进度 | `DecodeHotspot` + `ComposeHotspotFailure` |
+| 渲染层收到 `TRANSFER_HOTSPOT_CONFIRM_REQUIRED`（`role:"send"` 且有 op/deviceId）时 upsert 一条 `running`/0% | `ComposeHotspotPending` |
+| `respondToTransfer` 直接透传调用方 payload | 保留原始 `JsonObject` 重载；新增强类型重载固定发 `accept` |
+
+`TransferProgressNormalizer` 本身**不需要改**：它的输入仍是"未归一化的 `TransferProgress`"，
+解码器只负责把原生形状变成该输入。
+
+## 6. 与契约文档的差异（已在 03 文档校正）
+
+| 项 | 03 文档原写法 | 实测 |
+| --- | --- | --- |
+| `getFileTransferStatus` | `{running, status, progress}` | `{count, transfers[]}`（旧形状作为兼容保留在模型里） |
+| `transferProgress` 字段 | 8 个 | 额外有 `fileCount/fileName/fileType/thumbnailData`（状态表里还有 `message`） |
+| `respondToTransfer` | `{operationId, accepted}` | 只认 `accept` |
+| `getFeatureSettings` | 13 个布尔/字符串 | 只有 5 项（`crossDeviceClipboardEnabled`、`downloadPath`、`fileTransferSaveDirectory`、`sharedDesktopAutoHideControls`、`userExperienceProgramEnabled`） |
+| `refreshFileTransferDiscovery` / `sendFileListConfirmed` | 契约里有 | 原生未实现（`-32601`） |
+| `openFileTransfer` | 打开互传 UI | `MiDropUI not available`（HyperConnect 没有该 UI） |
+
+## 7. 已知缺口
+
+- **成功传输路径未端到端验证**：本机 `listDevices = 0`（未登录同账号设备），只能验证
+  "设备不存在 → failed + 状态表回读"，无法验证真实发送进度、接收确认、`transferArrived`、
+  `fileTransferSaveDirectory` 落盘。
+- `MiDropUI not available`：`openFileTransfer` 在本产品里不可用，互传页不提供"打开原生互传面板"入口。
+- 缩略图：`thumbnailData` 只透传，不渲染（原生实测为空串）。
+- 保存目录：原生 `fileTransferSaveDirectory` / `downloadPath` 默认都是 `C:\Users\<用户>\Downloads`；
+  设置页目前只读展示（`getFeatureSettings` 只回 5 项，写入需要 `setFeatureSetting`，未在阶段四接入 UI）。
+- 无 binary-channel：文件字节不经过 JSON-RPC；若将来要做"拖拽进应用再从内存发送"，
+  得先把文件落到磁盘再传路径（原生只接受路径）。
+- 方法未实现是**正常状态**，不是错误：`TryRefreshFileTransferDiscoveryAsync` 返回 null 表示
+  "原生宿主不支持"，UI 提示而不是报错。
+
+## 8. 验证
+
+```powershell
+# 只跑与文件互传 / 互联相关的用例（不跑全量）
+$env:DOTNET_ROLL_FORWARD='LatestMajor'
+dotnet test tests/MiHome.Tests -c Release --filter "FullyQualifiedName~FileTransfer|FullyQualifiedName~Interconnect|FullyQualifiedName~NativeHost"
+
+dotnet build src/MiHome.Interconnect/MiHome.Interconnect.csproj -c Release
+dotnet build src/MiHome.HyperConnect/MiHome.HyperConnect.csproj -c Release -p:Platform=x64
+```
+
+`tests/MiHome.Tests/FileTransferCodecTests.cs`（34 个用例）覆盖：
+
+- `DeviceIdCodec`：`10001 → 00010001`、大写/`0x` 前缀、超长与非 hex 原样透传、null、`AreEquivalent`。
+- `DecodeStatus`：真实 `{count,transfers}`、空形状、旧 `{running,status,progress}`、按设备过滤忙判定、非对象返回 null。
+- `DecodeProgress`：真实失败事件、`taskId` 回退为 `operationId`、`message → error`、方向/状态缺省、
+  与 `TransferProgressNormalizer` 串起来（回填 `totalSize`、映射 `taskId`）。
+- `DecodeArrival`：`files` 数组 / 单对象 / 字符串、缺 `operationId` 忽略、`taskId` 回退、`fileCount` 缺省。
+- `DecodeHotspot` + `ComposeHotspotPending/ComposeHotspotFailure`：`role` 判定、`receive`/成功不合成。
+- `BuildRespondPayload`：只发 `accept`、空 `operationId` 抛 `INVALID_PARAMS`；`BuildSendPayload`：deviceId 规范化。
+- 客户端真实链路（`InMemoryTransport`）：请求里的 deviceId 被规范化、真实形状同设备忙、
+  强类型 respond 发 `accept`、`TryRefresh` 容忍 `-32601`。
+- Mock 对齐：真实形状状态、未知设备失败 + 事件、空列表、`respond` 的 `accept` 要求。

@@ -1,0 +1,75 @@
+# AGENTS.md
+
+给 AI / Agent 的仓库级约定。动手前先读本文件；与需求冲突时，以本文件为准并向用户确认。
+
+## 1. 核心规则：只实现「互联」产品能力
+
+本仓库对小米互联产品线的目标只有一个 —— **设备互联**（HyperConnect / 电脑管家里「把两台设备连起来」的那一层）。
+**非互联的产品能力一律不实现**：
+
+- 不写代码、不建项目 / 页面 / 控件、不加设置项与导航入口
+- 不补对应接口、协议常量、数据表或 Mock
+- 不做「先放个空页面 / 占位入口，以后再补」这种半成品
+
+### 判定方法
+
+问一句：**这个能力是否服务于「两台设备互联，并在其间传输 / 共享 / 扩展 / 接续」？**
+
+| 答案 | 处理 |
+| --- | --- |
+| 是（互联能力，或其必需的支撑层） | 按现有模式实现：契约层（`MiHome.Interconnect`）→ 界面层（`MiHome.HyperConnect`）→ 测试 |
+| 否（产品外围能力） | **不实现**，只在文档的「明确不做」清单里留一行原因，然后回到用户确认 |
+
+拿不准时**不要**按「顺手做掉」处理，先问用户。
+
+### 属于互联（可以做）
+
+- 设备互联：设备列表、扫码添加、切换 / 移除 / 响铃、能力位、设为常用
+- 小米互传：文件 / 图片互传、发送（选择器与拖拽）、接收确认、取消、进度与传输列表、热点直连
+- 妙享桌面 / 屏幕镜像 / 屏幕扩展：打开 / 激活 / 断开、返回键、控制栏、画面宿主嵌入
+- 键鼠共享、跨设备剪贴板、平板协同、应用接续、通知镜像、跨设备低电量提醒
+- 耳机与通话协作、NFC、分布式相机、SMB 远程文件管理
+- 支撑上述能力的协议与结构：帧编解码、JSON-RPC 服务端 / 客户端、电脑管家 Thrift 门面、
+  原生宿主拉起与定位、进程内 Mock 宿主、设备历史、进度归一化
+
+### 不属于互联（不实现）
+
+| 类别 | 例子 |
+| --- | --- |
+| 电脑管家系统工具 | 清理 / 加速、驱动管理、壁纸、ICC 校色、字幕、应用商店、OSD 屏显、屏保 |
+| 埋点与遥测 | `onetrack`（`getTrackManager` / `setEnableTrack` / `trackEvent`）—— 也与本项目「隐私优先」的定位冲突 |
+| 服务端形态 | `xpmcli` 等服务端工具 |
+| miclaw Agent 平台 | `packages/engine*` 等 ≈900 个 TS 模块：Agent、Skills、MCP、`remoteControl`、`superXiaoAi` —— 独立产品线 |
+| 原生编解码重写 | H.264、自研传输协议、Miracast RTSP —— 一律经原生宿主 / sidecar 复用，不在 C# 里重写 |
+| 与本产品无关的业务 | 米家设备云 API 之外的新增业务域、发行 / 运营 / 账号体系改造 |
+
+## 2. 现有「明确不做」清单（有争议时以这些为准）
+
+| 文档 | 位置 | 内容 |
+| --- | --- | --- |
+| [docs/micontinuity/01-features.md](docs/micontinuity/01-features.md) | §1.1 **D. 明确不做** | Agent 平台、系统工具、原生编解码、IoT 模块 |
+| [docs/micontinuity/05-gap-vs-pcmanager.md](docs/micontinuity/05-gap-vs-pcmanager.md) | 能力矩阵 / P3 段 | 系统工具、`onetrack`、`xpmcli` 列为「建议不做」 |
+| [docs/hyperconnect/05-feature-map.md](docs/hyperconnect/05-feature-map.md) | §5.6 明确不在本次范围 | miclaw Agent、原生编解码 |
+| [docs/hyperconnect/06-winui3-rewrite.md](docs/hyperconnect/06-winui3-rewrite.md) | §1 重写边界 | 逐个 TS 模块的「重写 / 不做 / 不重写」 |
+| [docs/xiaomipcmanager/04-modules-and-ui.md](docs/xiaomipcmanager/04-modules-and-ui.md) | §4.6 | 独立进程与插件（与互联无关） |
+
+新增「不做」项时，追加到上述清单里一句话原因，而不是只写在提交说明里。
+
+## 3. 其他硬约束（改动时会踩到）
+
+- **无 WebView**：界面只用 WinUI 3 原生控件，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
+  电脑管家侧只接协议层，不搬它的网页界面。
+- **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，
+  而 `MiHome.HyperConnect`、`MiHome.Desktop` 是 `net8.0-windows`，**不进 sln**。
+- **没有原生服务也能跑**：界面依赖进程内 Mock 宿主（`MockInterconnectServer`）保持可点通。
+
+## 4. 构建与测试
+
+```bash
+dotnet build
+dotnet test                     # 只跑与本次改动相关的用例，不做全量
+dotnet test --filter <表达式>    # 定向跑某个测试类 / 方法
+```
+
+- 全量测试只在用户明确要求时执行。
+- 改协议 / 编解码要有逐字节黄金向量或真实载荷形状的用例；改界面以编译通过 + 相关 VM 测试为准。
