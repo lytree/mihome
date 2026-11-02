@@ -25,11 +25,11 @@
 - **桌面端**（`MiHome.Desktop`）：**WinUI 3** 原生窗口，扫码登录、按房间浏览设备、卡片直接开关、
   详情面板按 MIoT-Spec 现画控件（开关 / 滑块 / 下拉 / 动作按钮）、场景一键执行、本地定时开关、
   自定义设备名、主题 / 强调色 / 界面缩放，以及系统托盘、桌面挂件、小爱语音、更新检测
-- **互联服务重写**（`MiHome.HyperConnect` + `MiHome.Interconnect`）：把小米互联服务（HyperConnect 2.0.3.566）
+- **互联服务重写**（`MiHome.Desktop` 的互联分区 + `MiHome.Interconnect`）：把小米互联服务（HyperConnect 2.0.3.566）
   的「设备互联」用 .NET 重写 —— JSON-RPC over 命名管道契约（握手/超时/错误码）、**按原生 `FileAdapter`
   实测形状做文件互传编解码**（deviceId 十六进制规范化、`count/transfers` 状态、`accept` 确认、
-  事件新字段与热点事件合成）、进度归一化、设备历史、原生宿主拉起，外加 WinUI 3 四页界面与进程内 Mock 宿主
-  （没装原生服务也能把界面点完整）
+  事件新字段与热点事件合成）、进度归一化、设备历史、原生宿主拉起，外加同一窗口内的 WinUI 3 互联分区与
+  进程内 Mock 宿主（没装原生服务也能把界面点完整）
 
 ```
 MiHome.sln
@@ -51,16 +51,22 @@ MiHome.sln
 ├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Web         管理平台：ASP.NET Core API + 免构建前端（wwwroot）
 ├─ src/MiHome.Interconnect 互联 RPC 契约层：帧编解码、JSON-RPC 服务端/客户端、文件互传编解码、原生宿主定位与接入、投屏窗口选择、电脑管家 Thrift 门面（平板协同/耳机/通话/NFC/相机/Miracast）、Mock 宿主（零依赖、跨平台）
-├─ src/MiHome.Desktop     桌面端：WinUI 3 窗口（不进 sln，Windows 专用，见 1.5）
-├─ src/MiHome.HyperConnect 互联服务重写：WinUI 3 原生界面（设备/互传/屏幕协同/互联能力/设置）+ 投屏窗口嵌入（不进 sln，Windows 专用，见 1.6）
+├─ src/MiHome.Desktop     桌面端：WinUI 3 单窗口承载两条产品线 —— 设备控制 + 设备互联分区（不进 sln，Windows 专用，见 1.5 / 1.6）
 ├─ tests/MiHome.Tests     xUnit 测试（523 个用例）
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
+├─ build/build.cs         本地构建脚本（Cake.Sdk 单文件，需要 .NET 10 SDK）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
 ```
 
 ```bash
 dotnet build            # 构建全部项目
 dotnet test             # 523 个用例
+
+# 同样的流程也可以走 build/build.cs（Cake.Sdk 单文件脚本，需要 .NET 10 SDK，
+# 且必须在仓库根目录执行——file-based app 没有 RunWorkingDirectory）
+dotnet run build/build.cs                         # 默认：Clean → Build → Test
+dotnet run build/build.cs -- --target=Ci          # CI 的构建测试作业（构建 + 前端语法 + 测试）
+dotnet run build/build.cs -- --description        # 列出全部 target
 ```
 
 > `tools/MiHomeDataGen.cs` 是 .NET 10 的 **file-based app**：没有 csproj、不进 sln，
@@ -506,8 +512,8 @@ dotnet publish src/MiHome.Desktop -c Release -p:WindowsAppSDKSelfContained=true 
 
 ### 1.6 小米互联服务重写（WinUI 3）
 
-`src/MiHome.HyperConnect` 是把 `C:\Program Files\MI\HyperConnect\2.0.3.566`（Electron 版小米互联服务）
-里「设备互联」那一层用 **C# + WinUI 3** 重写出的原生实现。协议与业务语义在
+桌面端左侧导航的「设备互联」分区，是把小米互联服务 HyperConnect 2.0.3.566（Electron 版）
+里「设备互联」那一层用 **C# + WinUI 3** 重写出的原生实现（与设备控制共用同一个窗口、同一份设置与同一个数据目录）。协议与业务语义在
 `src/MiHome.Interconnect`（`net8.0`、零第三方依赖、跨平台可构建）；逆向整理见
 [`docs/hyperconnect/`](docs/hyperconnect/README.md)，模块映射表见
 [`06-winui3-rewrite.md`](docs/hyperconnect/06-winui3-rewrite.md)，通讯格式与界面功能对照见
@@ -522,10 +528,10 @@ dotnet publish src/MiHome.Desktop -c Release -p:WindowsAppSDKSelfContained=true 
 
 ```bash
 # 直接运行（非打包 + 自带 Windows App SDK 运行时）
-dotnet run --project src/MiHome.HyperConnect
+dotnet run --project src/MiHome.Desktop
 
 # 发布绿色包
-dotnet publish src/MiHome.HyperConnect -c Release -o out/hyperconnect
+dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 ```
 
 | 页面 | 内容 |
@@ -601,8 +607,8 @@ dotnet publish src/MiHome.HyperConnect -c Release -o out/hyperconnect
 | Agent 平台 | `packages/engine*`（≈900 个模块） | 不做（端侧 AI Agent 与互联无关） |
 | Mock | JS 版测试替身 | 进程内 JSON-RPC 宿主（复用同一套帧 / 握手 / 分发代码） |
 
-> 与桌面端同理，`MiHome.HyperConnect` **不进 `MiHome.sln`**（WinUI 3 只能在 Windows 构建），
-> CI 里单独有一个 `hyperconnect` 作业；契约层 `MiHome.Interconnect` 在 sln 里，Linux 也能构建与跑测试。
+> `MiHome.Desktop`（设备控制 + 设备互联）**不进 `MiHome.sln`**（WinUI 3 只能在 Windows 构建），
+> CI 里单独有一个 `desktop` 作业；契约层 `MiHome.Interconnect` 在 sln 里，Linux 也能构建与跑测试。
 
 ---
 
@@ -860,7 +866,8 @@ dotnet test
 
 ## 5. 持续集成与发布
 
-两个工作流，构建全部走标准 `dotnet` 命令，没有第三方构建 action：
+两个工作流，构建与打包全部走 `build/build.cs`（与本地同一条命令），没有第三方构建 action；
+各作业统一装 **.NET 10 SDK**——脚本是 file-based app，SDK 8 跑不了：
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
@@ -874,7 +881,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-- **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `-p:Version` 注入，
+- **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
   `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
 - 产物命名：`mihome-<版本>-<rid>.tar.gz|.zip`（CLI，单文件自包含，解压即用）、
   `mihome-web-<版本>-<rid>.tar.gz|.zip`（Web，解开后 `./mihome-web --listen http://0.0.0.0:5080`）、

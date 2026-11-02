@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using MiHome.Cloud.Models;
-using MiHome.Desktop.Infrastructure;
+using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Spec;
 using Microsoft.UI.Dispatching;
@@ -37,10 +37,10 @@ public sealed class DeviceTileViewModel : ObservableObject
         get => _online;
         set
         {
-            if (Set(ref _online, value))
+            if (SetProperty(ref _online, value))
             {
-                Raise(nameof(StatusText));
-                Raise(nameof(OnlineOpacity));
+                OnPropertyChanged(nameof(StatusText));
+                OnPropertyChanged(nameof(OnlineOpacity));
             }
         }
     }
@@ -49,7 +49,7 @@ public sealed class DeviceTileViewModel : ObservableObject
     public string Subtitle
     {
         get => _subtitle;
-        set => Set(ref _subtitle, value);
+        set => SetProperty(ref _subtitle, value);
     }
 
     /// <summary>在线状态文案。</summary>
@@ -64,9 +64,9 @@ public sealed class DeviceTileViewModel : ObservableObject
         get => _hasSpec;
         set
         {
-            if (Set(ref _hasSpec, value))
+            if (SetProperty(ref _hasSpec, value))
             {
-                Raise(nameof(ToggleVisibility));
+                OnPropertyChanged(nameof(ToggleVisibility));
             }
         }
     }
@@ -77,9 +77,9 @@ public sealed class DeviceTileViewModel : ObservableObject
         get => _hasToggle;
         set
         {
-            if (Set(ref _hasToggle, value))
+            if (SetProperty(ref _hasToggle, value))
             {
-                Raise(nameof(ToggleVisibility));
+                OnPropertyChanged(nameof(ToggleVisibility));
             }
         }
     }
@@ -91,7 +91,7 @@ public sealed class DeviceTileViewModel : ObservableObject
     public string? Channel
     {
         get => _channel;
-        set => Set(ref _channel, value);
+        set => SetProperty(ref _channel, value);
     }
 
     /// <summary>开关状态（双向绑定）。</summary>
@@ -100,7 +100,7 @@ public sealed class DeviceTileViewModel : ObservableObject
         get => _isOn;
         set
         {
-            if (!Set(ref _isOn, value) || _syncing)
+            if (!SetProperty(ref _isOn, value) || _syncing)
             {
                 return;
             }
@@ -155,11 +155,11 @@ public sealed class RoomTagViewModel : ObservableObject
     public bool IsSelected
     {
         get => _isSelected;
-        set => Set(ref _isSelected, value);
+        set => SetProperty(ref _isSelected, value);
     }
 
     /// <summary>值没变时也通知一次，用来把被点掉的 ToggleButton 拨回选中态。</summary>
-    public void NotifySelectionChanged() => Raise(nameof(IsSelected));
+    public void NotifySelectionChanged() => OnPropertyChanged(nameof(IsSelected));
 }
 
 /// <summary>设备列表页的视图模型。</summary>
@@ -213,9 +213,9 @@ public sealed class DevicesPageViewModel : ObservableObject
         get => _temperatureText;
         private set
         {
-            if (Set(ref _temperatureText, value))
+            if (SetProperty(ref _temperatureText, value))
             {
-                Raise(nameof(TemperatureVisibility));
+                OnPropertyChanged(nameof(TemperatureVisibility));
             }
         }
     }
@@ -226,9 +226,9 @@ public sealed class DevicesPageViewModel : ObservableObject
         get => _humidityText;
         private set
         {
-            if (Set(ref _humidityText, value))
+            if (SetProperty(ref _humidityText, value))
             {
-                Raise(nameof(HumidityVisibility));
+                OnPropertyChanged(nameof(HumidityVisibility));
             }
         }
     }
@@ -239,9 +239,9 @@ public sealed class DevicesPageViewModel : ObservableObject
         get => _activeText;
         private set
         {
-            if (Set(ref _activeText, value))
+            if (SetProperty(ref _activeText, value))
             {
-                Raise(nameof(ActiveVisibility));
+                OnPropertyChanged(nameof(ActiveVisibility));
             }
         }
     }
@@ -252,9 +252,9 @@ public sealed class DevicesPageViewModel : ObservableObject
         get => _consumableText;
         private set
         {
-            if (Set(ref _consumableText, value))
+            if (SetProperty(ref _consumableText, value))
             {
-                Raise(nameof(ConsumableVisibility));
+                OnPropertyChanged(nameof(ConsumableVisibility));
             }
         }
     }
@@ -277,7 +277,7 @@ public sealed class DevicesPageViewModel : ObservableObject
         get => _selectedRoom;
         set
         {
-            if (!Set(ref _selectedRoom, value))
+            if (!SetProperty(ref _selectedRoom, value))
             {
                 return;
             }
@@ -285,7 +285,7 @@ public sealed class DevicesPageViewModel : ObservableObject
             // 记住上次停留的房间：下次启动直接落在这里
             _settings.LastRoom = value == AllRooms ? null : value;
             SettingsStore.Save(_settings);
-            Raise(nameof(IsAllRoomsSelected));
+            OnPropertyChanged(nameof(IsAllRoomsSelected));
             SyncTagSelection();
             Rebuild();
         }
@@ -310,7 +310,7 @@ public sealed class DevicesPageViewModel : ObservableObject
     {
         if (_selectedRoom == AllRooms)
         {
-            Raise(nameof(IsAllRoomsSelected));
+            OnPropertyChanged(nameof(IsAllRoomsSelected));
             SyncTagSelection(forceNotify: true);
             return;
         }
@@ -344,7 +344,7 @@ public sealed class DevicesPageViewModel : ObservableObject
         get => _searchText;
         set
         {
-            if (Set(ref _searchText, value ?? string.Empty))
+            if (SetProperty(ref _searchText, value ?? string.Empty))
             {
                 Rebuild();
             }
@@ -355,14 +355,14 @@ public sealed class DevicesPageViewModel : ObservableObject
     public bool IsBusy
     {
         get => _isBusy;
-        set => Set(ref _isBusy, value);
+        set => SetProperty(ref _isBusy, value);
     }
 
     /// <summary>状态行文案。</summary>
     public string Status
     {
         get => _status;
-        set => Set(ref _status, value);
+        set => SetProperty(ref _status, value);
     }
 
     /// <summary>列表为空时显示空状态。</summary>
@@ -371,9 +371,9 @@ public sealed class DevicesPageViewModel : ObservableObject
         get => _isEmpty;
         set
         {
-            if (Set(ref _isEmpty, value))
+            if (SetProperty(ref _isEmpty, value))
             {
-                Raise(nameof(EmptyVisibility));
+                OnPropertyChanged(nameof(EmptyVisibility));
             }
         }
     }
@@ -409,8 +409,8 @@ public sealed class DevicesPageViewModel : ObservableObject
             if (_selectedRoom == AllRooms && startupRoom is { Length: > 0 } && Rooms.Contains(startupRoom))
             {
                 _selectedRoom = startupRoom;
-                Raise(nameof(SelectedRoom));
-                Raise(nameof(IsAllRoomsSelected));
+                OnPropertyChanged(nameof(SelectedRoom));
+                OnPropertyChanged(nameof(IsAllRoomsSelected));
                 SyncTagSelection();
             }
 
@@ -514,8 +514,8 @@ public sealed class DevicesPageViewModel : ObservableObject
         if (!Rooms.Contains(_selectedRoom))
         {
             _selectedRoom = AllRooms;
-            Raise(nameof(SelectedRoom));
-            Raise(nameof(IsAllRoomsSelected));
+            OnPropertyChanged(nameof(SelectedRoom));
+            OnPropertyChanged(nameof(IsAllRoomsSelected));
             SyncTagSelection();
         }
     }

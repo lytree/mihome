@@ -1,5 +1,5 @@
 using System.Collections.ObjectModel;
-using MiHome.Desktop.Infrastructure;
+using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Spec;
 using Microsoft.UI.Dispatching;
@@ -37,14 +37,14 @@ public sealed class BoardViewModel : ObservableObject
     public string Status
     {
         get => _status;
-        set => Set(ref _status, value);
+        set => SetProperty(ref _status, value);
     }
 
     /// <summary>是否正在加载。</summary>
     public bool IsBusy
     {
         get => _isBusy;
-        set => Set(ref _isBusy, value);
+        set => SetProperty(ref _isBusy, value);
     }
 
     /// <summary>空状态可见性。</summary>
@@ -228,7 +228,7 @@ public sealed class BoardViewModel : ObservableObject
         }
 
         _isEmpty = Devices.Count == 0 && Scenes.Count == 0;
-        Raise(nameof(EmptyVisibility));
+        OnPropertyChanged(nameof(EmptyVisibility));
     }
 
     private async Task LoadScenesAsync(bool force)
@@ -254,7 +254,7 @@ public sealed class BoardViewModel : ObservableObject
         }
 
         _isEmpty = Devices.Count == 0 && Scenes.Count == 0;
-        Raise(nameof(EmptyVisibility));
+        OnPropertyChanged(nameof(EmptyVisibility));
     }
 
     private void UpdateTile(DeviceTileViewModel tile, MiHome.Cloud.Models.DeviceInfo? info = null)

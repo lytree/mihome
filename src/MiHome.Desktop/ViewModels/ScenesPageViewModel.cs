@@ -1,5 +1,5 @@
 using System.Collections.ObjectModel;
-using MiHome.Desktop.Infrastructure;
+using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using Microsoft.UI.Xaml;
 
@@ -30,7 +30,7 @@ public sealed class SceneTileViewModel : ObservableObject
     public string Status
     {
         get => _status;
-        set => Set(ref _status, value);
+        set => SetProperty(ref _status, value);
     }
 
     /// <summary>是否正在执行。</summary>
@@ -39,10 +39,10 @@ public sealed class SceneTileViewModel : ObservableObject
         get => _running;
         set
         {
-            if (Set(ref _running, value))
+            if (SetProperty(ref _running, value))
             {
-                Raise(nameof(IdleVisibility));
-                Raise(nameof(RunVisibility));
+                OnPropertyChanged(nameof(IdleVisibility));
+                OnPropertyChanged(nameof(RunVisibility));
             }
         }
     }
@@ -72,14 +72,14 @@ public sealed class ScenesPageViewModel : ObservableObject
     public string Status
     {
         get => _status;
-        private set => Set(ref _status, value);
+        private set => SetProperty(ref _status, value);
     }
 
     /// <summary>是否正在加载。</summary>
     public bool IsBusy
     {
         get => _isBusy;
-        private set => Set(ref _isBusy, value);
+        private set => SetProperty(ref _isBusy, value);
     }
 
     /// <summary>空状态可见性。</summary>
@@ -108,7 +108,7 @@ public sealed class ScenesPageViewModel : ObservableObject
             }
 
             _isEmpty = Scenes.Count == 0;
-            Raise(nameof(EmptyVisibility));
+            OnPropertyChanged(nameof(EmptyVisibility));
             Status = Scenes.Count == 0
                 ? "米家 App 里还没有手动场景（场景在米家 App 里创建）"
                 : $"共 {Scenes.Count} 个场景";

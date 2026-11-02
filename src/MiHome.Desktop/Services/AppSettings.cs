@@ -111,6 +111,9 @@ public sealed class AppSettings
     /// <summary>窗口高度。</summary>
     public double WindowHeight { get; set; } = 780;
 
+    /// <summary>设备互联设置（原 MiHome.HyperConnect 的设置，合并后作为嵌套节）。</summary>
+    public InterconnectSettings Interconnect { get; set; } = new();
+
     /// <summary>取自定义名称，没有则返回 <c>null</c>。</summary>
     public string? CustomNameFor(string did)
         => CustomNames.TryGetValue(did, out var name) && !string.IsNullOrWhiteSpace(name) ? name : null;
@@ -127,13 +130,36 @@ public static class SettingsStore
 
     private static readonly object Gate = new();
 
-    /// <summary>桌面端数据目录。</summary>
+    /// <summary>统一数据目录（合并后设备控制与设备互联共用）。</summary>
     public static string DataDirectory { get; } = ResolveDataDirectory();
 
     /// <summary>设置文件路径。</summary>
     public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
 
-    /// <summary>从磁盘读取设置；文件不存在或损坏时返回默认值。</summary>
+    /// <summary>互联设备历史文件路径。</summary>
+    public static string DeviceHistoryPath => Path.Combine(DataDirectory, "device-history.json");
+
+    private static readonly string LocalRoot = ResolveLocalRoot();
+
+    private static string LegacyDesktopDir => Path.Combine(LocalRoot, "MiHome.NET", "desktop");
+
+    private static string LegacyDesktopSettings => Path.Combine(LegacyDesktopDir, "settings.json");
+
+    private static string LegacyHyperConnectDir => Path.Combine(LocalRoot, "MiHome.HyperConnect");
+
+    private static string LegacyHyperConnectSettings => Path.Combine(LegacyHyperConnectDir, "settings.json");
+
+    private static string LegacyHistory => Path.Combine(LegacyHyperConnectDir, "device-history.json");
+
+    private static string LegacyCrashLog => Path.Combine(LegacyHyperConnectDir, "crash.log");
+
+    /// <summary>旧 HyperConnect 设置文件的命名风格（camelCase）。</summary>
+    private static readonly JsonSerializerOptions LegacyOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
+    /// <summary>从磁盘读取设置；首次运行会迁移两个旧应用的数据目录。</summary>
     public static AppSettings Load()
     {
         lock (Gate)
@@ -142,16 +168,183 @@ public static class SettingsStore
             {
                 if (!File.Exists(SettingsPath))
                 {
-                    return new AppSettings();
+                    return MigrateLegacy();
                 }
 
                 var json = File.ReadAllText(SettingsPath);
-                return JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
+                var settings = JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
+                settings.Interconnect ??= new InterconnectSettings();
+                return settings;
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
             {
                 return new AppSettings();
             }
+        }
+    }
+
+    /// <summary>
+    /// 首次启动的迁移：把 <c>MiHome.NET\desktop</c>（设备控制）与
+    /// <c>MiHome.HyperConnect</c>（设备互联）合并成统一目录下的一份设置，
+    /// 迁移成功后删除旧文件与空目录；任何一步失败都保留旧文件。
+    /// </summary>
+    private static AppSettings MigrateLegacy()
+    {
+        var settings = new AppSettings();
+        var migrated = false;
+
+        try
+        {
+            if (File.Exists(LegacyDesktopSettings))
+            {
+                var legacy = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(LegacyDesktopSettings), Options);
+                if (legacy is not null)
+                {
+                    settings = legacy;
+                    migrated = true;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // 旧设置读不出来就按默认值起步，不阻断启动
+        }
+
+        try
+        {
+            if (File.Exists(LegacyHyperConnectSettings))
+            {
+                var json = File.ReadAllText(LegacyHyperConnectSettings);
+                var legacy = JsonSerializer.Deserialize<InterconnectSettings>(json, LegacyOptions);
+                if (legacy is not null)
+                {
+                    settings.Interconnect = legacy;
+                    migrated = true;
+
+                    // 主题原本在互联设置里，合并后统一到 AppSettings.Theme
+                    if (settings.Theme is not ("light" or "dark")
+                        && ReadLegacyTheme(json) is { } legacyTheme)
+                    {
+                        settings.Theme = legacyTheme;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // 同上：读不出旧互联设置就保留新默认值
+        }
+
+        settings.Interconnect ??= new InterconnectSettings();
+
+        if (!migrated)
+        {
+            // 全新安装：只清理可能残存的空旧目录，不写设置文件
+            TryDeleteEmptyDirectory(LegacyDesktopDir);
+            TryDeleteEmptyDirectory(LegacyHyperConnectDir);
+            return settings;
+        }
+
+        Save(settings);
+
+        // 落盘成功才动旧数据：先搬历史与日志，再删旧文件与空目录
+        if (File.Exists(SettingsPath))
+        {
+            TryMoveLegacyFile(LegacyHistory, DeviceHistoryPath);
+            TryMoveLegacyFile(Path.Combine(LegacyDesktopDir, "app.log"), Path.Combine(DataDirectory, "app.log"));
+            CleanupLegacy();
+        }
+
+        return settings;
+    }
+
+    /// <summary>从旧设置 JSON 里读 <c>themeMode</c>；不合法时返回 <c>null</c>。</summary>
+    private static string? ReadLegacyTheme(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.TryGetProperty("themeMode", out var value)
+                && value.GetString() is { } theme
+                && theme is "light" or "dark")
+            {
+                return theme;
+            }
+        }
+        catch (JsonException)
+        {
+            // 坏文件按无主题处理
+        }
+
+        return null;
+    }
+
+    /// <summary>搬移旧文件；目标已存在或搬移失败时保留旧文件不动。</summary>
+    private static void TryMoveLegacyFile(string source, string target)
+    {
+        try
+        {
+            if (!File.Exists(source) || File.Exists(target))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Move(source, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 搬不动就留着，下次启动再试
+        }
+    }
+
+    /// <summary>删除旧设置 / 历史 / 崩溃日志，并回收空目录。</summary>
+    private static void CleanupLegacy()
+    {
+        foreach (var path in new[]
+                 {
+                     LegacyDesktopSettings,
+                     Path.Combine(LegacyDesktopDir, "settings.json.tmp"),
+                     LegacyHyperConnectSettings,
+                     LegacyHistory,
+                     LegacyCrashLog,
+                 })
+        {
+            TryDeleteFile(path);
+        }
+
+        TryDeleteEmptyDirectory(LegacyDesktopDir);
+        TryDeleteEmptyDirectory(LegacyHyperConnectDir);
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 删不掉就留着
+        }
+    }
+
+    /// <summary>只在目录为空时删除，避免误伤用户其他文件。</summary>
+    private static void TryDeleteEmptyDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
+            {
+                Directory.Delete(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 目录被占用就留着
         }
     }
 
@@ -183,14 +376,14 @@ public static class SettingsStore
         }
     }
 
-    private static string ResolveDataDirectory()
+    /// <summary>本地应用数据根（<c>%LOCALAPPDATA%</c>，取不到时退回程序目录）。</summary>
+    private static string ResolveLocalRoot()
     {
         var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrEmpty(root))
-        {
-            root = AppContext.BaseDirectory;
-        }
-
-        return Path.Combine(root, "MiHome.NET", "desktop");
+        return string.IsNullOrEmpty(root) ? AppContext.BaseDirectory : root;
     }
+
+    /// <summary>统一数据目录：<c>%LOCALAPPDATA%\MiHome.NET</c>（不再有 desktop 子目录）。</summary>
+    private static string ResolveDataDirectory()
+        => Path.Combine(ResolveLocalRoot(), "MiHome.NET");
 }

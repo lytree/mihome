@@ -46,6 +46,11 @@
                         Click="OnRetryClick"
                         Content="重新获取二维码"
                         Visibility="Collapsed" />
+
+                    <Button
+                        HorizontalAlignment="Center"
+                        Click="OnSkipLoginClick"
+                        Content="暂不登录，只用设备互联" />
                 </StackPanel>
             </Border>
 

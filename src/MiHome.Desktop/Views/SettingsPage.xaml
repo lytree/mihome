@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vm="using:MiHome.Desktop.ViewModels"
+    xmlns:controls="using:MiHome.Desktop.Views.Controls"
     mc:Ignorable="d">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -317,6 +318,10 @@
                     </ItemsControl>
                 </StackPanel>
             </Border>
+
+            <!-- 设备互联：原 MiHome.HyperConnect 的设置页，合并后作为独立分区 -->
+            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="设备互联" />
+            <controls:InterconnectSettingsControl />
 
             <!-- 账号与数据 -->
             <TextBlock Style="{StaticResource SectionTitleStyle}" Text="账号与数据" />

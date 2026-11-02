@@ -1,9 +1,14 @@
 # 3. 技术架构：WinUI 3 + XAML / MVVM
 
-UI 当前继续使用 XAML：完全沿用 `MiHome.HyperConnect` 已验证的
+UI 当前继续使用 XAML：完全沿用 `MiHome.Desktop` 互联分区已验证的
 「XAML 只做布局 + 逻辑全在 ViewModel + 静态组合根」模式
 （见 [../hyperconnect/06-winui3-rewrite.md](../hyperconnect/06-winui3-rewrite.md) §2），
 按 [01-features.md](01-features.md) 的 11 页扩展。
+
+> **基线变更（2026-11-02）**：原独立的 `MiHome.HyperConnect` 应用已并入 `MiHome.Desktop`
+> （设备控制 + 设备互联单一应用，见 [../desktop-merge/README.md](../desktop-merge/README.md)）。
+> 本文中「新建 `MiHome.Continuity` / 原地扩展 `MiHome.HyperConnect`」的取舍属设计期记录，
+> 若后续实施应改为「在 `MiHome.Desktop` 互联分区上扩展」。
 （Reactor / 声明式方案已评估并搁置，理由见 [README.md](README.md) 结论速览 §3。）
 
 ## 3.1 分层与项目结构

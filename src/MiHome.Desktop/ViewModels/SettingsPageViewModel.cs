@@ -1,5 +1,5 @@
 using System.Collections.ObjectModel;
-using MiHome.Desktop.Infrastructure;
+using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 
 namespace MiHome.Desktop.ViewModels;
@@ -27,7 +27,7 @@ public sealed class ScheduleEntryViewModel : ObservableObject
         get => _enabled;
         set
         {
-            if (!Set(ref _enabled, value))
+            if (!SetProperty(ref _enabled, value))
             {
                 return;
             }
@@ -138,7 +138,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _defaultRoomOption;
         set
         {
-            if (!Set(ref _defaultRoomOption, value ?? FollowLastRoom))
+            if (!SetProperty(ref _defaultRoomOption, value ?? FollowLastRoom))
             {
                 return;
             }
@@ -158,7 +158,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         set
         {
             var clamped = Math.Clamp(Math.Round(value), 50, 200);
-            if (!Set(ref _uiScale, clamped))
+            if (!SetProperty(ref _uiScale, clamped))
             {
                 return;
             }
@@ -175,7 +175,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _accentPresetIndex;
         set
         {
-            if (!Set(ref _accentPresetIndex, value))
+            if (!SetProperty(ref _accentPresetIndex, value))
             {
                 return;
             }
@@ -185,13 +185,13 @@ public sealed class SettingsPageViewModel : ObservableObject
                 case 0:
                     _settings.AccentColor = null;
                     App.Current.ApplySettings();
-                    Raise(nameof(AccentColorValue));
+                    OnPropertyChanged(nameof(AccentColorValue));
                     Status = "强调色已跟随系统";
                     break;
                 case >= 1 and <= 4:
                     _settings.AccentColor = AccentColorService.Presets[value - 1].Hex;
                     App.Current.ApplySettings();
-                    Raise(nameof(AccentColorValue));
+                    OnPropertyChanged(nameof(AccentColorValue));
                     Status = $"强调色已设为{AccentColorService.Presets[value - 1].Name}";
                     break;
             }
@@ -219,8 +219,8 @@ public sealed class SettingsPageViewModel : ObservableObject
         var hex = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
         _settings.AccentColor = hex;
         _accentPresetIndex = ResolveAccentIndex(hex);
-        Raise(nameof(AccentPresetIndex));
-        Raise(nameof(AccentColorValue));
+        OnPropertyChanged(nameof(AccentPresetIndex));
+        OnPropertyChanged(nameof(AccentColorValue));
         App.Current.ApplySettings();
         Status = $"强调色已设为 {hex}";
     }
@@ -231,7 +231,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _showScenesEntry;
         set
         {
-            if (Set(ref _showScenesEntry, value))
+            if (SetProperty(ref _showScenesEntry, value))
             {
                 _settings.ShowScenesEntry = value;
                 App.Current.ApplySettings();
@@ -246,7 +246,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _minimizeToTray;
         set
         {
-            if (Set(ref _minimizeToTray, value))
+            if (SetProperty(ref _minimizeToTray, value))
             {
                 _settings.MinimizeToTray = value;
                 App.Current.ApplySettings();
@@ -261,7 +261,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _checkUpdatesOnStartup;
         set
         {
-            if (Set(ref _checkUpdatesOnStartup, value))
+            if (SetProperty(ref _checkUpdatesOnStartup, value))
             {
                 _settings.CheckUpdatesOnStartup = value;
                 App.Current.ApplySettings();
@@ -276,7 +276,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _boardEnabled;
         set
         {
-            if (Set(ref _boardEnabled, value))
+            if (SetProperty(ref _boardEnabled, value))
             {
                 _settings.BoardEnabled = value;
                 App.Current.ApplySettings();
@@ -291,7 +291,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _boardTopMost;
         set
         {
-            if (Set(ref _boardTopMost, value))
+            if (SetProperty(ref _boardTopMost, value))
             {
                 _settings.BoardTopMost = value;
                 App.Current.ApplySettings();
@@ -307,7 +307,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         set
         {
             var clamped = Math.Clamp(Math.Round(value), 20, 100);
-            if (!Set(ref _boardOpacity, clamped))
+            if (!SetProperty(ref _boardOpacity, clamped))
             {
                 return;
             }
@@ -353,7 +353,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _theme;
         set
         {
-            if (!Set(ref _theme, value))
+            if (!SetProperty(ref _theme, value))
             {
                 return;
             }
@@ -376,7 +376,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _hideOffline;
         set
         {
-            if (Set(ref _hideOffline, value))
+            if (SetProperty(ref _hideOffline, value))
             {
                 _settings.HideOffline = value;
                 App.Current.ApplySettings();
@@ -390,7 +390,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _hideUncontrollable;
         set
         {
-            if (Set(ref _hideUncontrollable, value))
+            if (SetProperty(ref _hideUncontrollable, value))
             {
                 _settings.HideUncontrollable = value;
                 App.Current.ApplySettings();
@@ -405,7 +405,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         set
         {
             var clamped = Math.Clamp(value, 0, 3600);
-            if (!Set(ref _refreshSeconds, clamped))
+            if (!SetProperty(ref _refreshSeconds, clamped))
             {
                 return;
             }
@@ -421,7 +421,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _enableLan;
         set
         {
-            if (Set(ref _enableLan, value))
+            if (SetProperty(ref _enableLan, value))
             {
                 _settings.EnableLan = value;
                 App.Current.ApplySettings();
@@ -437,7 +437,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _enablePush;
         set
         {
-            if (Set(ref _enablePush, value))
+            if (SetProperty(ref _enablePush, value))
             {
                 _settings.EnablePush = value;
                 App.Current.ApplySettings();
@@ -451,7 +451,7 @@ public sealed class SettingsPageViewModel : ObservableObject
     public string Status
     {
         get => _status;
-        set => Set(ref _status, value);
+        set => SetProperty(ref _status, value);
     }
 
     /// <summary>开机自启动（写入 HKCU 的 Run 键）。</summary>
@@ -460,7 +460,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => _autoStart;
         set
         {
-            if (!Set(ref _autoStart, value))
+            if (!SetProperty(ref _autoStart, value))
             {
                 return;
             }
@@ -573,7 +573,7 @@ public sealed class SettingsPageViewModel : ObservableObject
             : FollowLastRoom;
 
         // 这里不是属性 setter，显式传属性名让 x:Bind 能收到通知
-        Set(ref _defaultRoomOption, current, nameof(DefaultRoomOption));
+        SetProperty(ref _defaultRoomOption, current, nameof(DefaultRoomOption));
     }
 
     /// <summary>新增一条定时规则。</summary>
@@ -634,7 +634,7 @@ public sealed class SettingsPageViewModel : ObservableObject
             });
         }
 
-        Raise(nameof(ScheduleHint));
+        OnPropertyChanged(nameof(ScheduleHint));
     }
 
     /// <summary>重新读取自定义名称。</summary>
@@ -653,7 +653,7 @@ public sealed class SettingsPageViewModel : ObservableObject
             });
         }
 
-        Raise(nameof(CustomNameHint));
+        OnPropertyChanged(nameof(CustomNameHint));
     }
 
     /// <summary>自定义名称空状态文案。</summary>

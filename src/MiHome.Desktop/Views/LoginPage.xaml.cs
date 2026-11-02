@@ -79,4 +79,11 @@ public sealed partial class LoginPage : Page
     }
 
     private async void OnRetryClick(object sender, RoutedEventArgs e) => await StartAsync();
+
+    /// <summary>不登录米家账号也能用设备互联：直接进主壳并停在「概览」。</summary>
+    private void OnSkipLoginClick(object sender, RoutedEventArgs e)
+    {
+        App.Current.StartOnInterconnect = true;
+        App.Current.Window.RootFrameHost.Navigate(typeof(ShellPage));
+    }
 }

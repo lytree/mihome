@@ -190,8 +190,8 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
 | `Client/InterconnectModels.cs` | `FileTransferStatus`（新增 `Count/Transfers` + `EffectiveStatus`/`IsBusyFor`）、`FileTransferItem`、`TransferArrival`、`TransferFile`、`HotspotTransferEvent`；`TransferProgress` 增 `FileCount/FileName/FileType/ThumbnailData/Message/TitleText` |
 | `Client/InterconnectClient.cs` | 发送前置校验 → deviceId 规范化 → `IsBusyFor` 忙判定 → `BeginSend/RecordSendPreparation` → 发请求 → 成功才 `RecordSendAccepted`；`GetFileTransferStatusAsync` 走 `DecodeStatus`；`RespondToTransferAsync(operationId, accept, deviceId)` 走 `BuildRespondPayload`；`TryRefreshFileTransferDiscoveryAsync` 容忍 `-32601` |
 | `Mock/MockInterconnectServer.cs` | 对齐原生：`count/transfers` 状态表、空列表/非法 deviceId/未知设备/`accept` 字段/`operationId not found`/`All transfers cancelled`、事件字段补齐、`fileType` 白名单推断 |
-| `MiHome.HyperConnect/ViewModels/TransfersViewModel.cs` | `SyncFromStatus` 把 `transfers[]` 并入列表；事件按 `DecodeProgress/DecodeArrival/DecodeHotspot` 解码后分派；接受/拒绝/取消都检查回执 `Accepted`；刷新区分"原生不支持刷新设备发现" |
-| `MiHome.HyperConnect/Views/TransfersPage.xaml` | 列表项 = 方向 + 文件名/文件数 + 状态；第二行进度条 + 体积 + deviceId；失败原因单独一行（`HasError` 控制可见） |
+| `MiHome.Desktop/ViewModels/TransfersViewModel.cs` | `SyncFromStatus` 把 `transfers[]` 并入列表；事件按 `DecodeProgress/DecodeArrival/DecodeHotspot` 解码后分派；接受/拒绝/取消都检查回执 `Accepted`；刷新区分"原生不支持刷新设备发现" |
+| `MiHome.Desktop/Views/TransfersPage.xaml` | 列表项 = 方向 + 文件名/文件数 + 状态；第二行进度条 + 体积 + deviceId；失败原因单独一行（`HasError` 控制可见） |
 
 ### 5.1 与 JS 业务规则的对应
 
@@ -240,7 +240,7 @@ $env:DOTNET_ROLL_FORWARD='LatestMajor'
 dotnet test tests/MiHome.Tests -c Release --filter "FullyQualifiedName~FileTransfer|FullyQualifiedName~Interconnect|FullyQualifiedName~NativeHost"
 
 dotnet build src/MiHome.Interconnect/MiHome.Interconnect.csproj -c Release
-dotnet build src/MiHome.HyperConnect/MiHome.HyperConnect.csproj -c Release -p:Platform=x64
+dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Release -p:Platform=x64
 ```
 
 `tests/MiHome.Tests/FileTransferCodecTests.cs`（34 个用例）覆盖：

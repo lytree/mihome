@@ -22,7 +22,7 @@
 
 | 答案 | 处理 |
 | --- | --- |
-| 是（互联能力 / 设备控制能力，或其必需的支撑层） | 按现有模式实现：互联走契约层（`MiHome.Interconnect`）→ 界面层（`MiHome.HyperConnect`）→ 测试；设备控制走 `MiHome.Core` → CLI / Web / MCP / `MiHome.Desktop` → 测试 |
+| 是（互联能力 / 设备控制能力，或其必需的支撑层） | 按现有模式实现：互联走契约层（`MiHome.Interconnect`）→ 界面层（`MiHome.Desktop` 的互联分区）→ 测试；设备控制走 `MiHome.Core` → CLI / Web / MCP / `MiHome.Desktop` → 测试 |
 | 否（与两条产品线无关的外围能力） | **不实现**，只在文档的「明确不做」清单里留一行原因，然后回到用户确认 |
 
 拿不准时**不要**按「顺手做掉」处理，先问用户。
@@ -76,7 +76,7 @@
 - **无 WebView**：界面只用 WinUI 3 原生控件，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
   电脑管家侧只接协议层，不搬它的网页界面。
 - **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，
-  而 `MiHome.HyperConnect`、`MiHome.Desktop` 是 `net8.0-windows`，**不进 sln**。
+  而 `MiHome.Desktop`（设备控制 + 设备互联的单一界面）是 `net8.0-windows`，**不进 sln**。
 - **没有原生服务也能跑**：界面依赖进程内 Mock 宿主（`MockInterconnectServer`）保持可点通。
 
 ## 4. 构建与测试
@@ -86,6 +86,16 @@ dotnet build
 dotnet build src/MiHome.Desktop      # Windows 专用界面（不在 sln 里，单独构建）
 dotnet test                     # 只跑与本次改动相关的用例，不做全量
 dotnet test --filter <表达式>    # 定向跑某个测试类 / 方法
+```
+
+也可以走 `build/build.cs`（Cake.Sdk 单文件脚本，target 与 CI 步骤一一对应；需要 .NET 10 SDK，
+且必须在仓库根目录执行）：
+
+```bash
+dotnet run build/build.cs                       # Clean → Build → Test
+dotnet run build/build.cs -- --target=Ci        # CI 作业：构建 → 前端语法 → 测试
+dotnet run build/build.cs -- --target=BuildDesktop       # 桌面端（仅 Windows）
+dotnet run build/build.cs -- --description      # 列出全部 target
 ```
 
 - 全量测试只在用户明确要求时执行。

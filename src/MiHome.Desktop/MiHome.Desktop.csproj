@@ -52,6 +52,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MiHome.Core\MiHome.Core.csproj" />
+    <!-- 设备互联契约层（零第三方依赖、跨平台可构建），合并后桌面端同时承载两条产品线 -->
+    <ProjectReference Include="..\MiHome.Interconnect\MiHome.Interconnect.csproj" />
   </ItemGroup>
 
 </Project>

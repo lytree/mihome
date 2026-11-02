@@ -54,6 +54,22 @@ public partial class App : Application
     /// <summary>主壳里的导航 Frame（设备详情页跳转用）。</summary>
     public Frame? ShellFrame { get; set; }
 
+    /// <summary>登录页「暂不登录」进入时，主壳直接停在设备互联概览。</summary>
+    public bool StartOnInterconnect { get; set; }
+
+    /// <summary>主窗口句柄（文件选择器、投屏窗口嵌入等 WinRT / Win32 交互用）。</summary>
+    public nint WindowHandle
+        => _window is null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(_window);
+
+    /// <summary>按导航 Tag 切换页面（互联页内的快捷入口与托盘菜单共用）。</summary>
+    public void SelectNav(string tag)
+    {
+        if (ShellFrame?.Content is ShellPage shell)
+        {
+            shell.SelectPage(tag);
+        }
+    }
+
     /// <inheritdoc />
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -67,6 +83,10 @@ public partial class App : Application
         Scheduler = new ScheduleService(Hub, _window.DispatcherQueue);
         Scheduler.Notified += message => _window.DispatcherQueue.TryEnqueue(() => Notify(message));
         Scheduler.Start();
+
+        // 互联域的组合根：必须在任何互联页面创建之前初始化
+        AppServices.Initialize(Settings, _window.DispatcherQueue);
+        _ = StartInterconnectAsync();
 
         ApplyTheme(Settings.Theme);
         ApplyVisualSettings();
@@ -215,18 +235,42 @@ public partial class App : Application
         target.ShowWindow(atCursor: !widget);
     }
 
-    /// <summary>退出应用：先摘托盘，再允许主窗口真正关闭。</summary>
+    /// <summary>退出应用：先摘托盘、回收互联服务，再允许主窗口真正关闭。</summary>
     public void ExitApplication()
     {
         AppLog.Write("用户退出应用");
         _tray?.Dispose();
         _tray = null;
 
+        try
+        {
+            // 会话释放内部已 ConfigureAwait(false)，放到线程池等一小会儿即可，避免阻塞 UI 线程
+            Task.Run(AppServices.ShutdownAsync).Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("回收互联服务失败", ex);
+        }
+
         _widgetWindow?.Close();
         _quickWindow?.Close();
         _window?.AllowClose();
         _window?.Close();
         Exit();
+    }
+
+    /// <summary>连接互联会话；原生宿主不可用时按设置回退 Mock，失败只记日志不阻断界面。</summary>
+    private static async Task StartInterconnectAsync()
+    {
+        try
+        {
+            await AppServices.StartAsync();
+            AppLog.Write($"互联服务已启动：{AppServices.Session.StatusText}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("互联服务启动失败", ex);
+        }
     }
 
     /// <summary>检查 GitHub Releases；启动时静默，手动检查时把失败原因也弹出来。</summary>

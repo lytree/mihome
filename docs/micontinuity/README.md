@@ -68,7 +68,7 @@
 ──────────────────────────────────────────────                ─────────────────────────────────
 MiHome.Interconnect  = HC JSON-RPC 契约 + 文件互传编解码 + 宿主   + SmartShare Thrift 后端
                        + Mock 宿主 + 进度归一化 + 设备历史          + 统一网关（能力路由/事件归一化）
-MiHome.HyperConnect  = XAML + MVVM 四页 UI                       → 沿用 XAML/MVVM 范式扩展页面
+MiHome.Desktop（互联分区）= XAML + MVVM 互联页 UI                  → 沿用 XAML/MVVM 范式扩展页面
                                                                      （新增 7 页吸收 PC 独有能力，
                                                                        Services 升级为双后端会话）
 ```

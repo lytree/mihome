@@ -22,7 +22,14 @@ public sealed partial class ShellPage : Page
         App.Current.SettingsApplied += OnSettingsApplied;
         ApplyNavigationSettings();
 
-        if (Nav.MenuItems.FirstOrDefault() is NavigationViewItem first)
+        if (App.Current.StartOnInterconnect)
+        {
+            App.Current.StartOnInterconnect = false;
+            SelectPage("ihome");
+            return;
+        }
+
+        if (Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault() is { } first)
         {
             Nav.SelectedItem = first;
         }
@@ -55,7 +62,7 @@ public sealed partial class ShellPage : Page
 
         // 当前正停在场景页而被隐藏时，退回设备页，避免留在没有入口的页面
         if (!showScenes && ContentFrame.CurrentSourcePageType == typeof(ScenesPage)
-            && Nav.MenuItems.FirstOrDefault() is NavigationViewItem first)
+            && Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault() is { } first)
         {
             Nav.SelectedItem = first;
         }
@@ -68,10 +75,23 @@ public sealed partial class ShellPage : Page
             return;
         }
 
+        // 屏幕扩展 / 键鼠共享 / 跨设备剪贴板共用 CapabilitiesPage，用导航参数区分分区
+        if (tag is "iextension" or "ikeyboard" or "iclipboard")
+        {
+            ShowCapabilities(tag[1..]);
+            return;
+        }
+
         var pageType = tag switch
         {
             "scenes" => typeof(ScenesPage),
             "settings" => typeof(SettingsPage),
+            "ihome" => typeof(InterconnectHomePage),
+            "iconnect" => typeof(ConnectPage),
+            "idevices" => typeof(InterconnectDevicesPage),
+            "itransfers" => typeof(TransfersPage),
+            "iscreen" => typeof(ScreenPage),
+            "imirror" => typeof(MirrorPage),
             _ => typeof(DevicesPage),
         };
 
@@ -81,6 +101,19 @@ public sealed partial class ShellPage : Page
         }
 
         ContentFrame.Navigate(pageType);
+    }
+
+    /// <summary>切到「更多协同」页的某个分区（扩展屏 / 键鼠 / 剪贴板）。</summary>
+    private void ShowCapabilities(string section)
+    {
+        if (ContentFrame.CurrentSourcePageType == typeof(CapabilitiesPage)
+            && ContentFrame.Content is CapabilitiesPage page)
+        {
+            page.ShowSection(section);
+            return;
+        }
+
+        ContentFrame.Navigate(typeof(CapabilitiesPage), section);
     }
 
     private async void OnVoiceClick(object sender, RoutedEventArgs e)

@@ -1,6 +1,6 @@
 # 11. Fluent 2 界面适配（WinUI 3）
 
-本文件记录 `src/MiHome.HyperConnect` 从「复刻电脑管家深色皮肤」改成 **Fluent 2（Windows 11 设计语言）**
+本文件记录 `src/MiHome.Desktop` 从「复刻电脑管家深色皮肤」改成 **Fluent 2（Windows 11 设计语言）**
 的那一层改动，以及验证方式。协议与业务语义没有变化（`MiHome.Interconnect` 未改动）。
 
 ---
@@ -89,7 +89,7 @@ HighContrast 一套全部落到 `SystemColor*`（`WindowColor` / `WindowTextColo
 
 | 项 | 方式 | 结果 |
 | --- | --- | --- |
-| 编译 | `dotnet build src/MiHome.HyperConnect/MiHome.HyperConnect.csproj` | 0 警告 0 错误 |
+| 编译 | `dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj` | 0 警告 0 错误 |
 | 启动 | 直接运行 `MiHome.HyperConnect.exe`（非打包 + 自带 WindowsAppSDK） | 窗口正常，Mica / 主题字典 / NavigationView 生效 |
 | 页间切换 | UI Automation 依次选择「屏幕扩展 / 跨设备剪贴板 / 设置」 | 三次切换均成功，进程存活，`%LOCALAPPDATA%\MiHome.HyperConnect\crash.log` 未新增 |
 | 回归 | `MiHome.Interconnect` 未改动；`SmartShare*` 相关测试不涉及 UI | 未跑（改动不触及协议层） |
@@ -139,5 +139,5 @@ HighContrast 一套全部落到 `SystemColor*`（`WindowColor` / `WindowTextColo
 | 扩展屏驱动安装 | 驱动由电脑管家安装器建立，重写不负责安装（`docs/xiaomipcmanager/08` 已收敛） |
 | 平板镜像的 PC 侧画面预览 | 镜像方向是「电脑 → 平板」，PC 端不需要嵌入画面；平板端渲染由原生宿主负责 |
 
-> 验证：`dotnet build src/MiHome.HyperConnect/MiHome.HyperConnect.csproj -c Debug -p:Platform=x64` 0 警告 0 错误；
+> 验证：`dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Debug -p:Platform=x64` 0 警告 0 错误；
 > UI Automation 依次切换 9 个导航页（含新增「屏幕镜像」「设置」「跨设备剪贴板」），进程存活、`crash.log` 无新增。

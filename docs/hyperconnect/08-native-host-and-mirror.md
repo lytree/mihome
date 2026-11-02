@@ -110,7 +110,7 @@ WinUI3 (MiHome.HyperConnect)
 dotnet test tests/MiHome.Tests --filter "FullyQualifiedName~NativeHostTests|FullyQualifiedName~Interconnect"
 
 dotnet build MiHome.sln -c Release
-dotnet build src/MiHome.HyperConnect/MiHome.HyperConnect.csproj -c Release
+dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Release
 ```
 
 用例覆盖：定位器的显式配置（exe / 安装目录 / `native-interconnect` 目录）与 App Paths、

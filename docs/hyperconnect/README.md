@@ -45,7 +45,7 @@
 - 管道名：`\\.\pipe\miclaw-interconnect-<md5(用户名)>`；帧格式：**4 字节大端长度 + UTF-8 JSON**（上限 16 MiB）；
   协议版本 `1.0.0`，客户端标识 `continuity-runtime`（原生宿主）/ `miclaw-desktop-main`（主进程自连）。
 - 重写策略：把"JSON-RPC 契约 + 互联业务语义"整体搬到 .NET（`MiHome.Interconnect`），
-  UI 用 WinUI3（`MiHome.HyperConnect`）；设备账号/云服务继续复用现有 `MiHome.Core`，
+  UI 用 WinUI3（现已并入 `MiHome.Desktop` 的「设备互联」分区）；设备账号/云服务继续复用现有 `MiHome.Core`，
   原生编解码能力通过原生宿主进程接入（**阶段二已完成**：C# 作 JSON-RPC 服务端拉起 `MiPcContinuity.exe`；
   **阶段三已完成**：`MiScreenShare.exe` 窗口嵌入页面显示投屏画面；
   **阶段四已完成**：文件互传按 `FileAdapter` 实测形状真实编解码，见
@@ -59,7 +59,7 @@
 | 目录 | 内容 |
 | --- | --- |
 | `src/MiHome.Interconnect` | 契约层：帧编解码、JSON-RPC 服务端/客户端、类型化客户端、文件互传编解码（`DeviceIdCodec` / `FileTransferCodec`）、进度归一化、设备历史、原生宿主定位与接入（`NativeHostLocator` / `NativeInterconnectHost`）、投屏窗口选择、Mock 宿主（`net8.0` 零第三方依赖） |
-| `src/MiHome.HyperConnect` | WinUI 3 界面：设备 / 互传 / 屏幕协同（含投屏画面宿主区）/ 设置四页 + 系统通知（不进 `MiHome.sln`，只能在 Windows 构建） |
+| `src/MiHome.Desktop` | WinUI 3 单一应用：设备控制 + 设备互联分区（概览 / 设备互联 / 互联设备 / 互传 / 妙享桌面 / 屏幕镜像 / 更多协同）+ 系统通知 + 投屏画面宿主区（不进 `MiHome.sln`，只能在 Windows 构建；合并说明见 [../desktop-merge/README.md](../desktop-merge/README.md)） |
 | `tests/MiHome.Tests/NativeHostTests.cs` 等 | `dotnet test --filter "FullyQualifiedName~FileTransfer\|FullyQualifiedName~Interconnect\|FullyQualifiedName~NativeHost"`（99 个用例） |
 
 方案、模块映射表与后续阶段见 [06-winui3-rewrite.md](06-winui3-rewrite.md)。

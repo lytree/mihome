@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using MiHome.Cloud.Models;
-using MiHome.Desktop.Infrastructure;
+using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Spec;
 
@@ -69,7 +69,7 @@ public sealed class ControlRowViewModel : ObservableObject
     public string ValueText
     {
         get => _valueText;
-        set => Set(ref _valueText, value);
+        set => SetProperty(ref _valueText, value);
     }
 
     /// <summary>开关状态。</summary>
@@ -78,7 +78,7 @@ public sealed class ControlRowViewModel : ObservableObject
         get => _boolValue;
         set
         {
-            if (!Set(ref _boolValue, value) || _syncing)
+            if (!SetProperty(ref _boolValue, value) || _syncing)
             {
                 return;
             }
@@ -93,7 +93,7 @@ public sealed class ControlRowViewModel : ObservableObject
         get => _number;
         set
         {
-            if (!Set(ref _number, value))
+            if (!SetProperty(ref _number, value))
             {
                 return;
             }
@@ -112,7 +112,7 @@ public sealed class ControlRowViewModel : ObservableObject
         get => _selectedIndex;
         set
         {
-            if (!Set(ref _selectedIndex, value) || _syncing || value < 0)
+            if (!SetProperty(ref _selectedIndex, value) || _syncing || value < 0)
             {
                 return;
             }
@@ -125,7 +125,7 @@ public sealed class ControlRowViewModel : ObservableObject
     public bool Busy
     {
         get => _busy;
-        set => Set(ref _busy, value);
+        set => SetProperty(ref _busy, value);
     }
 
     /// <summary>写入回调（由视图模型注入）。</summary>
@@ -271,49 +271,49 @@ public sealed class DeviceDetailViewModel : ObservableObject, IControlWriter
     public string Name
     {
         get => _name;
-        private set => Set(ref _name, value);
+        private set => SetProperty(ref _name, value);
     }
 
     /// <summary>状态行：在线状态 · 型号 · 通道。</summary>
     public string Status
     {
         get => _status;
-        private set => Set(ref _status, value);
+        private set => SetProperty(ref _status, value);
     }
 
     /// <summary>型号。</summary>
     public string Model
     {
         get => _model;
-        private set => Set(ref _model, value);
+        private set => SetProperty(ref _model, value);
     }
 
     /// <summary>房间。</summary>
     public string Room
     {
         get => _room;
-        private set => Set(ref _room, value);
+        private set => SetProperty(ref _room, value);
     }
 
     /// <summary>是否有规格。</summary>
     public bool HasSpec
     {
         get => _hasSpec;
-        private set => Set(ref _hasSpec, value);
+        private set => SetProperty(ref _hasSpec, value);
     }
 
     /// <summary>规格缺失原因。</summary>
     public string? SpecError
     {
         get => _specError;
-        private set => Set(ref _specError, value);
+        private set => SetProperty(ref _specError, value);
     }
 
     /// <summary>是否正在加载。</summary>
     public bool IsBusy
     {
         get => _isBusy;
-        private set => Set(ref _isBusy, value);
+        private set => SetProperty(ref _isBusy, value);
     }
 
     /// <summary>属性分组。</summary>
@@ -348,7 +348,7 @@ public sealed class DeviceDetailViewModel : ObservableObject, IControlWriter
             Name = _hub.DisplayName(info);
             Model = info.Model ?? "未知型号";
             Room = DeviceHub.RoomOf(info);
-            Raise(nameof(HasCustomName));
+            OnPropertyChanged(nameof(HasCustomName));
 
             if (refresh && info.IsOnline != false)
             {
@@ -448,7 +448,7 @@ public sealed class DeviceDetailViewModel : ObservableObject, IControlWriter
 
         var info = _hub.Devices.FirstOrDefault(d => string.Equals(d.Did, Did, StringComparison.Ordinal));
         Name = info is null ? Did : _hub.DisplayName(info);
-        Raise(nameof(HasCustomName));
+        OnPropertyChanged(nameof(HasCustomName));
     }
 
     private void BuildSpec(MiotSpec spec)

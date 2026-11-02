@@ -3,6 +3,10 @@
 把 `C:\Program Files\MI\HyperConnect\2.0.3.566` 里「设备互联」这一层用 C# / WinUI3 重写，
 落地在 `MiHome.sln` 的同仓新项目里。本文件记录**重写边界、模块映射、语义移植点、已实现范围与后续阶段**。
 
+> **现状（2026-11-02）**：设备互联的 WinUI 3 界面已与设备控制合并为**单一应用** `MiHome.Desktop`
+> （`src/MiHome.Desktop` 项目已删除）。本文件保留重写边界与模块映射，代码落点以
+> `src/MiHome.Desktop` 的互联分区为准；合并设计见 [`../desktop-merge/README.md`](../desktop-merge/README.md)。
+
 ## 1. 重写边界
 
 原程序是 Electron 单体（`resources/app.asar` 94 MB，1665 个还原出的 TS 模块），其中只有一部分是"互联"：
@@ -15,7 +19,7 @@
 | 设备历史 | `packages/interconnect/src/deviceHistory.ts` | **全部重写**（`Hosting/DeviceHistoryStore`） |
 | 原生宿主拉起 | `packages/interconnect/src/nativeHostLauncher.ts` | **重写调度部分**（`Hosting/NativeHostLauncher`，只负责拉起/重启，不解析原生协议） |
 | Mock 服务 | `packages/interconnect/src/testing/MockInterconnectService.ts` | **按行为重写**（`Mock/MockInterconnectServer`） |
-| 渲染层 UI | `src-renderer`（React + 647 条 IPC 通道） | **按页面语义重写为 WinUI3**（`MiHome.HyperConnect/Views`） |
+| 渲染层 UI | `src-renderer`（React + 647 条 IPC 通道） | **按页面语义重写为 WinUI3**（`MiHome.Desktop/Views`，合并后位于桌面端互联分区） |
 | miclaw Agent 平台 | `packages/engine*`（≈900 模块） | **不做**（端侧 AI Agent、技能、MCP 与互联无关） |
 | 原生编解码 | `micont_rtm.dll` / `micontinuity_sdk.dll` / `libmirror.dll` | **不重写**（阶段二按需接入，见 §7） |
 
@@ -55,25 +59,25 @@ src/MiHome.Interconnect/          net8.0，零第三方依赖（只依赖 BCL）
 ├─ SmartShare/Thrift/                 TBinaryProtocol 编解码 + 命名管道传输 + 连接池
 └─ InterconnectException.cs          带错误码的异常（IsRetryable 由错误码表推导）
 
-src/MiHome.HyperConnect/          net8.0-windows10.0.19041.0，WinUI3 非打包（unpackaged）
-├─ App.xaml(.cs)                    应用入口、MainWindow 静态引用、窗口句柄（文件选择器要用）
-├─ MainWindow.xaml(.cs)             NavigationView：设备 / 互传 / 屏幕协同 / 互联能力 / 设置
+src/MiHome.Desktop/               net8.0-windows10.0.19041.0，WinUI3 非打包（unpackaged）—— 与设备控制共用同一个应用
+├─ App.xaml(.cs)                    应用入口、窗口句柄、互联组合根（AppServices）初始化
+├─ Views/ShellPage.xaml(.cs)        NavigationView：设备控制（设备 / 场景）+ 设备互联（概览 / 设备互联 / 互联设备 / 互传 / 妙享桌面 / 屏幕镜像 / 更多协同）+ 设置
 ├─ Mvvm/                            ObservableObject、RelayCommand、AsyncRelayCommand、布尔可见性转换器
-├─ Services/SettingsService.cs      %LOCALAPPDATA%\MiHome.HyperConnect\settings.json
+├─ Services/SettingsService.cs      互联设置门面 → AppSettings.Interconnect（统一落盘 %LOCALAPPDATA%\MiHome.NET\settings.json）
 ├─ Services/InterconnectSession.cs  原生宿主接入 + Mock 回退 + 历史 + 进度归一化（对应主进程单例）
 ├─ Services/WindowInterop.cs        Win32 互操作：枚举投屏窗口、找内容岛子窗口、SetParent/SetWindowPos 嵌入与还原
 ├─ Services/MirrorWindowHost.cs     投屏窗口宿主：1s 轮询 → 嵌入 → 按 XAML 区域物理像素定位 → 卸载还原
 ├─ Services/SmartShareSession.cs    电脑管家后端：UiService 拉起宿主 → Thrift 后端 → 事件回调 → Mock 回退
 ├─ Services/NotificationService.cs  Windows App SDK 通知（到达 / 完成 / 设备上下线）
-├─ Services/AppServices.cs          静态组合根（Settings / Session / SmartShare / Notifications / Dispatcher）
-├─ ViewModels/                      Shell、Devices、Transfers、Screen、Capabilities、Settings 六个 VM
-└─ Views/                           设备首页 / 设备互联 / 小米互传 / 妙享桌面 / 屏幕镜像 / 屏幕扩展 / 键鼠共享 / 跨设备剪贴板 / 设置（XAML 只有布局，逻辑全在 VM；妙享桌面页另有投屏宿主区）
+├─ Services/AppServices.cs          互联域组合根（Settings / Session / SmartShare / Notifications / Dispatcher）
+├─ ViewModels/                      互联 7 个 VM（InterconnectHome / Devices / Transfers / Screen / Mirror / Capabilities / InterconnectSettings）
+└─ Views/                           互联 6 页 + 设置页内嵌 InterconnectSettingsControl（XAML 只有布局，逻辑全在 VM；妙享桌面页另有投屏宿主区）
 ```
 
-两边的关系：`MiHome.HyperConnect` 只引用 `MiHome.Interconnect`（契约层不依赖 UI，可单独打包成 nuget）。
+两边的关系：`MiHome.Desktop`（互联分区）只额外引用 `MiHome.Interconnect`（契约层不依赖 UI，可单独打包成 nuget）。
 `MiHome.Interconnect` **在 `MiHome.sln` 里**（net8.0，Linux CI 也能构建与跑测试）；
-`MiHome.HyperConnect` **不进 sln**，与已存在的 `MiHome.Desktop` 同理：`net8.0-windows` + WinAppSDK
-构建资产只存在于 Windows，进 sln 会让 Ubuntu 那条流水线直接红。CI 里单独有一个 `hyperconnect` 作业构建它。
+`MiHome.Desktop` **不进 sln**：`net8.0-windows` + WinAppSDK 构建资产只存在于 Windows，
+进 sln 会让 Ubuntu 那条流水线直接红。CI 里单独有一个 `desktop` 作业构建它。
 
 ## 3. 模块映射表
 
@@ -149,11 +153,11 @@ src/MiHome.HyperConnect/          net8.0-windows10.0.19041.0，WinUI3 非打包�
 ## 6. 运行与配置
 
 ```powershell
-# 直接运行（非打包 WinUI3，自带 Windows App SDK 运行时）
-dotnet run --project src/MiHome.HyperConnect
+# 直接运行（非打包 WinUI3；互联分区在左侧导航，无需米家账号也能用）
+dotnet run --project src/MiHome.Desktop
 
 # 发布绿色包
-dotnet publish src/MiHome.HyperConnect -c Release -o out/hyperconnect
+dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 ```
 
 启动顺序：`MainWindow.Activated`（首次）→ `AppServices.InitializeAsync()` → 按设置启动原生宿主
@@ -161,7 +165,7 @@ dotnet publish src/MiHome.HyperConnect -c Release -o out/hyperconnect
 [08-native-host-and-mirror.md](08-native-host-and-mirror.md)）；
 拿不到宿主（未安装 / 端口被占）且 `AllowMockFallback=true`（默认）时自动回退 Mock，所以**没有装小米互联服务也能完整点一遍界面**。
 
-配置文件 `%LOCALAPPDATA%\MiHome.HyperConnect\settings.json`：
+互联设置在统一设置文件的 `Interconnect` 节（`%LOCALAPPDATA%\MiHome.NET\settings.json`）：
 
 | 键 | 含义 |
 | --- | --- |
@@ -205,7 +209,7 @@ dotnet test tests/MiHome.Tests -c Release --filter "FullyQualifiedName~FileTrans
 
 # 两个新项目的构建（0 警告 0 错误）
 dotnet build MiHome.sln -c Release
-dotnet build src/MiHome.HyperConnect/MiHome.HyperConnect.csproj -c Release -p:Platform=x64
+dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Release -p:Platform=x64
 ```
 
 覆盖点：帧编解码（大端长度/16 MiB 上限/截断/EOF）、现代与旧版信封解码、方法超时映射、

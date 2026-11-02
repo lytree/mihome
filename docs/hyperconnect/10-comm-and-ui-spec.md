@@ -336,7 +336,7 @@ connect() ──成功──► status=1 ──► 可发 login_req / logout_req
 收到 logout_rsp          ──► onLogoutNotify(appId)
 ```
 
-**重写侧的现状与缺口**：`src/MiHome.HyperConnect` 目前**没有**接入这条管道
+**重写侧的现状与缺口**：`src/MiHome.Desktop` 目前**没有**接入这条管道
 （`grep MiService src/` 只命中 BLE 的 `MiServiceClient`）。因此：
 
 - 账号登录/登出走 ②（`interconnect.login` / `interconnect.logout`），只影响互联服务本身的账号态；
