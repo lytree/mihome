@@ -1,6 +1,9 @@
 ## .NET build output
 bin/
 obj/
+
+## 本地构建产物（dotnet run --project build 的 --target=Publish*/Pack 输出）
+artifacts/
 *.user
 *.suo
 

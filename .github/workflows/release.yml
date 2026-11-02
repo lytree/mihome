@@ -5,6 +5,8 @@ name: Release
 #   2. verify   先跑全量测试，红了就不发
 #   3. binaries 五个 RID 各出一份自包含 CLI；Win/Linux 各出一份自包含 Web
 #   4. release  统一打包（tar.gz / zip）、打 nupkg、生成校验和、创建 GitHub Release
+#
+# 构建与打包一律走 build/build.cs（与本地同一条命令），版本用 --app-version 注入。
 on:
   push:
     tags: ["v*"]
@@ -62,10 +64,10 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: 全量测试
-        run: dotnet test MiHome.sln -c Release -p:Version=${{ needs.prepare.outputs.version }}
+        run: dotnet run build/build.cs -- --target=Test --app-version=${{ needs.prepare.outputs.version }}
 
   binaries:
     name: 构建产物（${{ matrix.rid }}）
@@ -85,15 +87,14 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: 发布 CLI
         shell: bash
         run: >
-          dotnet publish src/MiHome.Cli -c Release -r ${{ matrix.rid }} --self-contained true
-          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:Version=${{ needs.prepare.outputs.version }}
-          -o publish/cli
+          dotnet run build/build.cs -- --target=PublishCli
+          --runtime=${{ matrix.rid }}
+          --app-version=${{ needs.prepare.outputs.version }}
 
       # 跨架构产物本机跑不起来，只检查文件确实生成了
       - name: 原生架构的产物自报版本
@@ -101,7 +102,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bin="publish/cli/mihome"
+          bin="artifacts/publish/cli/mihome"
           if [ -f "${bin}.exe" ]; then
             bin="${bin}.exe"
           fi
@@ -116,30 +117,30 @@ jobs:
         if: matrix.web
         shell: bash
         run: >
-          dotnet publish src/MiHome.Web -c Release -r ${{ matrix.rid }} --self-contained true
-          -p:Version=${{ needs.prepare.outputs.version }}
-          -o publish/web
+          dotnet run build/build.cs -- --target=PublishWeb
+          --runtime=${{ matrix.rid }}
+          --app-version=${{ needs.prepare.outputs.version }}
 
       - name: 检查 Web 发布目录
         if: matrix.web
         shell: bash
         run: |
           set -euo pipefail
-          test -f publish/web/wwwroot/index.html
-          test -f publish/web/wwwroot/app.js
-          test -f publish/web/wwwroot/styles.css
+          test -f artifacts/publish/web/wwwroot/index.html
+          test -f artifacts/publish/web/wwwroot/app.js
+          test -f artifacts/publish/web/wwwroot/styles.css
 
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.rid }}
-          path: publish/cli
+          path: artifacts/publish/cli
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         if: matrix.web
         with:
           name: web-${{ matrix.rid }}
-          path: publish/web
+          path: artifacts/publish/web
           if-no-files-found: error
 
   release:
@@ -155,7 +156,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - uses: actions/download-artifact@v4
         with:
@@ -195,10 +196,12 @@ jobs:
 
           ls -lh dist
 
+      # --artifacts=dist：nupkg 直接落进待发布目录，不用再挪
       - name: 打 NuGet 包
-        run: |
-          dotnet pack src/MiHome.Core/MiHome.Core.csproj -c Release -p:Version="${VERSION}" -o dist
-          dotnet pack src/MiHome.Ble/MiHome.Ble.csproj -c Release -p:Version="${VERSION}" -o dist
+        run: >
+          dotnet run build/build.cs -- --target=Pack
+          --app-version="${VERSION}"
+          --artifacts=dist
 
       - name: 生成校验和
         shell: bash
