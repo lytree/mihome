@@ -7,14 +7,14 @@
 
 ## 1. 项目定位
 
-**MiHome.NET** = 米家设备的 .NET 10 客户端库 + 命令行 + MCP Server + Web 管理平台 + WinUI 3 桌面端，
+**MiHome.NET** = 米家设备的 .NET 10 客户端库 + 命令行 + MCP Server + WinUI 3 桌面端，
 外加**小米互联服务（HyperConnect / 电脑管家）「设备互联」层的 C# 重写**。
 
 按 `AGENTS.md`，仓库只有两条产品线，其余一律不实现：
 
 | 产品线 | 范围 | 落地路径 |
 | --- | --- | --- |
-| **米家设备控制** | 扫码登录、设备目录与控制、场景、定时、耗材、推送、局域网/中枢网关、BLE、CLI/Web/MCP/桌面端形态、托盘/挂件/小爱语音 | `MiHome.Core` → CLI / Web / MCP / Desktop |
+| **米家设备控制** | 扫码登录、设备目录与控制、场景、定时、耗材、推送、局域网/中枢网关、BLE、CLI/MCP/桌面端形态、托盘/挂件/小爱语音 | `MiHome.Core` → CLI / MCP / Desktop |
 | **设备互联** | 设备列表、扫码添加、小米互传、妙享桌面/屏幕镜像/扩展、键鼠共享、跨设备剪贴板、接续、通知镜像、耳机/通话/NFC/相机/SMB（协议层） | `MiHome.Interconnect`（契约）→ `MiHome.Desktop` 的互联分区（界面） |
 
 明确不做：电脑管家系统工具（清理/驱动/壁纸…）、`onetrack` 埋点、`xpmcli` 服务端工具、
@@ -30,11 +30,11 @@ miclaw Agent 平台（≈900 个 TS 模块）、原生编解码重写（H.264/�
 MiHome/
 ├─ AGENTS.md                 仓库级 AI 约定（产品线判定、硬约束、构建测试规则）
 ├─ README.md                 项目主文档（功能、用法、实现要点、测试、CI、设计取舍）
-├─ MiHome.sln                进 sln：Core / Cli / Ble / Mcp / Web / Interconnect / Tests
+├─ MiHome.sln                进 sln：Core / Cli / Ble / Mcp / Interconnect / Tests
 ├─ Directory.Build.props     版本参考（真实版本以 tag 为准）
 ├─ docs/                     三套逆向/设计文档（见 §3）
-├─ src/                      8 个项目（见 §4）
-├─ tests/MiHome.Tests        xUnit，523 个用例
+├─ src/                      6 个项目（见 §4）
+├─ tests/MiHome.Tests        xUnit，550 个用例
 ├─ tools/MiHomeDataGen.cs    数据表生成脚本（.NET 10 file-based app，不进 sln）
 ├─ .github/workflows         ci.yml / release.yml
 └─ _re/                      本地逆向工作区（gitignore，不入库）
@@ -109,7 +109,6 @@ MiHome/
 ```
 ┌─────────────────────── 前端形态（消费同一套核心库）───────────────────────┐
 │ MiHome.Cli（命令行）  MiHome.Mcp（MCP Server，16 工具）                    │
-│ MiHome.Web（ASP.NET Core + 免构建前端 wwwroot）                           │
 │ MiHome.Desktop（WinUI 3：设备控制 + 设备互联双分区）                        │
 └────────────┬──────────────────────────────────────────┬──────────────────┘
              │                                            │
@@ -146,26 +145,25 @@ MiHome/
 | **MiHome.Ble** | MiBeacon v2–v5 广播解析（v4/v5 平台 AesCcm、v2/v3 手工 CCM-CTR）；Mi Service GATT 客户端（身份读取 + `IBleGattConnection` 抽象；SDS 认证未实现） |
 | **MiHome.Cli** | 单文件 `CommandLine.cs`：login/list/info/get/set/action/spec/local/discover/watch/central/scene/doctor/miio2miot/customize/translate/mcp |
 | **MiHome.Mcp** | 手写 JSON-RPC 2.0 over stdio；16 个工具；本地优先可选；中枢失败原因缓存 |
-| **MiHome.Web** | 设备面板由 MIoT-Spec 推导控件（bool→开关、range→滑块、list→分段、color→取色器）；趋势 JSONL + 等宽分桶降采样 + CSV 导出；规则引擎（单触发+动作链）；SSE 实时事件；Webhook 通知（企业微信/钉钉/generic）；回环免令牌、对外自动令牌（HMAC Cookie） |
-| **MiHome.Desktop** | `DeviceHub` 缝合云客户端+路由+规格+场景；规格驱动渲染；托盘（Shell_NotifyIcon）、挂件（BoardWindow）、小爱语音（execute-text-directive/play-text）、本地定时（20s 比对、超 3 分钟不补）、更新检测（GitHub Releases） |
+| **MiHome.Desktop** | `DeviceHub` 缝合云客户端+路由+规格+场景；规格驱动渲染；趋势曲线（JSONL 采样 + 等宽分桶 + CSV 导出）；自动化规则（属性/定时触发 + 动作链 + Webhook）；托盘（Shell_NotifyIcon）、小爱语音（execute-text-directive/play-text）、本地定时（20s 比对、超 3 分钟不补）、更新检测（GitHub Releases） |
 | **MiHome.Interconnect** | 4B 大端帧 + UTF-8 JSON（16 MiB 上限）；握手 `system.handshake` v1.0.0；超时按方法类查表（query 15s/command 30s/task 60s）；文件互传按 FileAdapter 实测形状（deviceId 8 位小写 hex、`count/transfers`、`accept`、taskId↔operationId 归一化）；设备历史（单文件 v2、20 台、4320h）；SmartShare Thrift 门面 |
 | **MiHome.Desktop（互联分区）** | 6 个互联页（概览/设备互联/互联设备/文件互传/妙享桌面/屏幕镜像）+ 更多协同（扩展屏/键鼠/剪贴板）；Fluent 2 令牌；投屏 HWND 嵌入（MiScreenShare.exe → SetParent）；双后端会话（InterconnectSession + SmartShareSession）；设置页内嵌互联分区 |
 
-### 4.3 测试（tests/MiHome.Tests，523 用例）
+### 4.3 测试（tests/MiHome.Tests，550 用例）
 
 核心原则：**逐字节黄金向量**而非自证对拍。覆盖：Crypto / MiioProtocol / MiotSpec / CloudClient /
 TemplateEngine（2324 断言）/ Miio2Miot / DeviceCustomize / McpServer / ChannelRouter / MiioDiscovery /
 MqttProtocol / MiOAuth / CloudMqtt / MipsMessage / MipsRpc / MipsDiscovery / MipsCertificate /
 MqttClientPublish / MijiaSceneService / CentralDiagnostics / CentralMqttChannel（进程内假网关端到端）/
-MiBeacon（HA 真实抓包向量）/ WebPlatform / History / Access / Notification /
+MiBeacon（HA 真实抓包向量）/
 Interconnect 协议与宿主 / FileTransferCodec / NativeHost / SmartShare 五件套。
 
 ### 4.4 CI / 发布
 
 | 工作流 | 触发 | 内容 |
 | --- | --- | --- |
-| ci.yml | push main / PR / 手动 | Ubuntu+Windows 双平台 restore→build→test；`node --check` 兜前端；发布冒烟（自包含 CLI 自报版本、Web 含 wwwroot）；desktop / hyperconnect 单独 Windows 作业 |
-| release.yml | push tag `v*` | 全量测试 → 5 个 RID 自包含 CLI + Win/Linux Web → 归档 + nupkg + SHA256SUMS → GitHub Release；tag 是版本唯一真相 |
+| ci.yml | push main / PR / 手动 | Ubuntu+Windows 双平台 restore→build→test；发布冒烟（自包含 CLI 自报版本）；desktop 单独 Windows 作业（构建 + PublishDesktop 冒烟） |
+| release.yml | push tag `v*` | 全量测试 → 5 个 RID 自包含 CLI + win-x64 桌面端（各自独立打包）→ 归档 + nupkg + SHA256SUMS → 同一个 GitHub Release；tag 是版本唯一真相 |
 
 ---
 
@@ -197,7 +195,8 @@ Interconnect 协议与宿主 / FileTransferCodec / NativeHost / SmartShare 五�
 | ⑧ | URL 深链 | `miclaw://` / `hyperConnect://` | 单向入站；transfer/super-xiaoai/focus-window/notification-action/session 路由表 |
 
 重写后**实际在用**的三条：② interconnect JSON-RPC（C# 作服务端，拉起 `MiPcContinuity.exe` 反向调用）、
-电脑管家 Thrift 管道、进程内 Mock。
+电脑管家 Thrift 管道、进程内 Mock。③ MiService 登录通知已由 `MiServicePipeClient` +
+`MiServiceAccountBridge` 接入（账号态单向通知系统侧）。
 
 ### 5.3 电脑管家侧（Thrift）
 
@@ -220,14 +219,13 @@ Interconnect 协议与宿主 / FileTransferCodec / NativeHost / SmartShare 五�
 | `{region}-ha.mqtt.io.mi.com:8883` | 云推送 | TLS 系统根证书 |
 | 中枢网关（局域网 mDNS） | 本地控制/推送 | 需云端签发的客户端证书 |
 | GitHub Releases `latest` | Desktop/HyperConnect 更新检测 | 比对程序集版本 |
-| 企业微信/钉钉/generic Webhook | Web 规则命中通知 | 失败只留事件流提示 |
 
 ### 6.2 本机原生依赖（互联线）
 
 | 依赖 | 角色 | 探测/回落 |
 | --- | --- | --- |
 | `MiPcContinuity.exe`（HyperConnect） | 互联原生宿主（握手成 `continuity-runtime`） | `NativeHostLocator` 三级回落：设置 → App Paths 注册表 → 电脑管家 InstallPath → 标准安装目录 |
-| `MiSmartShareHost.exe`（电脑管家） | Thrift 服务端 | `LaunchHosts` 拉起 → `MockSmartShareHost` 兜底 |
+| `MiSmartShareHost.exe`（电脑管家） | Thrift 服务端 | 随包 `smartshare/` → 电脑管家 `LaunchHosts` → `MockSmartShareHost` 兜底 |
 | `MiScreenShare.exe` | 投屏画面渲染 | HWND 嵌入（libmirror.dll 只有 C++ 修饰名导出） |
 | `micont_service`（Windows 服务） | 原生栈拉起 | 私有协议，不重写 |
 
@@ -247,11 +245,26 @@ Interconnect 协议与宿主 / FileTransferCodec / NativeHost / SmartShare 五�
 | 文件 | 位置 | 内容 |
 | --- | --- | --- |
 | `auth.json` | `%APPDATA%\mihome` | 凭据 + OAuth 扩展字段（明文 token，等同账号权限） |
-| `platform.json` / `rules.json` / `notify.json` / `access.json` / `history/*.jsonl` | 同上 | Web 平台配置/规则/通知/令牌/历史采样 |
 | `settings.json` / `app.log` | `%LOCALAPPDATA%\MiHome.NET\desktop` | Desktop 设置与日志（2MB 滚动） |
 | `miot-spec-cache/{urn}.json` | `%LOCALAPPDATA%\mihome` | 规格缓存（带 format/version 校验） |
 | 设备历史 | 单文件 v2 | 每账号 20 台、4320 小时、按 `uniDid` 迁移 |
 | `src/MiHome.Core/Data/*.json`（4 个） | 嵌入资源 | miio2miot_specs（241 型号/706 映射）、device_customizes（677）、translation_languages（9 语言/1793 词条）、custom_templates（16） |
+
+### 6.5 MiSmartShare 随包文件（发布产物）
+
+发布桌面端时，原生宿主 `MiSmartShareHost.exe`（Thrift 管道 `xpm2_mi_smart_share_host_thrift_v1`）
+连同它的本地依赖会**直接复制**进产物的 `desktop/smartshare/`：装了小米电脑管家时用系统的，
+没装时桌面端自己拉起随包宿主（`SmartShareHostLocator` → `SmartShareHostLauncher`），互联能力照样能跑。
+
+| 项 | 内容 |
+| --- | --- |
+| 源目录 | `_re/XiaomiPCManager/6.0.0.39/MiSmartShare`（本地逆向资料，**不入库**）；可用 `-p:MiHomeSmartShareSourceDir=<目录>` 覆盖 |
+| 清单 | `build/smartshare-assets.proj`（生成物，417 个文件、约 122 MB）：PE import 闭包 + `Assets/handoff`、`Assets/distfile`、`Assets/vtcamera` 等宿主要读的资源 |
+| 生成 | `python tools/collect-smartshare-files.py --source _re/XiaomiPCManager/6.0.0.39/MiSmartShare --entry MiSmartShareHost.exe --entry MiSmartShareHandoff.exe --entry MiSmartShareDevice.exe --entry MiScreenShare.exe --asset Assets/handoff/ --asset Assets/distfile/ --asset Assets/vtcamera/ --asset Assets/midrop_logo.ico --asset Assets/LockScreenLogo.scale-200.png --format proj > build/smartshare-assets.proj` |
+| 复制 | `src/MiHome.Desktop/MiHome.Desktop.csproj` 的 `_CopySmartShareRuntime` 目标（`AfterTargets="Publish"`）；`build/build.cs` 的 `PublishDesktop` 负责校验 |
+| 不收 | `Assets/earphone/`（87 MB 设备图）、`Assets/font/`（23 MB）：宿主只按方法名引用耳机域，不读这两处图片 |
+| 缺源目录时 | 整段跳过（产物不带 `smartshare/`），`build.cs` 打警告；桌面端回退到电脑管家或进程内服务 |
+| 自检 | `dotnet run tools/smoke-smartshare-bundled.cs -- artifacts/publish/desktop`：定位 → 拉起 → 等管道 → 真调 `smartshare.debug.ping` 与设备列表 |
 
 ---
 

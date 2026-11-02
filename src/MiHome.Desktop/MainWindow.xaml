@@ -8,18 +8,42 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
-        <!-- 界面缩放：整个窗口内容按倍数重排，布局尺寸同步换算 -->
-        <controls:ScaleHost x:Name="RootScale">
-            <Frame x:Name="RootFrame" />
-        </controls:ScaleHost>
+    <!--
+      自绘窗口外框：1px 描边 + 8 圆角由这里画，最大化时由代码去掉描边和圆角。
+      系统标题栏与系统边框已在 WindowChrome 里通过 WM_NCCALCSIZE 吃掉，所以内容从最顶端开始。
+    -->
+    <Border
+        x:Name="WindowFrame"
+        Background="{ThemeResource ShellWindowBrush}"
+        BorderBrush="{ThemeResource ShellWindowEdgeBrush}"
+        BorderThickness="1"
+        CornerRadius="8">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-        <!-- 全局提示条：设备写操作失败、定时执行结果都走这里 -->
-        <InfoBar
-            x:Name="ToastBar"
-            Margin="24,0,24,24"
-            VerticalAlignment="Bottom"
-            IsClosable="True"
-            IsOpen="False" />
-    </Grid>
+            <!-- 标题栏：拖动 / 双击最大化 / 贴边吸附由系统接管，右侧三枚按钮由 XAML 响应 -->
+            <controls:WindowCaptionBar
+                x:Name="CaptionBar"
+                Grid.Row="0"
+                Title="米家桌面控制台" />
+
+            <Grid Grid.Row="1">
+                <!-- 界面缩放：整个窗口内容按倍数重排，布局尺寸同步换算 -->
+                <controls:ScaleHost x:Name="RootScale">
+                    <Frame x:Name="RootFrame" />
+                </controls:ScaleHost>
+
+                <!-- 全局提示条：设备写操作失败、定时执行结果都走这里 -->
+                <InfoBar
+                    x:Name="ToastBar"
+                    Margin="24,0,24,24"
+                    VerticalAlignment="Bottom"
+                    IsClosable="True"
+                    IsOpen="False" />
+            </Grid>
+        </Grid>
+    </Border>
 </Window>

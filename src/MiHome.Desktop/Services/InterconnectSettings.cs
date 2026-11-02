@@ -10,10 +10,7 @@ namespace MiHome.Desktop.Services;
 /// </remarks>
 public sealed class InterconnectSettings
 {
-    /// <summary>不连接原生宿主，直接使用内存 Mock（无设备时也能演示完整界面）。</summary>
-    public bool UseMockService { get; set; }
-
-    /// <summary>原生宿主不可用时是否自动回退到 Mock。</summary>
+    /// <summary>原生宿主不可用时是否自动回退到进程内服务（关掉后界面会停在未连接）。</summary>
     public bool AllowMockFallback { get; set; } = true;
 
     /// <summary>收到文件时弹系统通知。</summary>
@@ -34,10 +31,7 @@ public sealed class InterconnectSettings
     /// <summary>上次选中的互联设备 id（启动时自动选中）。</summary>
     public string? RememberedDeviceId { get; set; }
 
-    /// <summary>电脑管家互联后端直接使用 Mock（未安装电脑管家时也能操作界面）。</summary>
-    public bool UseSmartShareMock { get; set; }
-
-    /// <summary>电脑管家管道不可用时是否自动回退到 Mock。</summary>
+    /// <summary>电脑管家管道不可用时是否自动回退到进程内服务。</summary>
     public bool AllowSmartShareMockFallback { get; set; } = true;
 
     /// <summary>优先局域网互联（同一网络内优先走局域网直连）。</summary>

@@ -27,24 +27,36 @@ public sealed class MijiaApiOptions
     /// <summary>普通请求超时。</summary>
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
-    /// <summary>等待扫码的长轮询超时。</summary>
-    public TimeSpan LongPollingTimeout { get; set; } = TimeSpan.FromSeconds(120);
+    /// <summary>单次长轮询请求的超时；超时后会继续重试，直到二维码过期（<see cref="QrLoginSession.Timeout"/>）。</summary>
+    public TimeSpan LongPollingTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>每次请求前是否校验 Token（失败则自动刷新）。</summary>
     public bool ValidateTokenBeforeRequest { get; set; } = true;
 
     /// <summary>Token 有效性检查结果的缓存时长。</summary>
     public TimeSpan AvailableCacheDuration { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// 头像缓存目录；为 <c>null</c> 时放在凭据文件同级的 <c>avatars</c> 目录。
+    /// </summary>
+    public string? AvatarCacheDirectory { get; set; }
 }
 
 /// <summary>扫码登录会话（二维码已生成、尚未确认）。</summary>
 public sealed class QrLoginSession
 {
-    internal QrLoginSession(string loginUrl, string qrImageUrl, string longPollingUrl)
+    internal QrLoginSession(
+        string loginUrl,
+        string qrImageUrl,
+        string longPollingUrl,
+        TimeSpan timeout,
+        TimeSpan pollInterval)
     {
         LoginUrl = loginUrl;
         QrImageUrl = qrImageUrl;
         LongPollingUrl = longPollingUrl;
+        Timeout = timeout;
+        PollInterval = pollInterval;
     }
 
     /// <summary>二维码内容（把该字符串编码成二维码，用米家 App 扫描）。</summary>
@@ -53,8 +65,14 @@ public sealed class QrLoginSession
     /// <summary>服务端提供的二维码图片地址。</summary>
     public string QrImageUrl { get; }
 
-    /// <summary>长轮询地址。</summary>
+    /// <summary>轮询地址：优先用服务端下发的短轮询 <c>sl</c>，没有才退回长轮询 <c>lp</c>。</summary>
     public string LongPollingUrl { get; }
+
+    /// <summary>二维码有效期（服务端 <c>timeout</c>，缺省 5 分钟）；到点还没确认就算过期。</summary>
+    public TimeSpan Timeout { get; }
+
+    /// <summary>两次轮询之间的间隔（服务端 <c>timeInterval</c>，缺省 1 秒）。</summary>
+    public TimeSpan PollInterval { get; }
 }
 
 /// <summary>
@@ -109,6 +127,122 @@ public sealed class MijiaApiClient : IDisposable
     /// <summary>是否已具备可用凭据（仅检查字段完整性，不发请求）。</summary>
     public bool HasCredentials => _auth.IsComplete;
 
+    /// <summary>登录响应里携带账号资料的字段名（原版 <c>pollQrSession</c> 的 <c>nickName</c> / <c>icon</c>）。</summary>
+    private static readonly string[] ProfileKeys = ["nickName", "icon"];
+
+    /// <summary>账号昵称；旧凭据或未登录时为 <c>null</c>。</summary>
+    public string? NickName => _auth.GetExtra("nickName");
+
+    /// <summary>账号头像地址；旧凭据或未登录时为 <c>null</c>。</summary>
+    public string? AvatarUrl => _auth.GetExtra("icon");
+
+    /// <summary>头像缓存目录。</summary>
+    public string AvatarCacheDirectory => _options.AvatarCacheDirectory
+        ?? Path.Combine(Path.GetDirectoryName(_authStore.FilePath) ?? ".", "avatars");
+
+    /// <summary>
+    /// 把账号头像下载到本地缓存并返回文件路径；已缓存则直接返回。
+    /// 失败返回 <c>null</c>（界面回退到昵称首字），不会抛异常打断登录流程。
+    /// </summary>
+    public async Task<string?> DownloadAvatarAsync(bool force = false, CancellationToken cancellationToken = default)
+    {
+        var url = AvatarUrl;
+        var userId = _auth.UserId;
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(userId))
+        {
+            return null;
+        }
+
+        var directory = AvatarCacheDirectory;
+        var prefix = SafeFileName(userId);
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+
+            if (!force)
+            {
+                var cached = Directory.EnumerateFiles(directory, prefix + ".*").FirstOrDefault();
+                if (cached is not null && new FileInfo(cached).Length > 0)
+                {
+                    return cached;
+                }
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", _auth.UserAgent ?? CreateUserAgent());
+
+            // 与原版 downloadAvatarAsDataUrl 一致：带上 userId / passToken 才有权限取图
+            var cookie = $"userId={userId}" + (string.IsNullOrEmpty(_auth.PassToken) ? string.Empty : $"; passToken={_auth.PassToken}");
+            request.Headers.TryAddWithoutValidation("Cookie", cookie);
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(_options.RequestTimeout);
+
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
+            if (bytes.Length == 0)
+            {
+                return null;
+            }
+
+            var path = Path.Combine(directory, prefix + DetectImageExtension(bytes, response.Content.Headers.ContentType?.MediaType));
+            await File.WriteAllBytesAsync(path, bytes, cts.Token).ConfigureAwait(false);
+            return path;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>按魔数判断图片类型（服务端 content-type 偶尔是 octet-stream）。</summary>
+    private static string DetectImageExtension(byte[] bytes, string? contentType)
+    {
+        if (bytes.Length >= 4)
+        {
+            if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
+            {
+                return ".png";
+            }
+
+            if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+            {
+                return ".jpg";
+            }
+
+            if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46)
+            {
+                return ".gif";
+            }
+
+            if (bytes.Length >= 12 && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[8] == 0x57 && bytes[9] == 0x45)
+            {
+                return ".webp";
+            }
+        }
+
+        return contentType switch
+        {
+            "image/png" => ".png",
+            "image/gif" => ".gif",
+            "image/webp" => ".webp",
+            _ => ".jpg",
+        };
+    }
+
+    /// <summary>文件系统安全化：只留字母数字与下划线。</summary>
+    private static string SafeFileName(string value)
+    {
+        var chars = value.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray();
+        return new string(chars);
+    }
+
     // ---------------------------------------------------------------- 登录
 
     /// <summary>二维码登录。凭据有效时直接返回，不会重复登录。</summary>
@@ -135,7 +269,9 @@ public sealed class MijiaApiClient : IDisposable
     public async Task<QrLoginSession?> BeginQrLoginAsync(CancellationToken cancellationToken = default)
     {
         var location = await GetLocationAsync(cancellationToken).ConfigureAwait(false);
-        if (IsRefreshOk(location))
+
+        // 续期成功也要确认 serviceToken 真的到手，否则凭据还是不完整，不如老老实实扫码
+        if (IsRefreshOk(location) && !string.IsNullOrEmpty(_auth.ServiceToken))
         {
             SaveAuth();
             return null;
@@ -157,47 +293,59 @@ public sealed class MijiaApiClient : IDisposable
 
         var loginUrl = GetString(data, "loginUrl") ?? throw new MiLoginException(-1, "服务端未返回 loginUrl");
         var qr = GetString(data, "qr") ?? string.Empty;
-        var lp = GetString(data, "lp") ?? throw new MiLoginException(-1, "服务端未返回 lp（长轮询地址）");
-        return new QrLoginSession(loginUrl, qr, lp);
+
+        // sl 是短轮询（拿到就返回，由客户端按 interval 重试），lp 是会挂住直到扫码的长轮询。
+        // 服务端给哪个用哪个，两个都没有才退回 loginUrl。
+        var poll = FirstNonEmpty(GetString(data, "sl"), GetString(data, "lp"), loginUrl);
+        var timeoutSeconds = GetNumber(data, "timeout") ?? 0;
+        var intervalSeconds = GetNumber(data, "timeInterval") ?? 0;
+
+        return new QrLoginSession(
+            loginUrl,
+            qr,
+            poll,
+            TimeSpan.FromSeconds(timeoutSeconds > 0 ? timeoutSeconds : 300),
+            TimeSpan.FromSeconds(intervalSeconds > 0 ? Math.Min(intervalSeconds, 10) : 1));
     }
 
-    /// <summary>长轮询等待用户扫码确认，成功后保存凭据。</summary>
+    /// <summary>轮询等待用户扫码确认，成功后用回调换 serviceToken 并保存凭据。</summary>
+    /// <remarks>
+    /// 扫码成功只完成一半：<c>userId</c> / <c>passToken</c> / <c>ssecurity</c> 在轮询响应体里，
+    /// 而 <c>serviceToken</c> 要靠响应里的 <c>location</c> 再跳一次、从
+    /// <c>sts.api.mijia.tech</c> 的 <c>Set-Cookie</c> 里拿。少这一步凭据就不完整，云 API 全 401。
+    /// </remarks>
     public async Task<MiAuthData> CompleteQrLoginAsync(QrLoginSession session, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        JsonObject data;
-        HttpStatusCode status;
-        string body;
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, session.LongPollingUrl);
-            AddAccountHeaders(request, includeCookie: false);
-            (status, body) = await SendAsync(request, _options.LongPollingTimeout, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new MiLoginException(-1, "超时，请重试");
-        }
-
-        data = ParseServiceResponse(status, body);
+        var data = await WaitForScanAsync(session, cancellationToken).ConfigureAwait(false);
 
         foreach (var key in new[] { "psecurity", "nonce", "ssecurity", "passToken", "userId", "cUserId" })
         {
-            if (GetString(data, key) is { } value)
+            if (GetString(data, key) is { Length: > 0 } value)
             {
                 ApplyAuthField(key, value);
             }
         }
 
         var callbackUrl = GetString(data, "location") ?? throw new MiLoginException(-1, "服务端未返回回调地址");
-        using (var callback = new HttpRequestMessage(HttpMethod.Get, callbackUrl))
+        await FetchServiceTokenAsync(callbackUrl, cancellationToken).ConfigureAwait(false);
+
+        if (string.IsNullOrEmpty(_auth.ServiceToken))
         {
-            AddAccountHeaders(callback, includeCookie: false);
-            await SendAsync(callback, _options.RequestTimeout, cancellationToken).ConfigureAwait(false);
+            throw new MiLoginException(-1, "登录已确认，但没换到 serviceToken（回调没有下发 cookie），请重新扫码");
         }
 
-        MergeCookies();
+        // 扫码确认的响应里直接带昵称与头像地址（原版 pollQrSession 的 cookies.nickName / icon），
+        // 存进扩展字段，省掉一次 passportapi coreInfo 请求
+        foreach (var key in ProfileKeys)
+        {
+            if (GetString(data, key) is { Length: > 0 } value)
+            {
+                _auth.SetExtra(key, value);
+            }
+        }
+
         _auth.UserAgent ??= CreateUserAgent();
         _auth.DeviceId ??= CreateDeviceId();
         _auth.ExpireTime = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds();
@@ -206,6 +354,91 @@ public sealed class MijiaApiClient : IDisposable
         _availableCache = null;
         return _auth;
     }
+
+    /// <summary>反复轮询直到扫码确认、二维码过期或用户取消。</summary>
+    private async Task<JsonObject> WaitForScanAsync(QrLoginSession session, CancellationToken cancellationToken)
+    {
+        var deadline = DateTimeOffset.UtcNow + session.Timeout;
+        MiLoginException? last = null;
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var remaining = deadline - DateTimeOffset.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                break;
+            }
+
+            // 单次请求不吊死：服务端会把连接挂到扫码为止，客户端到点就重来一轮
+            var attempt = remaining < _options.LongPollingTimeout ? remaining : _options.LongPollingTimeout;
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, session.LongPollingUrl);
+                AddAccountHeaders(request, includeCookie: true);
+
+                var (status, body) = await SendAsync(request, attempt, cancellationToken).ConfigureAwait(false);
+                if (status == HttpStatusCode.Forbidden)
+                {
+                    throw new MiLoginException(403, "手机上取消了扫码登录，请重新获取二维码");
+                }
+
+                if (status != HttpStatusCode.OK)
+                {
+                    last = new MiLoginException((int)status, $"等待扫码时接口返回 HTTP {(int)status}");
+                }
+                else
+                {
+                    var data = ParseServiceResponse(status, body, verifyCode: false);
+                    if ((GetNumber(data, "code") ?? 0) == 0)
+                    {
+                        return data;
+                    }
+
+                    // 服务端已经给出结论（二维码过期、验证失败……），再等也不会变
+                    throw new MiLoginException(
+                        GetNumber(data, "code") ?? -1,
+                        GetString(data, "desc") ?? GetString(data, "description") ?? "扫码登录失败");
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // 这一轮被服务端挂到超时，属于正常等待：扫码可能还没发生
+                last = new MiLoginException(-1, "等待扫码确认超时");
+            }
+            catch (HttpRequestException ex)
+            {
+                last = new MiLoginException(-1, $"等待扫码时网络出错：{ex.Message}");
+            }
+
+            await DelayAsync(session.PollInterval, cancellationToken).ConfigureAwait(false);
+        }
+
+        throw last ?? new MiLoginException(-1, "二维码已过期，请重新获取");
+    }
+
+    /// <summary>访问回调地址，把会话里下发的 cookie（含 <c>serviceToken</c>）收进凭据。</summary>
+    private async Task FetchServiceTokenAsync(string callbackUrl, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, callbackUrl);
+        AddAccountHeaders(request, includeCookie: true);
+
+        var (status, body) = await SendAsync(request, _options.RequestTimeout, cancellationToken).ConfigureAwait(false);
+        if (status != HttpStatusCode.OK)
+        {
+            throw new MiLoginException((int)status, $"换取 serviceToken 失败：HTTP {(int)status} {Truncate(body, 120)}");
+        }
+
+        MergeCookies();
+    }
+
+    private static Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+        => delay <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(delay, cancellationToken);
+
+    private static string FirstNonEmpty(params string?[] values)
+        => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))!;
 
     /// <summary>检查凭据是否仍可用（会发起一次轻量请求，结果缓存 60 秒）。</summary>
     public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default)
@@ -823,12 +1056,42 @@ public sealed class MijiaApiClient : IDisposable
         request.Headers.TryAddWithoutValidation("Accept-Encoding", "gzip");
         request.Headers.TryAddWithoutValidation("Content-Type", "application/x-www-form-urlencoded");
 
-        if (includeCookie)
+        if (!includeCookie)
         {
-            request.Headers.TryAddWithoutValidation(
-                "Cookie",
-                $"deviceId={_auth.DeviceId};pass_o={PassO()};passToken={_auth.PassToken};" +
-                $"userId={_auth.UserId};cUserId={_auth.CUserId};uLocale={Locale}");
+            return;
+        }
+
+        var pairs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["deviceId"] = _auth.DeviceId ?? DeviceId(),
+            ["pass_o"] = PassO(),
+            ["passToken"] = _auth.PassToken ?? string.Empty,
+            ["userId"] = _auth.UserId ?? string.Empty,
+            ["cUserId"] = _auth.CUserId ?? string.Empty,
+            ["uLocale"] = Locale,
+        };
+
+        // 会话里已经收到过的 cookie 优先：长轮询会把二维码票据绑到这一条会话上，
+        // 后续请求必须把它带回去，否则服务端认不出是同一个人在等扫码。
+        if (request.RequestUri is { } uri)
+        {
+            foreach (Cookie cookie in _cookies.GetCookies(uri))
+            {
+                if (!string.IsNullOrEmpty(cookie.Value))
+                {
+                    pairs[cookie.Name] = cookie.Value;
+                }
+            }
+        }
+
+        var header = string.Join(
+            ";",
+            pairs.Where(pair => !string.IsNullOrEmpty(pair.Value))
+                 .Select(pair => $"{pair.Key}={pair.Value}"));
+
+        if (header.Length > 0)
+        {
+            request.Headers.TryAddWithoutValidation("Cookie", header);
         }
     }
 
@@ -908,11 +1171,18 @@ public sealed class MijiaApiClient : IDisposable
         }
     }
 
+    /// <summary>把会话里收到的 cookie 合并进凭据。</summary>
+    /// <remarks>
+    /// <c>serviceToken</c> 是 <c>sts.api.mijia.tech</c> 用
+    /// <c>Set-Cookie: serviceToken=…; Domain=sts.api.mijia.tech</c> 下发的，只按
+    /// <c>account.xiaomi.com</c> / <c>api.mijia.tech</c> 两个域去取会正好漏掉它，
+    /// 所以这里把整只 cookie 容器收一遍。
+    /// </remarks>
     private void MergeCookies()
     {
-        foreach (var host in new[] { "https://account.xiaomi.com/", "https://api.mijia.tech/" })
+        foreach (Cookie cookie in _cookies.GetAllCookies())
         {
-            foreach (Cookie cookie in _cookies.GetCookies(new Uri(host)))
+            if (!string.IsNullOrEmpty(cookie.Value))
             {
                 ApplyAuthField(cookie.Name, cookie.Value);
             }
@@ -938,8 +1208,23 @@ public sealed class MijiaApiClient : IDisposable
             case "ssecurity":
                 _auth.SSecurity = value;
                 break;
+            case "psecurity":
+                _auth.PSecurity ??= value;
+                break;
+            case "nonce":
+                _auth.Nonce ??= value;
+                break;
+            case "deviceId":
+                // 账号站下发的是网页会话的 deviceId（形如 wb_…），不能顶掉客户端生成的指纹
+                break;
             default:
-                _auth.SetExtra(key, value);
+                // 强类型字段（ua / expireTime / saveTime …）只由代码写，cookie 同名键忽略，
+                // 否则序列化时会出现重复键
+                if (!MiAuthData.ReservedNames.Contains(key))
+                {
+                    _auth.SetExtra(key, value);
+                }
+
                 break;
         }
     }
@@ -1040,6 +1325,9 @@ public sealed class MijiaApiClient : IDisposable
 
     private static string? GetString(JsonObject obj, string key)
         => obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : obj[key]?.ToString();
+
+    private static int? GetNumber(JsonObject obj, string key)
+        => obj[key] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
 
     private static long ParseLong(string value)
         => long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) ? result : 0;

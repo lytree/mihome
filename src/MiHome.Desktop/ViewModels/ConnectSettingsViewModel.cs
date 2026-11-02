@@ -43,9 +43,9 @@ public sealed class ConnectSettingsViewModel : ObservableObject
         set => SetSetting(_settings.AutoConnectCar, value, v => _settings.AutoConnectCar = v);
     }
 
-    /// <summary>底部一行：当前是原生宿主还是进程内 Mock。</summary>
+    /// <summary>底部一行：当前连的是原生宿主，还是回退后的进程内服务。</summary>
     public string DataSourceText => AppServices.Session.Mode == InterconnectMode.Mock
-        ? "演示数据（进程内 Mock）"
+        ? "内置服务（未找到原生宿主）"
         : "本机原生互联服务";
 
     private void SetSetting(bool current, bool value, Action<bool> apply, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)

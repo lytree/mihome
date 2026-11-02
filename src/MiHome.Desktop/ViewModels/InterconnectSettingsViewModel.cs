@@ -1,56 +1,77 @@
+using System.Text.Json.Nodes;
 using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
-using MiHome.Interconnect.Client;
+using MiHome.Interconnect;
 using MiHome.Interconnect.Hosting;
-using MiHome.Interconnect.Protocol;
+using MiHome.Interconnect.SmartShare;
 
 namespace MiHome.Desktop.ViewModels;
 
-/// <summary>设置页：账号、服务开关、环境自检、数据来源切换。</summary>
+/// <summary>
+/// 设置页：账号、服务开关、环境自检、数据来源切换。
+/// <para>
+/// 全部走小米电脑管家的 SmartShare 管道（<see cref="SmartShareGateway"/>）：
+/// 特性开关走 <c>featureSettings.getAll</c> / <c>featureSettings.setFeature</c>，
+/// 接收目录走 <c>midrop.getDownloadFolder</c> / <c>midrop.setDownloadFolder</c>，
+/// 环境自检走 <see cref="SmartShareEnvironmentCheck"/>。
+/// </para>
+/// </summary>
 public sealed class InterconnectSettingsViewModel : ObservableObject
 {
-    private readonly InterconnectSession _session = AppServices.Session;
+    /// <summary>文件互传的特性键（电脑管家口径，对应互传域 <c>miDrop</c>）。</summary>
+    private const string FeatureFileTransfer = "miDrop";
+
+    /// <summary>共享桌面的特性键（电脑管家口径，对应妙享桌面域 <c>smartDesktop</c>）。</summary>
+    private const string FeatureSharedDesktop = "smartDesktop";
+
+    /// <summary>跨设备剪贴板的特性键（电脑管家口径，对应 <c>clipboardSync</c>）。</summary>
+    private const string FeatureClipboard = "clipboardSync";
+
+    /// <summary>键鼠共享的特性键（电脑管家口径，对应平板协同域 <c>padShare</c>）。</summary>
+    private const string FeatureKeyboardMouse = "padShare";
+
+    /// <summary>剪贴板开关的设置键（电脑管家把剪贴板开关放在 settings 里，不在 features 里）。</summary>
+    private const string SettingClipboardSwitch = "clipboard.switch";
+
+    private readonly SmartShareSession _smart = AppServices.SmartShare;
     private readonly SettingsService _settings = AppServices.Settings;
     private readonly NotificationService _notifications = AppServices.Notifications;
 
-    private FeatureSettings? _features;
-    private AccountStatus? _account;
-    private NetworkStatus? _network;
+    private FeatureStates _features = FeatureStates.Empty;
+    private bool? _accountLoggedIn;
+    private bool _wifiEnabled;
+    private bool _globalEnabled;
+    private string? _downloadFolder;
     private string _statusMessage = "就绪";
     private string _envText = string.Empty;
     private string _nativeHostText = "尚未检测";
     private bool _isBusy;
-    private bool _useMock;
     private bool _embedMirrorWindow;
     private string _notificationText = "未初始化";
-    private string _updateText = "尚未检查";
-    private string _platformText = "尚未读取";
-    private string _privateNetworkText = "尚未读取";
-    private string _locationText = "尚未读取";
 
     public InterconnectSettingsViewModel()
     {
-        _useMock = _settings.UseMockService;
         _embedMirrorWindow = _settings.EmbedMirrorWindow;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         CheckEnvCommand = TrackAsync(CheckEnvAsync, () => !IsBusy, ShowError);
+        RepairEnvCommand = TrackAsync(RepairEnvAsync, () => !IsBusy, ShowError);
         DetectNativeHostCommand = TrackAsync(DetectNativeHostAsync, () => !IsBusy, ShowError);
         LoginCommand = TrackAsync(LoginAsync, () => !IsBusy, ShowError);
         LogoutCommand = TrackAsync(LogoutAsync, () => !IsBusy, ShowError);
+        OpenAccountWebsiteCommand = TrackAsync(OpenAccountWebsiteAsync, () => !IsBusy, ShowError);
         AcceptPrivacyCommand = TrackAsync(AcceptPrivacyAsync, () => !IsBusy, ShowError);
         ReconnectCommand = TrackAsync(ReconnectAsync, () => !IsBusy, ShowError);
-        ToggleFileTransferCommand = TrackAsync(() => SetFeatureAsync("fileTransferEnabled", !(Features?.FileTransferEnabled ?? false)), () => !IsBusy, ShowError);
-        ToggleSharedDesktopCommand = TrackAsync(() => SetFeatureAsync("sharedDesktopEnabled", !(Features?.SharedDesktopEnabled ?? false)), () => !IsBusy, ShowError);
-        ToggleClipboardCommand = TrackAsync(() => SetFeatureAsync("crossDeviceClipboardEnabled", !(Features?.CrossDeviceClipboardEnabled ?? false)), () => !IsBusy, ShowError);
-        ToggleKeyboardMouseCommand = TrackAsync(() => SetFeatureAsync("keyboardMouseShareEnabled", !(Features?.KeyboardMouseShareEnabled ?? false)), () => !IsBusy, ShowError);
+        ToggleFileTransferCommand = TrackAsync(() => SetFeatureAsync(FeatureFileTransfer, !_features.FileTransferEnabled), () => !IsBusy, ShowError);
+        ToggleSharedDesktopCommand = TrackAsync(() => SetFeatureAsync(FeatureSharedDesktop, !_features.SharedDesktopEnabled), () => !IsBusy, ShowError);
+        ToggleClipboardCommand = TrackAsync(() => SetFeatureAsync(FeatureClipboard, !_features.ClipboardEnabled), () => !IsBusy, ShowError);
+        ToggleKeyboardMouseCommand = TrackAsync(() => SetFeatureAsync(FeatureKeyboardMouse, !_features.KeyboardMouseEnabled), () => !IsBusy, ShowError);
         TestNotificationCommand = TrackAsync(TestNotification, () => !IsBusy, ShowError);
-        CheckUpdateCommand = TrackAsync(CheckUpdateAsync, () => !IsBusy, ShowError);
-        RefreshDiagnosticsCommand = TrackAsync(RefreshDiagnosticsAsync, () => !IsBusy, ShowError);
     }
 
-    public FeatureSettings? Features
+    /// <summary>四个互联特性开关的当前状态（<c>null</c> = 电脑管家没返回这一项，界面显示未知）。</summary>
+    public FeatureStates Features
     {
         get => _features;
         private set
@@ -65,22 +86,20 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
                 OnPropertyChanged(nameof(SharedDesktopOn));
                 OnPropertyChanged(nameof(ClipboardOn));
                 OnPropertyChanged(nameof(KeyboardMouseOn));
-                OnPropertyChanged(nameof(ServiceName));
                 OnPropertyChanged(nameof(ServiceDescription));
-                OnPropertyChanged(nameof(SaveDirectory));
             }
         }
     }
 
-    public bool FileTransferEnabled => Features?.FileTransferEnabled ?? false;
+    public bool FileTransferEnabled => _features.FileTransferEnabled ?? false;
 
-    public bool SharedDesktopEnabled => Features?.SharedDesktopEnabled ?? false;
+    public bool SharedDesktopEnabled => _features.SharedDesktopEnabled ?? false;
 
-    public bool ClipboardEnabled => Features?.CrossDeviceClipboardEnabled ?? false;
+    public bool ClipboardEnabled => _features.ClipboardEnabled ?? false;
 
-    public bool KeyboardMouseEnabled => Features?.KeyboardMouseShareEnabled ?? false;
+    public bool KeyboardMouseEnabled => _features.KeyboardMouseEnabled ?? false;
 
-    /// <summary>ToggleSwitch 双向绑定用：值变化即写回原生设置。</summary>
+    /// <summary>ToggleSwitch 双向绑定用：值变化即写回电脑管家。</summary>
     public bool FileTransferOn
     {
         get => FileTransferEnabled;
@@ -88,7 +107,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         {
             if (value != FileTransferEnabled)
             {
-                _ = SetFeatureAsync("fileTransferEnabled", value);
+                _ = SetFeatureAsync(FeatureFileTransfer, value);
             }
         }
     }
@@ -100,7 +119,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         {
             if (value != SharedDesktopEnabled)
             {
-                _ = SetFeatureAsync("sharedDesktopEnabled", value);
+                _ = SetFeatureAsync(FeatureSharedDesktop, value);
             }
         }
     }
@@ -112,7 +131,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         {
             if (value != ClipboardEnabled)
             {
-                _ = SetFeatureAsync("crossDeviceClipboardEnabled", value);
+                _ = SetFeatureAsync(FeatureClipboard, value);
             }
         }
     }
@@ -124,88 +143,65 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         {
             if (value != KeyboardMouseEnabled)
             {
-                _ = SetFeatureAsync("keyboardMouseShareEnabled", value);
+                _ = SetFeatureAsync(FeatureKeyboardMouse, value);
             }
         }
     }
 
-    public string ServiceName => Features?.ServiceName ?? "小米互联服务";
+    /// <summary>互联能力的来源名称。</summary>
+    public string ServiceName => "小米电脑管家 · 设备互联";
 
-    public string ServiceDescription => Features?.ServiceDescription ?? string.Empty;
+    /// <summary>互联总开关与四个特性开关的当前状态摘要（电脑管家没返回的项显示「未知」）。</summary>
+    public string ServiceDescription =>
+        $"设备互联：{(_globalEnabled ? "已启用" : "未启用")} · 文件互传：{DescribeState(_features.FileTransferEnabled)} · " +
+        $"共享桌面：{DescribeState(_features.SharedDesktopEnabled)} · 跨设备剪贴板：{DescribeState(_features.ClipboardEnabled)} · " +
+        $"键鼠共享：{DescribeState(_features.KeyboardMouseEnabled)}";
 
-    /// <summary>文件接收保存目录（<c>fileTransferSaveDirectory</c>）。</summary>
-    public string SaveDirectory => Features?.FileTransferSaveDirectory ?? "未设置（使用原生默认目录）";
+    /// <summary>文件接收保存目录（电脑管家的互传接收目录）。</summary>
+    public string SaveDirectory => string.IsNullOrWhiteSpace(_downloadFolder)
+        ? "未设置（使用电脑管家默认目录）"
+        : _downloadFolder!;
 
-    /// <summary>由设置页的文件夹选择器调用：写回原生特性开关。</summary>
-    public async Task SetSaveDirectoryAsync(string path)
+    /// <summary>账号态（电脑管家只返回布尔，不返回昵称 / 用户 id）。</summary>
+    public string AccountText => _accountLoggedIn == true ? "已登录" : "未登录";
+
+    /// <summary>无线状态（电脑管家没有「网络类型 / 热点 / SSID」那套查询，收敛成 Wi-Fi 开关）。</summary>
+    public string NetworkText => $"Wi-Fi：{(_wifiEnabled ? "开" : "关")}";
+
+    /// <summary>系统 MiService 账号通道的连通状态（账号卡片里的一行说明）。</summary>
+    public string MiServiceText
     {
-        var client = _session.Client;
-        if (client is null)
+        get
         {
-            StatusMessage = "尚未连接互联服务";
-            return;
-        }
-
-        try
-        {
-            var result = await client
-                .SetFeatureSettingAsync("fileTransferSaveDirectory", System.Text.Json.Nodes.JsonValue.Create(path))
-                .ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? $"已设置保存目录：{path}" : $"设置失败：{result?.Reason}";
-            await RefreshAsync().ConfigureAwait(true);
-        }
-        catch (MiHome.Interconnect.InterconnectException ex)
-        {
-            StatusMessage = ex.Message;
-        }
-    }
-
-    public AccountStatus? Account
-    {
-        get => _account;
-        private set
-        {
-            if (SetProperty(ref _account, value))
+            var accounts = AppServices.Accounts;
+            if (!accounts.IsAvailable)
             {
-                OnPropertyChanged(nameof(AccountText));
+                return "系统账号通道：当前平台不支持，已跳过";
             }
-        }
-    }
 
-    public string AccountText => Account is { LoggedIn: true }
-        ? Account.DisplayName ?? Account.UserId ?? "已登录"
-        : "未登录";
-
-    public NetworkStatus? Network
-    {
-        get => _network;
-        private set
-        {
-            if (SetProperty(ref _network, value))
+            if (accounts.IsConnected)
             {
-                OnPropertyChanged(nameof(NetworkText));
+                return "系统账号通道：已连接，登录 / 退出会同步给 MiService";
             }
-        }
-    }
 
-    public string NetworkText => Network is null
-        ? "未知"
-        : $"{Network.NetworkType ?? "网络"}{(Network.HotspotActive ? "（热点）" : string.Empty)} · {Network.Ssid ?? "未连接"}";
-
-    /// <summary>数据来源：true=Mock，false=原生管道。</summary>
-    public bool UseMock
-    {
-        get => _useMock;
-        set
-        {
-            if (!SetProperty(ref _useMock, value))
+            if (accounts.Pipe.LastError is { Length: > 0 } reason)
             {
-                return;
+                // Win32 的原文可能很长，卡片里只留开头，完整原因在 app.log
+                var brief = reason.Length > 60 ? reason[..60] + "…" : reason;
+                return $"系统账号通道：未连接（{brief}），每 5 秒重试";
             }
 
-            _ = SwitchSourceAsync(value);
+            return "系统账号通道：未连接，每 5 秒重试";
         }
     }
+
+    /// <summary>隐私协议的本机记录状态（电脑管家侧无隐私上报通道，纯本地状态）。</summary>
+    public string PrivacyConsentText => _settings.PrivacyConsentAccepted
+        ? "隐私协议：已在本机记录同意（不再向电脑管家提交）"
+        : "隐私协议：未记录同意（仅在本机保存）";
+
+    /// <summary>管道连上 / 断开后刷新状态文本（由设置控件转发，避免 VM 自己持有事件订阅）。</summary>
+    public void RefreshMiServiceStatus() => OnPropertyChanged(nameof(MiServiceText));
 
     /// <summary>界面主题：0 跟随系统 / 1 浅色 / 2 深色。</summary>
     public int ThemeIndex
@@ -242,28 +238,13 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>电脑管家后端是否强制使用 Mock（对应 <c>settings.UseSmartShareMock</c>）。</summary>
-    public bool UseSmartShareMock
-    {
-        get => _settings.UseSmartShareMock;
-        set
-        {
-            if (value == _settings.UseSmartShareMock)
-            {
-                return;
-            }
-
-            _ = SwitchSmartShareSourceAsync(value);
-        }
-    }
-
     public string StatusMessage
     {
         get => _statusMessage;
         private set => SetProperty(ref _statusMessage, value);
     }
 
-    /// <summary>原生宿主（MiPcContinuity.exe）路径与命中来源。</summary>
+    /// <summary>互联宿主（MiSmartShareHost.exe）路径与命中来源。</summary>
     public string NativeHostText
     {
         get => _nativeHostText;
@@ -299,11 +280,17 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
     public ICommand CheckEnvCommand { get; }
 
+    /// <summary>请求电脑管家修复互联服务（对应旧实现的 checkEnv 自动修复）。</summary>
+    public ICommand RepairEnvCommand { get; }
+
     public ICommand DetectNativeHostCommand { get; }
 
     public ICommand LoginCommand { get; }
 
     public ICommand LogoutCommand { get; }
+
+    /// <summary>打开小米账号网页（电脑管家不返回账号昵称，账号信息只能走网页侧）。</summary>
+    public ICommand OpenAccountWebsiteCommand { get; }
 
     public ICommand AcceptPrivacyCommand { get; }
 
@@ -319,11 +306,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
     public ICommand TestNotificationCommand { get; }
 
-    public ICommand CheckUpdateCommand { get; }
-
-    public ICommand RefreshDiagnosticsCommand { get; }
-
-    /// <summary>手机通知同步到电脑（<c>interconnect.notify.show</c>）。</summary>
+    /// <summary>手机通知同步到电脑。</summary>
     public bool NotifyPhoneNotificationOn
     {
         get => _settings.NotifyOnPhoneNotification;
@@ -347,61 +330,65 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         private set => SetProperty(ref _notificationText, value);
     }
 
-    /// <summary>更新检查结果（原生返回体原样展示）。</summary>
-    public string UpdateText
+    /// <summary>由设置页的文件夹选择器调用：写回电脑管家的互传接收目录。</summary>
+    public async Task SetSaveDirectoryAsync(string path)
     {
-        get => _updateText;
-        private set => SetProperty(ref _updateText, value);
+        var gateway = await EnsureGatewayAsync().ConfigureAwait(true);
+        if (gateway is null)
+        {
+            StatusMessage = "尚未连接小米电脑管家";
+            return;
+        }
+
+        try
+        {
+            var ok = await gateway.SetDownloadFolderAsync(path).ConfigureAwait(true);
+            StatusMessage = ok ? $"已设置接收目录：{path}" : "设置接收目录失败";
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        catch (InterconnectException ex)
+        {
+            StatusMessage = ex.Message;
+        }
     }
 
-    public string PlatformText
-    {
-        get => _platformText;
-        private set => SetProperty(ref _platformText, value);
-    }
-
-    public string PrivateNetworkText
-    {
-        get => _privateNetworkText;
-        private set => SetProperty(ref _privateNetworkText, value);
-    }
-
-    public string LocationText
-    {
-        get => _locationText;
-        private set => SetProperty(ref _locationText, value);
-    }
-
+    /// <summary>刷新特性开关、账号、无线与接收目录。</summary>
     public async Task RefreshAsync()
     {
-        // 通知能力只依赖 WinRT 注册结果，与原生宿主是否在线无关：先刷新，断线时也能看到状态
+        // 通知能力只依赖 WinRT 注册结果，与电脑管家是否在线无关：先刷新，断线时也能看到状态
         UpdateNotificationStatus();
+        RefreshMiServiceStatus();
 
-        var client = _session.Client;
-        if (client is null)
+        var gateway = await EnsureGatewayAsync().ConfigureAwait(true);
+        if (gateway is null)
         {
-            StatusMessage = "尚未连接互联服务";
+            StatusMessage = "尚未连接小米电脑管家";
             return;
         }
 
         IsBusy = true;
         try
         {
-            Features = await client.GetFeatureSettingsAsync().ConfigureAwait(true);
-            Account = await client.GetAccountStatusAsync().ConfigureAwait(true);
-            Network = await client.GetNetworkStatusAsync().ConfigureAwait(true);
+            Features = await ReadFeaturesAsync(gateway).ConfigureAwait(true);
+            _accountLoggedIn = await gateway.GetAccountLoginStatusAsync().ConfigureAwait(true);
+            _wifiEnabled = await gateway.GetRadioStateAsync(HwRadioType.Wifi).ConfigureAwait(true);
+            _globalEnabled = await gateway.GetGlobalFeatureEnabledAsync().ConfigureAwait(true);
+            _downloadFolder = await gateway.GetDownloadFolderAsync().ConfigureAwait(true);
+
+            OnPropertyChanged(nameof(ServiceDescription));
+            OnPropertyChanged(nameof(AccountText));
+            OnPropertyChanged(nameof(NetworkText));
+            OnPropertyChanged(nameof(SaveDirectory));
             StatusMessage = "设置已刷新";
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (InterconnectException ex)
         {
             StatusMessage = ex.Message;
         }
         finally
         {
             IsBusy = false;
-            NativeHostText = _session.NativeHostPath is { } path
-                ? $"{path}（来源：{_session.NativeHostSource ?? "unknown"}）"
-                : NativeHostText;
+            UpdateNativeHostText();
         }
     }
 
@@ -411,46 +398,42 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
             ? "系统通知可用"
             : $"系统通知不可用：{_notifications.LastError ?? "未注册（未打包或系统不支持）"}";
 
-    /// <summary>重新探测 MiPcContinuity.exe（注册表 → 电脑管家安装目录 → 标准目录扫描）。</summary>
+    /// <summary>重新探测 MiSmartShareHost.exe（随包目录 → 已安装的小米电脑管家）。</summary>
     private Task DetectNativeHostAsync()
     {
-        var location = NativeHostLocator.Locate(new NativeHostLocateOptions
-        {
-            ConfiguredPath = _settings.NativeHostPath,
-        });
-
+        var location = SmartShareHostLocator.Locate();
         if (location is null)
         {
-            NativeHostText = "未找到 MiPcContinuity.exe（请安装小米互联服务，或在设置里填写路径）";
-            StatusMessage = "原生宿主未找到";
+            NativeHostText = "未找到 MiSmartShareHost.exe（请安装小米电脑管家，或确认产物里带 smartshare/ 目录）";
+            StatusMessage = "互联宿主未找到";
             return Task.CompletedTask;
         }
 
-        NativeHostText = $"{location.Path}（来源：{location.Source}）";
-        StatusMessage = "已定位原生宿主";
+        NativeHostText = $"{location.Path}（来源：{DescribeHostSource(location.Source)}）";
+        StatusMessage = "已定位互联宿主";
         return Task.CompletedTask;
     }
 
+    /// <summary>环境体检：Wi-Fi / 蓝牙 / 账号 / 互联总开关。</summary>
     private async Task CheckEnvAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        var gateway = await EnsureGatewayAsync().ConfigureAwait(true);
+        if (gateway is null)
         {
+            StatusMessage = "尚未连接小米电脑管家";
             return;
         }
 
         IsBusy = true;
         try
         {
-            var result = await client.CheckEnvAsync().ConfigureAwait(true);
-            EnvText = result is null
-                ? "未获取到环境信息"
-                : $"Wi-Fi：{(result.WifiEnabled ? "开" : "关")}，蓝牙：{(result.BluetoothEnabled ? "开" : "关")}，"
-                    + $"账号：{(result.AccountLoggedIn ? "已登录" : "未登录")}，互联：{(result.InterconnectEnabled ? "已启用" : "未启用")}";
+            var report = await SmartShareEnvironmentCheck.InspectAsync(gateway).ConfigureAwait(true);
+            EnvText = $"Wi-Fi：{(report.WifiEnabled ? "开" : "关")}，蓝牙：{(report.BluetoothEnabled ? "开" : "关")}，"
+                + $"账号：{(report.AccountLoggedIn ? "已登录" : "未登录")}，互联：{(report.InterconnectEnabled ? "已启用" : "未启用")}";
 
-            StatusMessage = result?.AllReady == true ? "环境检查通过" : "环境检查存在待修复项";
+            StatusMessage = report.AllReady ? "环境检查通过" : $"环境检查存在待修复项：{report.Summary}";
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (InterconnectException ex)
         {
             StatusMessage = ex.Message;
         }
@@ -460,80 +443,143 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>请求电脑管家修复互联服务，修完再体检一次。</summary>
+    private async Task RepairEnvAsync()
+    {
+        var gateway = await EnsureGatewayAsync().ConfigureAwait(true);
+        if (gateway is null)
+        {
+            StatusMessage = "尚未连接小米电脑管家";
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var repaired = await SmartShareEnvironmentCheck.RepairAsync(gateway).ConfigureAwait(true);
+            StatusMessage = repaired ? "已请求电脑管家修复互联服务" : "电脑管家未接受修复请求";
+        }
+        catch (InterconnectException ex)
+        {
+            StatusMessage = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        await CheckEnvAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>登录：电脑管家的账号登录由宿主自己弹窗完成，这里只发请求并回读账号态。</summary>
     private async Task LoginAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        var gateway = await EnsureGatewayAsync().ConfigureAwait(true);
+        if (gateway is null)
         {
+            StatusMessage = "尚未连接小米电脑管家";
             return;
         }
 
         try
         {
-            var result = await client.LoginAsync().ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? "登录请求已发出" : $"登录失败：{result?.Reason}";
+            await gateway.LoginAccountAsync().ConfigureAwait(true);
+            StatusMessage = "已请求电脑管家登录";
             await RefreshAsync().ConfigureAwait(true);
+            await SyncAccountAsync().ConfigureAwait(true);
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (InterconnectException ex)
         {
             StatusMessage = ex.Message;
         }
     }
 
+    /// <summary>退出登录。</summary>
     private async Task LogoutAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        var gateway = await EnsureGatewayAsync().ConfigureAwait(true);
+        if (gateway is null)
         {
+            StatusMessage = "尚未连接小米电脑管家";
             return;
         }
 
         try
         {
-            var result = await client.LogoutAsync().ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? "已退出登录" : $"退出失败：{result?.Reason}";
+            await gateway.LogoutAccountAsync().ConfigureAwait(true);
+            StatusMessage = "已退出登录";
             await RefreshAsync().ConfigureAwait(true);
+            await SyncAccountAsync().ConfigureAwait(true);
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (InterconnectException ex)
         {
             StatusMessage = ex.Message;
         }
     }
 
-    private async Task AcceptPrivacyAsync()
+    /// <summary>打开小米账号网页（电脑管家不返回账号昵称，只能走网页侧）。</summary>
+    private async Task OpenAccountWebsiteAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        var gateway = await EnsureGatewayAsync().ConfigureAwait(true);
+        if (gateway is null)
         {
+            StatusMessage = "尚未连接小米电脑管家";
             return;
         }
 
         try
         {
-            var result = await client.AcceptPrivacyConsentAsync().ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? "已接受隐私协议" : $"提交失败：{result?.Reason}";
+            await gateway.OpenAccountWebsiteAsync().ConfigureAwait(true);
+            StatusMessage = "已打开小米账号网页";
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (InterconnectException ex)
         {
             StatusMessage = ex.Message;
         }
     }
 
+    /// <summary>互联账号态变化后统一交给账号门面（由它合并米家账号并决定是否通知 MiService）。</summary>
+    private async Task SyncAccountAsync()
+    {
+        try
+        {
+            await AppServices.Accounts
+                .ReportAsync(MiAccountSource.Interconnect, _accountLoggedIn == true)
+                .ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            // 账号通道只是同步给系统服务，失败不该盖掉页面上的登录结果
+            AppLog.Error("同步互联账号态到 MiService 失败", ex);
+        }
+    }
+
+    /// <summary>隐私同意：纯本地状态，不再向电脑管家提交。</summary>
+    private Task AcceptPrivacyAsync()
+    {
+        _settings.PrivacyConsentAccepted = true;
+        OnPropertyChanged(nameof(PrivacyConsentText));
+        StatusMessage = "已在本机记录隐私协议同意";
+        return Task.CompletedTask;
+    }
+
+    /// <summary>写回一个特性开关（键名与电脑管家一致）。</summary>
     private async Task SetFeatureAsync(string key, bool value)
     {
-        var client = _session.Client;
-        if (client is null)
+        var gateway = await EnsureGatewayAsync().ConfigureAwait(true);
+        if (gateway is null)
         {
+            StatusMessage = "尚未连接小米电脑管家";
             return;
         }
 
         try
         {
-            var result = await client.SetFeatureSettingAsync(key, value).ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? $"已更新 {key}" : $"更新失败：{result?.Reason}";
+            await gateway.SetFeatureSettingAsync(key, value).ConfigureAwait(true);
+            StatusMessage = $"已更新 {key}";
             await RefreshAsync().ConfigureAwait(true);
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (InterconnectException ex)
         {
             StatusMessage = ex.Message;
         }
@@ -548,145 +594,195 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
             return Task.CompletedTask;
         }
 
-        _notifications.Show("测试通知", "小米互联服务的通知通道正常。", "test");
+        _notifications.Show("测试通知", "小米互传的通知通道正常。", "test");
         NotificationText = "系统通知可用；已发送一条测试通知";
         StatusMessage = "测试通知已发送";
         return Task.CompletedTask;
     }
 
-    /// <summary>检查更新（<c>interconnect.checkUpdate</c>，TASK 类 60s 超时）。</summary>
-    private async Task CheckUpdateAsync()
-    {
-        var client = _session.Client;
-        if (client is null)
-        {
-            StatusMessage = "尚未连接互联服务";
-            return;
-        }
-
-        IsBusy = true;
-        try
-        {
-            var result = await client.CheckUpdateAsync().ConfigureAwait(true);
-            if (result is null)
-            {
-                UpdateText = "原生宿主未返回更新信息";
-                StatusMessage = "更新检查完成";
-                return;
-            }
-
-            var json = result.ToJsonString();
-            UpdateText = json.Length <= 800 ? json : json[..800] + "…";
-            StatusMessage = "更新检查完成";
-        }
-        catch (MiHome.Interconnect.InterconnectException ex)
-        {
-            UpdateText = "更新检查失败";
-            StatusMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    /// <summary>平台 / 私有网络 / 定位授权的诊断信息。</summary>
-    private async Task RefreshDiagnosticsAsync()
-    {
-        var client = _session.Client;
-        if (client is null)
-        {
-            StatusMessage = "尚未连接互联服务";
-            return;
-        }
-
-        IsBusy = true;
-        try
-        {
-            var platform = await client.GetPlatformStatusAsync().ConfigureAwait(true);
-            PlatformText = platform is null
-                ? "未返回平台状态"
-                : $"平台：{platform.Platform} · 宿主：{platform.HostVersion} · 协议：{platform.ProtocolVersion} · "
-                    + $"可用性：{platform.Availability} · 原生宿主：{(platform.NativeHostAvailable ? "可用" : "不可用")}";
-
-            var privateNetwork = await client.GetPrivateNetworkStatusAsync().ConfigureAwait(true);
-            PrivateNetworkText = privateNetwork is null
-                ? "未返回私有网络状态"
-                : $"类型：{privateNetwork.Type ?? "未知"} · 私有网络 A/B：{(privateNetwork.IsPrivateNetworkAorB ? "是" : "否")}";
-
-            var location = await client.GetLocationAuthorizationStatusAsync().ConfigureAwait(true);
-            LocationText = location is null
-                ? "未返回定位授权状态"
-                : $"授权：{location.Authorization} · 可请求：{(location.CanRequest ? "是" : "否")}";
-
-            StatusMessage = "诊断信息已刷新";
-        }
-        catch (MiHome.Interconnect.InterconnectException ex)
-        {
-            StatusMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private async Task SwitchSourceAsync(bool useMock)
-    {
-        IsBusy = true;
-        try
-        {
-            if (useMock)
-            {
-                await _session.SwitchToMockAsync().ConfigureAwait(true);
-            }
-            else
-            {
-                await _session.ReconnectNativeAsync().ConfigureAwait(true);
-            }
-
-            StatusMessage = useMock ? "已切换到 Mock 服务" : "已切换到原生服务";
-            await RefreshAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
+    /// <summary>重连：拆掉当前后端再重新初始化。</summary>
     private async Task ReconnectAsync()
     {
-        _useMock = _settings.UseMockService;
-        OnPropertyChanged(nameof(UseMock));
-        await _session.InitializeAsync().ConfigureAwait(true);
+        await _smart.ReconnectAsync().ConfigureAwait(true);
+        StatusMessage = _smart.StatusText;
         await RefreshAsync().ConfigureAwait(true);
     }
 
-    private async Task SwitchSmartShareSourceAsync(bool useMock)
+    /// <summary>取到电脑管家的网关（没连上时先尝试连一次，<see cref="SmartShareSession.InitializeAsync"/> 幂等）。</summary>
+    private async Task<SmartShareGateway?> EnsureGatewayAsync()
     {
-        IsBusy = true;
-        try
+        if (_smart.Gateway is not null)
         {
-            await AppServices.SmartShare.SwitchSourceAsync(useMock).ConfigureAwait(true);
-            OnPropertyChanged(nameof(UseSmartShareMock));
-            StatusMessage = useMock
-                ? "电脑管家数据源已切换为 Mock"
-                : "电脑管家数据源已切换为原生管道";
+            return _smart.Gateway;
         }
-        catch (Exception ex)
+
+        await _smart.InitializeAsync().ConfigureAwait(true);
+        return _smart.Gateway;
+    }
+
+    /// <summary>读四个特性开关：<c>featureSettings.getAll</c> 的 features / settings 两段都要看。</summary>
+    private static async Task<FeatureStates> ReadFeaturesAsync(SmartShareGateway gateway)
+    {
+        var payload = await gateway.GetAllFeatureSettingsAsync().ConfigureAwait(true);
+        return FeatureStates.Parse(payload);
+    }
+
+    /// <summary>会话里已经连上的宿主路径（没连上时保留上一次探测结果）。</summary>
+    private void UpdateNativeHostText()
+    {
+        if (_smart.HostPath is { Length: > 0 } path)
         {
-            OnPropertyChanged(nameof(UseSmartShareMock));
-            StatusMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
+            NativeHostText = $"{path}（来源：{DescribeHostSource(_smart.HostSource)}）";
         }
     }
 
-    private void ShowError(Exception ex) => StatusMessage = ex.Message;
+    /// <summary>三态描述：null = 电脑管家没返回这一项。</summary>
+    private static string DescribeState(bool? state) => state switch
+    {
+        true => "开",
+        false => "关",
+        null => "未知",
+    };
+
+    /// <summary>宿主来源文案（bundled = 随包产物，installed = 已装的小米电脑管家）。</summary>
+    private static string DescribeHostSource(string? source) => source switch
+    {
+        SmartShareHostLocator.BundledSource => "随包产物",
+        SmartShareHostLocator.InstalledSource => "小米电脑管家",
+        _ => "未知",
+    };
+
+    /// <summary>
+    /// 四个互联特性开关的快照（来自电脑管家的 <c>featureSettings.getAll</c>）。
+    /// <para>
+    /// 电脑管家把开关分散在两处：<c>features[]</c> 里是 <c>{key, enabled}</c> 数组，
+    /// <c>settings</c> 里是按设置键分组的开关（如 <c>clipboard.switch</c>）。
+    /// 读不到的项保持 <c>null</c>，界面上显示「未知」而不是当成关闭。
+    /// </para>
+    /// </summary>
+    public sealed class FeatureStates
+    {
+        private FeatureStates(
+            bool? fileTransferEnabled,
+            bool? sharedDesktopEnabled,
+            bool? clipboardEnabled,
+            bool? keyboardMouseEnabled)
+        {
+            FileTransferEnabled = fileTransferEnabled;
+            SharedDesktopEnabled = sharedDesktopEnabled;
+            ClipboardEnabled = clipboardEnabled;
+            KeyboardMouseEnabled = keyboardMouseEnabled;
+        }
+
+        /// <summary>全未知（还没读过电脑管家）。</summary>
+        public static FeatureStates Empty { get; } = new(null, null, null, null);
+
+        /// <summary>文件互传开关。</summary>
+        public bool? FileTransferEnabled { get; }
+
+        /// <summary>共享桌面开关。</summary>
+        public bool? SharedDesktopEnabled { get; }
+
+        /// <summary>跨设备剪贴板开关。</summary>
+        public bool? ClipboardEnabled { get; }
+
+        /// <summary>键鼠共享开关。</summary>
+        public bool? KeyboardMouseEnabled { get; }
+
+        /// <summary>解析 <c>featureSettings.getAll</c> 的返回体。</summary>
+        public static FeatureStates Parse(JsonNode? payload)
+        {
+            var features = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var settings = new Dictionary<string, bool>(StringComparer.Ordinal);
+            bool? globalEnabled = null;
+
+            foreach (var node in EnumeratePayloads(payload))
+            {
+                if (globalEnabled is null && node["globalEnabled"] is not null)
+                {
+                    globalEnabled = SmartShareJson.ReadToggle(node, "globalEnabled");
+                }
+
+                if (node["features"] is JsonArray array)
+                {
+                    foreach (var item in array)
+                    {
+                        if (item is not JsonObject entry || entry["enabled"] is null)
+                        {
+                            continue;
+                        }
+
+                        var key = ReadText(entry["key"]);
+                        if (!string.IsNullOrWhiteSpace(key))
+                        {
+                            features[key] = SmartShareJson.ReadToggle(entry, "enabled");
+                        }
+                    }
+                }
+
+                if (node["settings"] is JsonObject map)
+                {
+                    foreach (var pair in map)
+                    {
+                        if (pair.Value is not JsonObject entry || entry["enabled"] is null)
+                        {
+                            continue;
+                        }
+
+                        settings[pair.Key] = SmartShareJson.ReadToggle(entry, "enabled");
+                    }
+                }
+            }
+
+            // 电脑管家的剪贴板口径：剪贴板同步 = 互联总开关 && clipboard.switch
+            bool? clipboard = null;
+            if (settings.TryGetValue(SettingClipboardSwitch, out var clipboardSwitch))
+            {
+                clipboard = (globalEnabled ?? true) && clipboardSwitch;
+            }
+
+            return new FeatureStates(
+                Lookup(features, FeatureFileTransfer),
+                Lookup(features, FeatureSharedDesktop),
+                clipboard ?? Lookup(features, FeatureClipboard),
+                Lookup(features, FeatureKeyboardMouse));
+        }
+
+        /// <summary>取一个开关；读不到返回 null（界面显示未知）。</summary>
+        private static bool? Lookup(IReadOnlyDictionary<string, bool> features, string key)
+            => features.TryGetValue(key, out var enabled) ? enabled : null;
+
+        /// <summary>
+        /// 电脑管家可能把内容放在根 / result / data / result.data 四个位置，逐个看
+        /// （与 <c>InterconnectFeatureSettingsProtocol.EnumeratePayloads</c> 同一口径）。
+        /// </summary>
+        private static IEnumerable<JsonObject> EnumeratePayloads(JsonNode? payload)
+        {
+            if (payload is not JsonObject root)
+            {
+                yield break;
+            }
+
+            yield return root;
+
+            if (root["result"] is JsonObject result)
+            {
+                yield return result;
+
+                if (result["data"] is JsonObject nested)
+                {
+                    yield return nested;
+                }
+            }
+
+            if (root["data"] is JsonObject data)
+            {
+                yield return data;
+            }
+        }
+
+        /// <summary>读字符串字段（值不是字符串时按空处理）。</summary>
+        private static string? ReadText(JsonNode? node)
+            => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    }
 }

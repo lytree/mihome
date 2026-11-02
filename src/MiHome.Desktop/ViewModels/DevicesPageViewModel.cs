@@ -381,6 +381,10 @@ public sealed class DevicesPageViewModel : ObservableObject
     /// <summary>空状态的可见性。</summary>
     public Visibility EmptyVisibility => IsEmpty ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>空态里的「扫码登录」只在没有凭据时露出。</summary>
+    public Visibility SignInVisibility
+        => _hub.HasCredentials ? Visibility.Collapsed : Visibility.Visible;
+
     /// <summary>设备总数（用于标题）。</summary>
     public int TotalCount => _hub.Devices.Count;
 
@@ -399,6 +403,7 @@ public sealed class DevicesPageViewModel : ObservableObject
             {
                 Status = _hub.HasCredentials ? "这个账号下还没有设备" : "还没有登录";
                 IsEmpty = true;
+                OnPropertyChanged(nameof(SignInVisibility));
                 return;
             }
 

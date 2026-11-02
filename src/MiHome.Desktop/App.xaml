@@ -9,6 +9,12 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <!--
+                  控件描边字典：必须排在 XamlControlsResources 之后，后面的合并字典优先级更高，
+                  这样里面的按钮 / 输入框 / 下拉框 / 勾选 / 滑块… 的边框与填充才会覆盖掉 Fluent 默认值。
+                  里面的键由 tools/gen-control-borders.py 生成，不要在页面里再写系统边框画刷。
+                -->
+                <ResourceDictionary Source="ms-appx:///Themes/ControlBorders.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <ResourceDictionary.ThemeDictionaries>
@@ -40,6 +46,13 @@
                     <SolidColorBrush x:Key="ShellSurfaceBrush" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="ShellSurfaceStrokeBrush" Color="#1F000000" />
                     <SolidColorBrush x:Key="ShellMediaSurfaceBrush" Color="#FF111111" />
+                    <!-- 自绘窗口外框：1px 描边 + 标题栏按钮状态色（关闭按钮沿用系统红） -->
+                    <SolidColorBrush x:Key="ShellWindowEdgeBrush" Color="#1A000000" />
+                    <SolidColorBrush x:Key="ShellCaptionButtonHoverBrush" Color="#0F000000" />
+                    <SolidColorBrush x:Key="ShellCaptionButtonPressedBrush" Color="#1A000000" />
+                    <SolidColorBrush x:Key="ShellCaptionCloseHoverBrush" Color="#C42B1C" />
+                    <SolidColorBrush x:Key="ShellCaptionClosePressedBrush" Color="#B22A1A" />
+                    <SolidColorBrush x:Key="ShellCaptionCloseGlyphBrush" Color="#FFFFFF" />
                     <LinearGradientBrush x:Key="ShellHeroScreenBrush" StartPoint="0,0" EndPoint="1,1">
                         <GradientStop Color="#FFCDD8F5" Offset="0" />
                         <GradientStop Color="#FFE9EAFB" Offset="0.55" />
@@ -79,6 +92,12 @@
                     <SolidColorBrush x:Key="ShellSurfaceBrush" Color="#33FFFFFF" />
                     <SolidColorBrush x:Key="ShellSurfaceStrokeBrush" Color="#55FFFFFF" />
                     <SolidColorBrush x:Key="ShellMediaSurfaceBrush" Color="#FF111111" />
+                    <SolidColorBrush x:Key="ShellWindowEdgeBrush" Color="#2EFFFFFF" />
+                    <SolidColorBrush x:Key="ShellCaptionButtonHoverBrush" Color="#1FFFFFFF" />
+                    <SolidColorBrush x:Key="ShellCaptionButtonPressedBrush" Color="#29FFFFFF" />
+                    <SolidColorBrush x:Key="ShellCaptionCloseHoverBrush" Color="#C42B1C" />
+                    <SolidColorBrush x:Key="ShellCaptionClosePressedBrush" Color="#B22A1A" />
+                    <SolidColorBrush x:Key="ShellCaptionCloseGlyphBrush" Color="#FFFFFF" />
                     <LinearGradientBrush x:Key="ShellHeroScreenBrush" StartPoint="0,0" EndPoint="1,1">
                         <GradientStop Color="#FF2E3B5C" Offset="0" />
                         <GradientStop Color="#FF3A4363" Offset="0.55" />
@@ -118,6 +137,12 @@
                     <SolidColorBrush x:Key="ShellSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellSurfaceStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellMediaSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ShellWindowEdgeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="ShellCaptionButtonHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="ShellCaptionButtonPressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="ShellCaptionCloseHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="ShellCaptionClosePressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="ShellCaptionCloseGlyphBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="ShellHeroScreenBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellHeroPaneBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 </ResourceDictionary>
@@ -125,8 +150,8 @@
 
             <!-- 卡片：设备列表、场景、详情分组都用它，深浅色各自取主题画刷 -->
             <Style x:Key="CardBorderStyle" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource ShellCardBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ShellCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="10" />
                 <Setter Property="Padding" Value="14" />

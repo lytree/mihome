@@ -22,13 +22,6 @@ public sealed partial class ShellPage : Page
         App.Current.SettingsApplied += OnSettingsApplied;
         ApplyNavigationSettings();
 
-        if (App.Current.StartOnInterconnect)
-        {
-            App.Current.StartOnInterconnect = false;
-            SelectPage("ihome");
-            return;
-        }
-
         if (Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault() is { } first)
         {
             Nav.SelectedItem = first;
@@ -42,16 +35,53 @@ public sealed partial class ShellPage : Page
 
     private void OnSettingsApplied(object? sender, EventArgs e) => ApplyNavigationSettings();
 
-    /// <summary>按 Tag 切换到某个导航页（托盘菜单的「设置」用）。</summary>
+    /// <summary>按 Tag 切换到某个导航页（页内快捷入口与托盘菜单共用）。</summary>
     public void SelectPage(string tag)
     {
+        // 页内快捷入口沿用合并前的语义化 Tag（screen / mirror / transfers / connect / extension），
+        // 导航项统一带 i 前缀；这里归一化一次，避免入口点了没反应。
+        // 键盘 / 剪贴板没有独立导航项，落到「更多协同」页后切到对应分区。
+        var section = tag is "keyboard" or "clipboard" ? tag : null;
+        var normalized = tag switch
+        {
+            "screen" => "iscreen",
+            "mirror" => "imirror",
+            "transfers" => "itransfers",
+            "connect" => "iconnect",
+            "extension" or "keyboard" or "clipboard" => "iextension",
+            _ => tag,
+        };
+
         var item = Nav.MenuItems.Concat(Nav.FooterMenuItems)
             .OfType<NavigationViewItem>()
-            .FirstOrDefault(entry => entry.Tag is string value && value == tag);
+            .FirstOrDefault(entry => entry.Tag is string value && value == normalized);
 
-        if (item is not null)
+        if (item is null)
         {
-            Nav.SelectedItem = item;
+            return;
+        }
+
+        Nav.SelectedItem = item;
+
+        // 已经停在「更多协同」时选中项不会变，SelectionChanged 不触发，需要直接切分区
+        if (section is not null)
+        {
+            ShowCapabilities(section);
+        }
+    }
+
+    /// <summary>登录态变化后重读设备目录：停在设备页就原地刷新，否则切回设备页。</summary>
+    public void RefreshAfterAuthChanged()
+    {
+        if (ContentFrame.Content is DevicesPage page)
+        {
+            _ = page.ViewModel.LoadAsync(force: true);
+            return;
+        }
+
+        if (Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault() is { } first)
+        {
+            Nav.SelectedItem = first;
         }
     }
 
@@ -85,6 +115,7 @@ public sealed partial class ShellPage : Page
         var pageType = tag switch
         {
             "scenes" => typeof(ScenesPage),
+            "automation" => typeof(AutomationPage),
             "settings" => typeof(SettingsPage),
             "ihome" => typeof(InterconnectHomePage),
             "iconnect" => typeof(ConnectPage),

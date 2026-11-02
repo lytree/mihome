@@ -490,7 +490,9 @@ public static class SmartShareEvents
         "smartshare.update.event.*",
     ];
 
-    public const string DevicesChanged = "smartshare.connection.event.devicesChanged";
+    /// <summary>设备列表变化（A 级：反编译 <c>SmartShareService.cs:3784,5109</c> 明确 Emit
+    /// <c>smartshare.deviceCenter.event.devicesChanged</c>，域前缀是 deviceCenter 而非 connection）。</summary>
+    public const string DevicesChanged = "smartshare.deviceCenter.event.devicesChanged";
 
     public const string PinnedDevicesChanged = "smartshare.devicepin.event.pinnedDevicesChanged";
 

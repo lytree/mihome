@@ -8,7 +8,7 @@
     <AssemblyName>mihome-desktop</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\mihome.ico</ApplicationIcon>
-    <Description>米家设备的 Windows 桌面控制端（WinUI 3）：扫码登录、按房间浏览、规格驱动的设备面板、场景与定时开关。</Description>
+    <Description>米家设备的 Windows 桌面控制端（WinUI 3）：扫码登录、按房间浏览、规格驱动的设备面板、场景、定时开关、趋势曲线与自动化规则。</Description>
 
     <!-- WinUI 3 非打包（WindowsPackageType=None）：直接 dotnet run 就能起窗口，不需要 MSIX 证书 -->
     <UseWinUI>true</UseWinUI>
@@ -71,6 +71,47 @@
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
     </ItemGroup>
+  </Target>
+
+  <!--
+    MiSmartShare 原生宿主随包：设备互联（小米互传 / 妙享桌面 / 跨设备剪贴板 / 应用接续）
+    跑在 MiSmartShareHost.exe 上（Thrift 命名管道 xpm2_mi_smart_share_host_thrift_v1）。
+    这里按 build/smartshare-assets.proj 清单把宿主与它的本地依赖直接复制到产物的
+    smartshare/ 子目录：装了小米电脑管家时用系统的，没装时用随包的。
+
+    源目录默认 <仓库>/_re/XiaomiPCManager/6.0.0.39/MiSmartShare（本地逆向资料，不入库），
+    可用 -p:MiHomeSmartShareSourceDir=<目录> 覆盖；目录不存在时整段跳过。
+  -->
+  <PropertyGroup>
+    <MiHomeSmartShareSourceDir Condition="'$(MiHomeSmartShareSourceDir)' == ''">$(MSBuildThisFileDirectory)..\..\_re\XiaomiPCManager\6.0.0.39\MiSmartShare</MiHomeSmartShareSourceDir>
+  </PropertyGroup>
+
+  <!-- 清单是生成物：tools/collect-smartshare-files.py 算出的 PE import 闭包 -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\build\smartshare-assets.proj"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\build\smartshare-assets.proj')" />
+
+  <Target Name="_CopySmartShareRuntime" AfterTargets="Publish" Condition="'@(SmartShareAsset)' != ''">
+    <!-- PublishDir 在发布过程中才定稿（且未必带结尾分隔符），所以在这里算 -->
+    <PropertyGroup>
+      <SmartSharePublishDir>$([MSBuild]::EnsureTrailingSlash('$(PublishDir)'))smartshare\</SmartSharePublishDir>
+    </PropertyGroup>
+    <!-- 源目录不在：把上次发布残留的随包文件清掉，别让产物里留着上个版本的宿主 -->
+    <RemoveDir Directories="$(SmartSharePublishDir)" Condition="!Exists('$(MiHomeSmartShareSourceDir)')" />
+    <ItemGroup Condition="Exists('$(MiHomeSmartShareSourceDir)')">
+      <_SmartShareFile Include="$(MiHomeSmartShareSourceDir)/%(SmartShareAsset.Identity)"
+                       Condition="Exists('$(MiHomeSmartShareSourceDir)/%(SmartShareAsset.Identity)')">
+        <RelativePath>%(SmartShareAsset.Identity)</RelativePath>
+      </_SmartShareFile>
+    </ItemGroup>
+    <Copy SourceFiles="@(_SmartShareFile)"
+          DestinationFiles="@(_SmartShareFile->'$(SmartSharePublishDir)%(RelativePath)')"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(MiHomeSmartShareSourceDir)')" />
+    <Error Condition="Exists('$(MiHomeSmartShareSourceDir)') AND !Exists('$(SmartSharePublishDir)MiSmartShareHost.exe')"
+           Text="MiSmartShare 宿主复制失败：产物 $(SmartSharePublishDir) 下没有 MiSmartShareHost.exe（源目录 $(MiHomeSmartShareSourceDir)）。" />
+    <Message Importance="high" Text="MiSmartShare 原生文件已随包：$(SmartSharePublishDir)" Condition="Exists('$(MiHomeSmartShareSourceDir)')" />
+    <Warning Text="MiSmartShare 源目录不存在（$(MiHomeSmartShareSourceDir)）：本次发布不带随包原生宿主。"
+             Condition="!Exists('$(MiHomeSmartShareSourceDir)')" />
   </Target>
 
 </Project>

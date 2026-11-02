@@ -18,13 +18,12 @@
 - **模板引擎**：数据表里的表达式模板需要一个 Jinja 子集解释器
 - **本地自检**：`mihome doctor` 一次看清凭据 / 规格缓存 / 局域网 / 中枢网关哪里不通
 - **MCP Server**：16 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
-- **管理平台**（`MiHome.Web`）：本地 Web 控制台，设备面板由 MIoT-Spec 自动生成，含场景、自动化、实时推送与通道诊断；
-  趋势数据可导出 CSV，规则命中可推送到企业微信 / 钉钉群机器人；对外监听时自动启用访问令牌
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
 - **桌面端**（`MiHome.Desktop`）：**WinUI 3** 原生窗口，扫码登录、按房间浏览设备、卡片直接开关、
-  详情面板按 MIoT-Spec 现画控件（开关 / 滑块 / 下拉 / 动作按钮）、场景一键执行、本地定时开关、
-  自定义设备名、主题 / 强调色 / 界面缩放，以及系统托盘、桌面挂件、小爱语音、更新检测
+  详情面板按 MIoT-Spec 现画控件（开关 / 滑块 / 下拉 / 动作按钮）、趋势曲线与 CSV 导出、场景一键执行、
+  本地定时开关与自动化规则（属性/定时触发 + 动作链 + Webhook 通知）、自定义设备名、
+  主题 / 强调色 / 界面缩放，以及系统托盘、小爱语音、更新检测
 - **互联服务重写**（`MiHome.Desktop` 的互联分区 + `MiHome.Interconnect`）：把小米互联服务（HyperConnect 2.0.3.566）
   的「设备互联」用 .NET 重写 —— JSON-RPC over 命名管道契约（握手/超时/错误码）、**按原生 `FileAdapter`
   实测形状做文件互传编解码**（deviceId 十六进制规范化、`count/transfers` 状态、`accept` 确认、
@@ -49,10 +48,9 @@ MiHome.sln
 ├─ src/MiHome.Cli         命令行工具 mihome
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
-├─ src/MiHome.Web         管理平台：ASP.NET Core API + 免构建前端（wwwroot）
 ├─ src/MiHome.Interconnect 互联 RPC 契约层：帧编解码、JSON-RPC 服务端/客户端、文件互传编解码、原生宿主定位与接入、投屏窗口选择、电脑管家 Thrift 门面（平板协同/耳机/通话/NFC/相机/Miracast）、Mock 宿主（零依赖、跨平台）
-├─ src/MiHome.Desktop     桌面端：WinUI 3 单窗口承载两条产品线 —— 设备控制 + 设备互联分区（不进 sln，Windows 专用，见 1.5 / 1.6）
-├─ tests/MiHome.Tests     xUnit 测试（523 个用例）
+├─ src/MiHome.Desktop     桌面端：WinUI 3 单窗口承载两条产品线 —— 设备控制 + 设备互联分区（不进 sln，Windows 专用，见 1.4 / 1.5）
+├─ tests/MiHome.Tests     xUnit 测试（550 个用例）
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
 ├─ build/build.cs         本地构建脚本（Cake.Sdk 单文件，需要 .NET 10 SDK）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
@@ -60,7 +58,7 @@ MiHome.sln
 
 ```bash
 dotnet build            # 构建全部项目
-dotnet test             # 523 个用例
+dotnet test             # 550 个用例
 
 # 同样的流程也可以走 build/build.cs（Cake.Sdk 单文件脚本，需要 .NET 10 SDK，
 # 且必须在仓库根目录执行——file-based app 没有 RunWorkingDirectory）
@@ -309,138 +307,7 @@ Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自�
   优先走中枢网关本地，设备不在网关直连列表（BLE/Zigbee 子设备）时自动落到云端
 - 中枢通道惰性建立并缓存失败原因：没证书时立刻按「未配置」返回，不会让每个工具都白等一次连接超时
 
-### 1.4 管理平台（Web 控制台）
-
-```bash
-# 默认只监听本机回环，打开 http://127.0.0.1:5080 扫码登录
-dotnet run --project src/MiHome.Web
-
-# 没有账号也可以看界面：内置 6 台示例设备，不访问米家云
-dotnet run --project src/MiHome.Web -- --demo
-
-# 局域网里其它设备访问：会自动生成访问令牌，控制台里会打印带令牌的地址
-dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080
-
-# 自己指定令牌（至少 8 位），或用 --no-auth 明确关掉校验
-dotnet run --project src/MiHome.Web -- --listen http://0.0.0.0:5080 --token my-secret-token
-```
-
-页面分五块：
-
-| 页面 | 内容 |
-| --- | --- |
-| **概览** | 设备/在线/场景/自动化统计、收藏设备卡片（开关直接可控）、实时事件流 |
-| **设备** | 按房间分组、搜索、快捷开关；点开设备是自动生成的控制面板，底部是最近 6 小时 / 24 小时 / 7 天的趋势曲线，可一键导出当前时间窗的 CSV |
-| **场景** | 米家手动场景列表，标注「可本地执行」，一键运行（本地优先、失败回退云端） |
-| **自动化** | 规则 CRUD：属性满足条件或每天定时触发，串行执行「写属性 / 执行场景 / 等待 / 发送通知」 |
-| **设置** | 登录与退出、设备别名/房间/收藏、通道自检、局域网设备发现、规则通知（Webhook）、访问控制状态 |
-
-**面板是怎么来的**：没有针对型号写死任何控件。平台把 MIoT-Spec 的属性翻译成控件类型 ——
-`bool → 开关`、`value-list → 分段选择`、`value-range → 滑块`、`0..0xFFFFFF 的 color → 取色器`、
-只读属性 → 数值展示；服务按 `device-information` 过滤，枚举值优先取 `description_zh_cn`。
-所以台灯、插座、窗帘、传感器共用同一套渲染逻辑，新设备接进来就有面板。
-
-**趋势曲线是怎么来的**：后台每 5 分钟批量读一次在线设备的数值属性，追加到「数据目录/history」
-下的 JSONL（每台设备一个文件，一行一次采样）。只记录数值型属性 —— 开关量、枚举、颜色不画线
-（把它们连成折线没有意义）；查询时按时间窗过滤后做等宽分桶平均，一次最多给前端 180 个点，
-所以保存 7 天也不会把几十万个点丢进浏览器。曲线由内联 SVG 绘制，没有图表库。
-
-采样节奏与保留时长可调：`--history-interval 60`（秒，10–3600）、`--history-days 30`（1–90），
-`--no-history` 直接关掉（此时设备面板不显示趋势区）。演示模式会一次性补最近 6 小时的合成曲线，
-方便没有账号时看效果。
-
-**导出 CSV**：趋势区右上角的「导出 CSV」直接请求 `GET /api/history/{did}/export`，拿到的是**原始采样行**
-而不是曲线上的点 —— 曲线的等宽分桶会做平均，拿平均值去核对电费是错的。文件是 UTF-8 带 BOM
-（Excel 双击打开中文不乱码）、CRLF 换行、本地时间，表头取规格里的中文标签与单位（`温度(°C)`），
-列顺序与页面曲线一致；某一行没采到某个属性时留空，不拿 0 顶替。单次最多 5 万行（默认 5 分钟采样
-7 天只有 2016 行，只有把采样调到 10 秒才会撞上）。
-
-**命中通知**：给规则加一个「发送通知」动作，执行完就把摘要 POST 到 Webhook。企业微信与钉钉的
-文本消息是同一套结构（`msgtype=text`），填机器人地址即可；`generic` 发 `{title,text,at}` 给自建接收端。
-同一条内容在「最小间隔」（默认 20 秒）内只发一次，挡住属性抖动刷屏；HTTP 5xx 与网络错误重试一次，
-机器人返回 `errcode != 0` 直接判失败（密钥错了重试没有意义）。动作的 `value` 支持自定义模板
-（`{rule}` / `{message}` / `{reason}`），留空则发「规则名 + ✓/✗ + 做了什么 + 触发原因」。
-通知失败只会在事件流里留一条提示，不会影响规则本身的执行结果。
-
-几个实现上的取舍：
-
-- **读写统一走通道路由**：设备读写与命令行一致，中枢网关 → 局域网 miIO → 云 HTTP 逐级降级，
-  每次成功读写都会在设备卡片上留下实际走的是哪条通道
-- **批量读值而不是逐条读**：一台设备一次请求读主控服务的可读属性 + 关键传感器（上限 20 个），
-  避免空调/扫地机这类上百属性的设备把云端打出限流
-- **乐观更新**：写属性成功后本地立即更新，界面不等推送；收到推送再覆盖一次，值一致所以不会跳
-- **实时通道用 SSE**：`/api/events/stream` 把 `DeviceEvent` 直接推给浏览器，断线由 `EventSource` 自动重连
-- **自动化只做一层**：单触发 + 动作链，条件交给属性的比较运算符。规则有冷却时间与执行期互斥，
-  不会因为「自己触发自己」打转；每次执行结果写进规则卡片
-- **不引入前端构建链**：`wwwroot` 下三个文件（`index.html` / `styles.css` / `app.js`），
-  没有 npm、没有打包步骤，`dotnet run` 直接可用
-
-**REST API**（前端只依赖这些 JSON）：
-
-```
-GET  /api/auth/status             是否需要令牌、当前浏览器是否已通过
-POST /api/auth/login|logout       令牌换 Cookie / 清除 Cookie
-GET  /api/session                 登录态、凭据路径、数据目录
-POST /api/session/qr              生成二维码（SVG 内联，无需图片资源）
-GET  /api/session/qr/{id}         轮询扫码结果
-POST /api/session/logout|refresh  退出 / 重新加载设备
-
-GET  /api/overview                概览（统计 + 设备卡片 + 最近事件 + 规则执行记录）
-GET  /api/devices                 设备卡片（?values=true 会顺带刷新一次读数）
-GET  /api/devices/{did}?refresh=true   设备面板（控件模型）
-POST /api/devices/{did}/properties     写属性（服务端按规格校验，非法值 400）
-POST /api/devices/{did}/actions        执行动作
-
-GET  /api/history/{did}?hours=&max=    趋势曲线（按属性分组，服务端降采样）
-GET  /api/history/{did}/export?hours=   导出原始采样 CSV（UTF-8 带 BOM）
-
-GET  /api/scenes                  场景列表
-POST /api/scenes/{id}/run         执行场景（preferLocal=true 本地优先）
-
-GET|POST /api/rules              规则列表 / 新建
-PUT|DELETE /api/rules/{id}       更新 / 删除
-POST /api/rules/{id}/toggle|run  启停 / 立即执行
-
-GET  /api/events?limit=           最近事件
-GET|PUT /api/notifications        通知配置与状态（回显地址时 query 被遮掉）
-POST /api/notifications/test      发一条测试消息（绕过去重）
-GET  /api/events/stream           SSE 实时事件
-PUT  /api/customizations/{did}    别名、房间、收藏、隐藏
-GET  /api/diagnostics             凭据、通道、网关证书、规格缓存自检
-GET  /api/discover?seconds=4      局域网发现（UDP 握手 + mDNS）
-```
-
-**数据文件**：平台自己的配置落在凭据同目录（默认 `%APPDATA%\mihome`）：
-
-| 文件 | 内容 |
-| --- | --- |
-| `platform.json` | 设备别名、房间、收藏、隐藏、排序 |
-| `rules.json` | 自动化规则与最近执行结果 |
-| `history/{did}.jsonl` | 设备数值历史，一行一次采样；按保留天数自动裁剪 |
-| `notify.json` | 规则通知的 Webhook 配置（启用、地址、格式、最小间隔） |
-| `access.json` | 访问令牌（只监听回环时不生成；Unix 上权限 600） |
-
-**实时推送的前提**：中枢网关证书已签发（`mihome central cert`）时自动订阅网关本地通知；
-云 MQTT 需要先执行一次 `mihome login --oauth`（令牌与 `auth.json` 共用）。两者都没有时平台照常可用，
-只是事件流为空、状态需要手动刷新 —— 面板与开关仍然走云 API。
-
-**访问令牌**：只监听 `127.0.0.1` / `localhost` / `::1` 时不要求令牌（本机浏览器每次输入没有意义）；
-一旦 `--listen` 里出现 `0.0.0.0`、局域网 IP 或域名，就自动启用并要求令牌。令牌首次生成后写入
-「数据目录/`access.json`」，下次启动复用；也可以用 `--token` 自己指定（此时不落盘），
-`--no-auth` 则强制关闭（对外监听时会打印警告）。
-
-- 浏览器登录后保存的是 **HMAC-SHA256(令牌)** 的 HttpOnly Cookie，而不是令牌本身；服务重启后
-  仍然有效，因为派生是无状态的。想换绑就换令牌，旧 Cookie 立即失效。
-- 手机/平板第一次访问不方便输令牌时，用控制台打印的 `http://<地址>:5080/?token=<令牌>` 打开一次，
-  服务种完 Cookie 会 302 跳到不带令牌的地址（API 请求则直接用这次参数放行，方便下载 CSV）。
-- 同一来源连续输错 5 次会锁定 60 秒（`429`），避免对着 401 页面蛮力猜。
-- 静态资源与 `/api/auth/*` 不校验，因为前端要靠它们渲染令牌输入框；其余 `/api/*`（含 SSE 事件流）
-  一律 401。
-
-**仍然要提醒**：令牌只保护「谁能点开关」，不保护「数据本身」。凭据文件是明文 token，等同于米家账号
-权限，别把数据目录共享出去；真要放到公网，仍然建议套一层反向代理 + TLS。
-
-### 1.5 桌面端（WinUI 3）
+### 1.4 桌面端（WinUI 3）
 
 `src/MiHome.Desktop` 是同一套核心库上的 **原生 Windows 界面**（C# + WinUI 3），
 对标 [MiHome-Windows](https://github.com/huanyuejue/MiHome-Windows) 的 PySide6 版本，
@@ -452,7 +319,19 @@ dotnet run --project src/MiHome.Desktop
 
 # 发布（框架依赖：目标机需装 .NET 10 桌面运行时 + Windows App Runtime 2.6）
 dotnet publish src/MiHome.Desktop -c Release -o out/desktop
+
+# 与 CI / Release 同一条命令（会校验 App.xbf / 页面 xbf 是否进了发布清单）
+dotnet run build/build.cs -- --target=PublishDesktop
+
+# 本地完整运行包：CLI + 桌面端 + 启动脚本，输出目录与 zip
+dotnet run build/build.cs -- --target=PublishWindows
 ```
+
+> 发布产物里会多一个 `smartshare/` 目录：小米互传的原生宿主 `MiSmartShareHost.exe`
+> 及其本地依赖（按 `build/smartshare-assets.proj` 清单直接复制，约 122 MB）。
+> 源目录默认 `_re/XiaomiPCManager/6.0.0.39/MiSmartShare`（本地逆向资料，不入库），
+> 可用 `--smartshare-source <目录>` 指定；源目录不存在时整段跳过，桌面端回退到
+> 已安装的小米电脑管家或进程内服务。
 
 > **不要**用 `-p:WindowsAppSDKSelfContained=true` 出「绿色包」：只装 dotnet SDK 的机器上
 > 缺 VS 的 MRT/PRI 工具链（`EnableCoreMrtTooling` 只能关掉），产物拿不到本应用的 `resources.pri`，
@@ -465,12 +344,13 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | --- | --- |
 | **登录** | 米家 App 扫码；二维码用 QRCoder 算点阵后由 WinUI 直接画（不落图片、不反色，深色主题下照样能扫）。凭据与 `mihome` 命令行共用同一份 `auth.json` |
 | **设备** | 按房间分组，卡片显示主数值（温湿度/功率）与在线状态，卡上开关直接可控；搜索、房间标签（可拖拽排序、可设启动默认）、环境概览胶囊（温湿度 / 开启数 / 耗材不足）、按间隔自动刷新 |
-| **详情** | 标题旁可改本机设备名（不影响手机端，可一键恢复）；可挑「外显值」决定卡片上显示哪两项数值；面板按规格现画：`bool → 开关`、`value-range → 滑块`（松手才写云端）、`value-list → 下拉`、只读 → 数值；动作按钮带二次确认 |
+| **详情** | 标题旁可改本机设备名（不影响手机端，可一键恢复）；可挑「外显值」决定卡片上显示哪两项数值；面板按规格现画：`bool → 开关`、`value-range → 滑块`（松手才写云端）、`value-list → 下拉`、只读 → 数值；动作按钮带二次确认；底部「趋势」区可切 6 小时 / 24 小时 / 7 天，看数值属性曲线并按原始采样导出 CSV |
+| **自动化** | 规则列表 + 编辑器：触发条件为「设备属性满足条件」或「每天定时」，动作链可串「写属性 / 执行场景 / 等待 / 发送通知」；带冷却时间与「执行中」互斥，避免自己触发自己；每页同一张卡里配置 Webhook（企业微信 / 钉钉 / 自建接收端）并可发测试消息 |
 | **场景** | 米家手动场景一键执行，标注「本地可执行」，执行结果显示在卡片上；可在设置里隐藏导航入口 |
 | **系统托盘** | Win32 `Shell_NotifyIcon` + 隐藏顶层消息窗口；左键弹快捷控制面板、双击回主窗口、右键出菜单（主界面 / 快捷面板 / 显示或隐藏挂件 / 设置 / 退出）；关窗可收进托盘，Explorer 重启后自动恢复图标 |
 | **桌面挂件** | 独立置顶窗口，显示自选设备与场景；可调内容不透明度、可收起为细条；设备清单在挂件内点「选择设备」维护 |
 | **小爱语音** | 右下角悬浮按钮：选择账号里的音箱，发送自然语言指令（`execute-text-directive`）或朗读文本（`play-text`），可静默执行 |
-| **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、界面缩放（50%–200%）、托盘与挂件、开机自启动（HKCU Run）、隐藏离线或无规格设备、场景入口开关、默认房间与房间排序、刷新间隔、局域网与云推送开关、定时开关规则、自定义名称管理、检查更新、退出登录、数据目录 |
+| **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、界面缩放（50%–200%）、托盘与挂件、开机自启动（HKCU Run）、隐藏离线或无规格设备、场景入口开关、默认房间与房间排序、刷新间隔、局域网与云推送开关、定时开关规则、历史采样（开关 / 间隔 / 保留天数）、自定义名称管理、检查更新、退出登录、数据目录 |
 
 **几个实现取舍**
 
@@ -484,6 +364,12 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
   错过超过 3 分钟不补执行，只提示一次 —— 补执行会让人回家发现灯自己亮了
 - **乐观更新 + 推送回写**：写成功先改本地值，收到云端/网关推送再覆盖一次，值一致所以不会跳；
   写失败则把控件拨回原状态并弹提示条
+- **趋势数据不建库**：`DeviceHistory` 每台设备一个 JSONL（一行一次采样），纯追加写、进程被杀最多丢最后一行；
+  查询按时间窗做等宽分桶平均，界面拿到的点数固定，保留 7 天也不会把几万个点丢给图表；
+  导出的 CSV 用**原始采样行**而不是曲线上的平均值 —— 拿去算电费不能是平均值
+- **自动化只在本机**：`AutomationService` 挂在设备推送与 20 秒定时上，动作链串行执行、失败不中断后续动作；
+  冷却时间 + 执行中集合挡住「自己写属性又触发自己」的循环；规则和 Webhook 存在 `settings.json` 里，
+  备份一个目录就等于备份全部
 
 **与参考项目的对应与取舍**
 
@@ -515,7 +401,7 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 > 界面相关的问题先看 `app.log`：桌面程序崩在 XAML/WinRT 里时控制台什么都留不下，
 > 启动到哪一步、抛了什么异常，只有这个文件里有。
 
-### 1.6 小米互联服务重写（WinUI 3）
+### 1.5 小米互联服务重写（WinUI 3）
 
 桌面端左侧导航的「设备互联」分区，是把小米互联服务 HyperConnect 2.0.3.566（Electron 版）
 里「设备互联」那一层用 **C# + WinUI 3** 重写出的原生实现（与设备控制共用同一个窗口、同一份设置与同一个数据目录）。协议与业务语义在
@@ -530,6 +416,12 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 > 整体整理见 [`docs/xiaomipcmanager/`](docs/xiaomipcmanager/README.md)。它对本项目的主要价值是
 > **保留了 HyperConnect 已裁掉的互联能力**（耳机/通话协作、NFC、分布式相机、平板协同、SMB 远程文件管理），
 > 可作为 `MiHome.Interconnect` 后续扩展的方法名与语义参考。
+>
+> 这条 Thrift 线现在**不依赖电脑管家也能跑**：发布产物里的 `smartshare/` 带着原生宿主
+> `MiSmartShareHost.exe`，桌面端连不上电脑管家的服务管道时，就自己拉起随包宿主，
+> 再连同一个 Thrift 管道 `xpm2_mi_smart_share_host_thrift_v1`。定位与拉起见
+> `SmartShareHostLocator` / `SmartShareHostLauncher`，随包文件清单见
+> [`docs/PROJECT-SUMMARY.md` §6.5](docs/PROJECT-SUMMARY.md)。
 
 ```bash
 # 直接运行（非打包 + 自带 Windows App SDK 运行时）
@@ -772,7 +664,7 @@ dotnet run tools/MiHomeDataGen.cs -- verify
 dotnet test
 ```
 
-**523 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
+**550 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
 
 - `CryptoTests`：`signed_nonce`、签名、5 个加密参数（含顺序）、RC4 密文、gzip 响应解密
 - `MiioProtocolTests`：完整报文字节 hex 比对，另含往返、越界、坏 token 用例
@@ -826,16 +718,6 @@ dotnet test
   v3 旧版帧识别与垃圾过滤、明文帧（温度 / 按键事件 / 电量电压 / 未知 object 保留）、
   mesh 帧只标记不解析、帧内 MAC 与广播源不一致被拒、capability 字节偏移
 - `MiServiceClientTests`：假 GATT 连接验证 Product ID / Version / Device ID 读取、token 写入与长度校验
-- `WebPlatformTests`：规格→控件类型推导（开关/滑块/枚举/取色器/只读）、类别从 URN 或型号回退、
-  面板服务分组与别名覆盖、规则比较运算符（含非数值不误判）、自定义配置落盘与空白别名归一化、
-  演示规格可解析、命令行参数解析
-- `HistoryTests`：JSONL 写入与按时间窗读取、坏行容错、等宽分桶降采样（点数不超上限、时间有序）、
-  超出保留天数的裁剪与空文件清理、非有限值被丢弃、设备 id 文件名安全化（`a:b` 与 `a_b` 不撞名）、
-  演示模式一次性补 6 小时曲线、曲线接口的标签/单位/排序、未登录与关闭采样两种降级、参数夹紧、
-  原始行读取不降采样（超限保留最新）、CSV 的 BOM/中文表头/时间格式/缺值留空/文件名安全化
-- `AccessTests`：监听地址回环识别（含 IPv6 与混合列表）、对外监听自动生成令牌并复用、
-  显式 `--token` 覆盖且不落盘、`--no-auth` 关闭、损坏令牌文件降级、Cookie 由令牌派生且不含明文、
-  错令牌/空令牌拒绝、登录失败 5 次锁定与到期恢复、成功登录清零、窗口外的失败不累计
 - `NotificationTests`：企业微信/钉钉/自定义三种载荷结构、`errcode != 0` 判失败且不重试、
   5xx 重试一次 / 4xx 不重试、同内容最小间隔去重（测试消息可绕过）、未启用直接跳过、
   启用时地址必须 http(s)、越界参数夹紧、URL query 脱敏、配置落盘与损坏文件降级
@@ -849,6 +731,15 @@ dotnet test
   同设备忙判定、`taskId → operationId` 回退、`message → error`、`transferArrived` 的 `files` 三种形状、
   热点事件「确认占位 + 失败合成」两条规则、`respondToTransfer` 只发 `accept`、
   `refreshFileTransferDiscovery` 容忍 `-32601`、Mock 与原生形状对齐（34 个用例）
+- `MiServicePipeTests`：MiService 登录通知管道的 `login_req` / `logout_req` **逐字节黄金向量**
+  （4 字节 0 头 + 字段 3 / 11 + `{1: appId=44, 2: 1}`）、多字节 varint appId、`login_rsp` 嵌套包装
+  与 `logout_rsp` 扁平结构解码、失败 `result` 保留、未知字段忽略、分包帧长度判断、
+  **内存管道端到端**（发帧 → 假 MiService 收帧 → 回包 → 事件回调）、账号统一门面的两路合并与去重、
+  断线重连后补发当前状态、**回声过滤与外部广播**（自己请求的应答 3 秒窗口内忽略、外部广播触发
+  事件且 `AcceptExternalState` 对齐本地记账不回发）
+- `MiUserProfileTests`：扫码确认响应里的 `nickName` / `icon` 落进凭据扩展字段并随 `auth.json`
+  持久化、无资料字段时属性为空、头像按魔数判定扩展名落盘（PNG）且二次调用命中缓存、
+  取图请求带 `userId` / `passToken` Cookie
 - `NativeHostTests`：原生宿主定位（显式配置 / App Paths / 电脑管家 InstallPath / 标准目录扫描 / 多版本取最高 /
   未找到返回 null / `MiScreenShare.exe` 同目录推导）、**真实链路反向调用**（C# 作服务端 + `InMemoryTransport`
   模拟 `continuity-runtime` 客户端，类型化客户端拿到 `getPlatformStatus` 结果）、服务端 `Hello` / `Ping`、
@@ -876,8 +767,8 @@ dotnet test
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
-| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`；`node --check` 兜前端语法（前端没有构建链）；再跑一次**发布冒烟**：自包含单文件 CLI 必须能启动并自报版本，Web 发布目录里必须有 `wwwroot` |
-| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ 五个 RID 出自包含 CLI、Win/Linux 出自包含 Web → 归档 + nupkg + `SHA256SUMS.txt` → 创建 GitHub Release |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`；再跑一次**发布冒烟**：自包含单文件 CLI 必须能启动并自报版本；桌面端作业额外跑一次 `PublishDesktop`，校验 WinUI 松散资源进了发布清单 |
+| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ 五个 RID 各出自包含 CLI + Windows 桌面端 → 归档 + nupkg + `SHA256SUMS.txt` → 创建 GitHub Release |
 
 发布一个版本就是打 tag：
 
@@ -889,8 +780,15 @@ git push origin v0.1.0
 - **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
   `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
 - 产物命名：`mihome-<版本>-<rid>.tar.gz|.zip`（CLI，单文件自包含，解压即用）、
-  `mihome-web-<版本>-<rid>.tar.gz|.zip`（Web，解开后 `./mihome-web --listen http://0.0.0.0:5080`）、
-  `MiHome.Core.<版本>.nupkg` / `MiHome.Ble.<版本>.nupkg`，外加 `SHA256SUMS.txt`。
+  `mihome-desktop-<版本>-win-x64.zip`（桌面端，框架依赖），
+  以及 `MiHome.Core.<版本>.nupkg` / `MiHome.Ble.<版本>.nupkg` 和 `SHA256SUMS.txt`。
+- 桌面端与 CLI 在**同一个 GitHub Release** 发布，但各自独立打包（GitHub 上不合并成完整运行包）；
+  本地需要完整运行包时用 `PublishWindows`，输出：
+  `artifacts/publish/windows/mihome-windows-<版本>-x64/`（`cli/`、`desktop/`、`LICENSE`、
+  `README-WINDOWS.txt`、`mihome.cmd`、`Start-MiHomeDesktop.cmd`）以及同名 `.zip`。
+- 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
+  互联 / 投屏需要另行安装小米互联服务或电脑管家，缺失时回退到进程内服务。
+  `README-WINDOWS.txt` 写明了这两条。
 - 流水线会用 `mihome --version` 自检产物版本是否等于 tag，避免「发出去的包还是上个版本」。
 - 想发布到 nuget.org：在仓库 Secrets 里加 `NUGET_API_KEY`；没配就只把 nupkg 附在 Release 上。
 - 跨架构产物（linux-arm64 / osx-*）在 CI 上只能交叉编译、无法执行，因此只校验文件存在；
@@ -901,7 +799,6 @@ git push origin v0.1.0
 ```bash
 dotnet publish src/MiHome.Cli -c Release -r linux-x64 --self-contained true \
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/cli
-dotnet publish src/MiHome.Web -c Release -r linux-x64 --self-contained true -o out/web
 ```
 
 ---
@@ -912,7 +809,6 @@ dotnet publish src/MiHome.Web -c Release -r linux-x64 --self-contained true -o o
 | --- | --- |
 | 实体层 | 不提供 Entity/Coordinator 抽象。要做面板或自动化，直接消费 `MiotSpec` + `MijiaDevice` + `Miio2Miot` |
 | 零第三方依赖 | `MiHome.Core` 只用 BCL。QR 图片渲染在 CLI 层用 QRCoder，不进核心库 |
-| 历史存储 | 为一根曲线不引入 SQLite（多一个原生包、多一套迁移）：每设备一个 JSONL，纯追加写、进程被杀最多丢最后一行；查询时按时间窗降采样，前端拿到的点数固定 |
 | 模板覆盖范围 | 只实现数据表实际用到的子集。未实现的过滤器会抛 `No filter named ...`，不会静默算错 |
 | 位运算 | 数据表未使用 `&`/`\|`/`^`/`<<`（`\|` 只作过滤器），故未实现；自定义模板请改用函数形式 |
 | 浮点步长校验 | 用 `(value-min)/step` 是否接近整数判断，避免 `0.5`、步长 `0.1` 这类合法值被误杀 |
@@ -927,10 +823,6 @@ dotnet publish src/MiHome.Web -c Release -r linux-x64 --self-contained true -o o
 | 设备列表变更 | `devListChange` 载荷是 did 列表而非完整设备表，收到后按 did 再查一次（带 `filter`）。「请求了但没返回」才判移除，网关忽略 filter 时不会误删 |
 | 日志 | 用 `MiioClient.Log` 回调，库本身不依赖任何日志框架 |
 | MCP 传输 | 只实现 stdio；HTTP/SSE 传输未实现 |
-| 管理平台形态 | 本地 Web 控制台，不引入前端构建链（三份静态文件）与数据库：配置是 `platform.json`、规则是 `rules.json`，备份就等于复制目录 |
-| 面板生成 | 只从 MIoT-Spec 推导控件，不内置任何型号面板；型号差异交给已有的 `device_customizes` 数据表，避免面板逻辑与型号耦合 |
-| 平台鉴权 | 只监听回环时不设防（免掉本机每次输令牌），对外监听自动启用令牌；Cookie 存令牌的 HMAC 而非明文，无状态因而重启不失效。它持有的是米家账号凭据，公网仍建议加反向代理 |
-| 自动化边界 | 只做「单触发 + 动作链」，不做条件树与设备影子。复杂编排仍留在米家 App，平台负责跨设备组合与本地优先执行 |
 
 ---
 

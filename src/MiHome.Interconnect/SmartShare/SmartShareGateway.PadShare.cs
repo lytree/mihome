@@ -149,6 +149,24 @@ public sealed partial class SmartShareGateway
             new JsonObject { ["on"] = on },
             cancellationToken);
 
+    /// <summary>键鼠共享开关（<c>padshare.mouseTrigger.setSettings</c>，A 级：<c>{on}</c>）。</summary>
+    public Task<bool> SetPadShareMouseTriggerSettingsAsync(bool on, CancellationToken cancellationToken = default)
+        => InvokeOkAsync(
+            SmartShareMethods.PadShareMouseTriggerSetSettings,
+            new JsonObject { ["on"] = on },
+            cancellationToken);
+
+    /// <summary>读取键鼠共享开关（<c>padshare.mouseTrigger.getSettings</c>，B 级）。</summary>
+    public async Task<bool?> GetPadShareMouseTriggerSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await _backend.InvokeAsync(
+            SmartShareMethods.PadShareMouseTriggerGetSettings,
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return ReadOptionalToggle(result, "on", "enabled", "settings");
+    }
+
     /// <summary>通知平板侧设备变化（B 级，参数 <c>deviceId</c>）。</summary>
     public Task<bool> NotifyPadShareDeviceChangeAsync(string deviceId, CancellationToken cancellationToken = default)
         => InvokePadShareDeviceAsync(SmartShareMethods.PadShareDeviceChange, deviceId, cancellationToken);

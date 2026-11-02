@@ -1,13 +1,12 @@
-using System.Text.Json.Nodes;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
-using MiHome.Interconnect.Protocol;
+using MiHome.Interconnect.SmartShare;
 
 namespace MiHome.Desktop.Services;
 
 /// <summary>
 /// 系统通知（Windows App SDK 的 AppNotificationManager）。
-/// 对应逆向里主进程的 notification 包：传输到达、传输进度、设备上下线都落在这里。
+/// 对应逆向里主进程的 notification 包：传输到达、传输完成、设备上下线都落在这里。
 /// </summary>
 public sealed class NotificationService : IDisposable
 {
@@ -69,8 +68,8 @@ public sealed class NotificationService : IDisposable
         }
 
         var body = string.IsNullOrEmpty(fileName)
-            ? $"{deviceName} 的文件传输已完成（{MiHome.Interconnect.Client.TransferSize.Format(totalBytes)}）。"
-            : $"{fileName} 已从 {deviceName} 接收完成（{MiHome.Interconnect.Client.TransferSize.Format(totalBytes)}）。";
+            ? $"{deviceName} 的文件传输已完成（{SmartShareTransferSize.Format(totalBytes)}）。"
+            : $"{fileName} 已从 {deviceName} 接收完成（{SmartShareTransferSize.Format(totalBytes)}）。";
 
         Show("传输完成", body, "transfer-completed");
     }
@@ -104,62 +103,13 @@ public sealed class NotificationService : IDisposable
                 .BuildNotification();
 
             notification.Tag = tag;
-            notification.Group = "hyperconnect";
+            notification.Group = "smartshare";
             AppNotificationManager.Default.Show(notification);
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
         }
-    }
-
-    /// <summary>
-    /// 原生宿主推送 <c>interconnect.notify.show</c> 时在 Windows 上展示手机通知。
-    /// <para>
-    /// 事件载荷未在逆向中给出完整 IDL，这里按常见字段做宽松读取（title/body/content/text/message），
-    /// 读不到就回退成原始 JSON，保证不会因为字段差异把通知吞掉。
-    /// </para>
-    /// </summary>
-    public void HandleInterconnectEvent(string topic, JsonNode? payload)
-    {
-        if (topic != InterconnectEvents.NotifyShow || !_settings.NotifyOnPhoneNotification)
-        {
-            return;
-        }
-
-        var title = ReadFirst(payload, "title", "appName", "subtitle");
-        var body = ReadFirst(payload, "body", "content", "text", "message");
-        if (string.IsNullOrWhiteSpace(body) && payload is not null)
-        {
-            body = payload.ToJsonString();
-        }
-
-        Show(
-            string.IsNullOrWhiteSpace(title) ? "手机通知" : title,
-            body ?? string.Empty,
-            "phone-notification");
-    }
-
-    private static string? ReadFirst(JsonNode? payload, params string[] names)
-    {
-        if (payload is not JsonObject obj)
-        {
-            return null;
-        }
-
-        foreach (var name in names)
-        {
-            if (obj[name] is JsonValue value && value.GetValueKind() == System.Text.Json.JsonValueKind.String)
-            {
-                var text = value.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(text))
-                {
-                    return text;
-                }
-            }
-        }
-
-        return null;
     }
 
     public void Dispose()

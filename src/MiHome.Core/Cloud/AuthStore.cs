@@ -67,6 +67,9 @@ public sealed class AuthStore
         Directory.CreateDirectory(DirectoryPath);
         auth.SaveTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
+        // 扩展字典里若残留与强类型字段同名的键，序列化会写出重复键，读回来就串了
+        auth.NormalizeExtras();
+
         var text = JsonSerializer.Serialize(auth, JsonDefaults.Pretty);
         File.WriteAllText(FilePath, text);
     }

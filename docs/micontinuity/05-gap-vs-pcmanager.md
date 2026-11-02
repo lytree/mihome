@@ -43,7 +43,7 @@
 | L3 事件订阅面 | ✅ 订阅对齐 / ✅ 字段强类型化 | 31 条通配订阅逐字对齐；13 个族的负载字段已按 `event-fields.csv` 解析（见 §5.3.1） |
 | L4 产品级功能（非互联，系统工具等） | ❌ **0** | 清理/加速/驱动/壁纸/ICC/字幕/商店/OSD/SMB/独立剪贴板进程 |
 | L5 UI 面 | ◐ | 仓库 8 页 vs 电脑管家主程序 39 XAML + 剪贴板 9 XAML + WebView 18 路由 |
-| L6 超集（电脑管家没有的） | ✅ | 米家云/IoT/局域网 miIO/中枢网关/BLE/Web 管理平台/MCP（`MiHome.Core` 等） |
+| L6 超集（电脑管家没有的） | ✅ | 米家云/IoT/局域网 miIO/中枢网关/BLE/MCP（`MiHome.Core` 等） |
 
 一句话：**互联协议已经打通；2026-11-02 补全后业务方法面已覆盖 95%，产品级系统工具一项未做（且设计上属"明确不做"）；UI 页数约为原产品的一半。**
 
@@ -199,7 +199,7 @@
 | 托盘/开机自启/单实例 | `Tray/`、`RunHostOnLogon.cmd`、`Registry_Import.cmd`、`TrayPopupWindow` | ❌ 无（[04](04-roadmap.md) M5 仍未做） |
 | 更新安装 | `update.*` 6 方法 + `MiService2_Setup.exe`(271 MB) | ◐ 只有 `checkUpdateInfo` |
 | CLI | `xpmcli.exe`（实测 21 条命令 / 19 个 RPC，见 `07-data/xpmcli-commands.csv`） | ❌ 无（`ClientCommandPipeName` 只有常量，**没有服务端实现**） |
-| WebView 运营页 | `dist/`（React 1.71.0，327 个 JS 白名单方法 / 18 路由 / 7 顶层） | ❌ 无（`MiHome.Web` 是米家 IoT 控制台，不同产品面） |
+| WebView 运营页 | `dist/`（React 1.71.0，327 个 JS 白名单方法 / 18 路由 / 7 顶层） | ❌ 无（本项目只用 WinUI 3 原生控件，不引 WebView；本地 Web 控制台也已移除） |
 
 ---
 

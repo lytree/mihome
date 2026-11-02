@@ -80,12 +80,12 @@ public sealed class SettingsPageViewModel : ObservableObject
     private bool _enableLan;
     private bool _enablePush;
     private bool _autoStart;
+    private bool _historyEnabled;
+    private double _historyIntervalMinutes;
+    private double _historyDays;
     private bool _showScenesEntry;
     private bool _minimizeToTray;
     private bool _checkUpdatesOnStartup;
-    private bool _boardEnabled;
-    private bool _boardTopMost;
-    private double _boardOpacity;
     private double _uiScale;
     private int _accentPresetIndex;
     private string _defaultRoomOption = FollowLastRoom;
@@ -106,12 +106,12 @@ public sealed class SettingsPageViewModel : ObservableObject
         _enableLan = settings.EnableLan;
         _enablePush = settings.EnablePush;
         _autoStart = StartupRegistrar.IsEnabled();
+        _historyEnabled = settings.HistoryEnabled;
+        _historyIntervalMinutes = settings.HistoryIntervalMinutes;
+        _historyDays = settings.HistoryDays;
         _showScenesEntry = settings.ShowScenesEntry;
         _minimizeToTray = settings.MinimizeToTray;
         _checkUpdatesOnStartup = settings.CheckUpdatesOnStartup;
-        _boardEnabled = settings.BoardEnabled;
-        _boardTopMost = settings.BoardTopMost;
-        _boardOpacity = settings.BoardOpacity;
         _uiScale = settings.UiScale;
         _accentPresetIndex = ResolveAccentIndex(settings.AccentColor);
         _defaultRoomOption = settings.DefaultRoom is { Length: > 0 } room ? room : FollowLastRoom;
@@ -270,63 +270,6 @@ public sealed class SettingsPageViewModel : ObservableObject
         }
     }
 
-    /// <summary>启用桌面挂件。</summary>
-    public bool BoardEnabled
-    {
-        get => _boardEnabled;
-        set
-        {
-            if (SetProperty(ref _boardEnabled, value))
-            {
-                _settings.BoardEnabled = value;
-                App.Current.ApplySettings();
-                Status = value ? "桌面挂件已开启" : "桌面挂件已关闭";
-            }
-        }
-    }
-
-    /// <summary>挂件置顶。</summary>
-    public bool BoardTopMost
-    {
-        get => _boardTopMost;
-        set
-        {
-            if (SetProperty(ref _boardTopMost, value))
-            {
-                _settings.BoardTopMost = value;
-                App.Current.ApplySettings();
-                Status = value ? "挂件已置顶" : "挂件不再置顶";
-            }
-        }
-    }
-
-    /// <summary>挂件不透明度（20–100）。</summary>
-    public double BoardOpacity
-    {
-        get => _boardOpacity;
-        set
-        {
-            var clamped = Math.Clamp(Math.Round(value), 20, 100);
-            if (!SetProperty(ref _boardOpacity, clamped))
-            {
-                return;
-            }
-
-            _settings.BoardOpacity = (int)clamped;
-            App.Current.ApplySettings();
-            Status = $"挂件不透明度 {clamped:0}%";
-        }
-    }
-
-    /// <summary>打开挂件进行设备选择。</summary>
-    public void OpenBoard()
-    {
-        _settings.BoardEnabled = true;
-        App.Current.ApplySettings();
-        App.Current.ShowBoard(widget: true);
-        Status = "挂件已打开，点「选择设备」调整显示内容";
-    }
-
     /// <summary>恢复房间的默认排序。</summary>
     public void ResetRoomOrder()
     {
@@ -414,6 +357,58 @@ public sealed class SettingsPageViewModel : ObservableObject
             App.Current.ApplySettings();
         }
     }
+
+    /// <summary>启用历史采样（设备详情页的趋势曲线）。</summary>
+    public bool HistoryEnabled
+    {
+        get => _historyEnabled;
+        set
+        {
+            if (SetProperty(ref _historyEnabled, value))
+            {
+                _settings.HistoryEnabled = value;
+                App.Current.ApplySettings();
+                OnPropertyChanged(nameof(HistoryHint));
+            }
+        }
+    }
+
+    /// <summary>采样间隔（分钟）。</summary>
+    public double HistoryIntervalMinutes
+    {
+        get => _historyIntervalMinutes;
+        set
+        {
+            var clamped = Math.Clamp(value, 1, 60);
+            if (SetProperty(ref _historyIntervalMinutes, clamped))
+            {
+                _settings.HistoryIntervalMinutes = (int)clamped;
+                App.Current.ApplySettings();
+                OnPropertyChanged(nameof(HistoryHint));
+            }
+        }
+    }
+
+    /// <summary>历史保留天数。</summary>
+    public double HistoryDays
+    {
+        get => _historyDays;
+        set
+        {
+            var clamped = Math.Clamp(value, 1, 90);
+            if (SetProperty(ref _historyDays, clamped))
+            {
+                _settings.HistoryDays = (int)clamped;
+                App.Current.ApplySettings();
+                OnPropertyChanged(nameof(HistoryHint));
+            }
+        }
+    }
+
+    /// <summary>历史采样的说明文字。</summary>
+    public string HistoryHint => _historyEnabled
+        ? $"应用运行期间每 {_historyIntervalMinutes:0} 分钟记录一次数值属性，保留 {_historyDays:0} 天；数据存在本地 history 目录，只记数值型属性。"
+        : "已关闭历史采样，设备详情页不显示趋势曲线；重新打开后从下一次采样开始累积。";
 
     /// <summary>启用局域网 miIO。</summary>
     public bool EnableLan

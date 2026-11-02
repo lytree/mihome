@@ -49,6 +49,9 @@ public sealed partial class DevicesPage : Page
 
     private async void OnRefreshClick(object sender, RoutedEventArgs e) => await ViewModel.LoadAsync(force: true);
 
+    /// <summary>空态里的登录入口：和启动时同一层扫码对话框。</summary>
+    private void OnSignInClick(object sender, RoutedEventArgs e) => App.Current.ShowLogin();
+
     private void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)

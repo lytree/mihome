@@ -1,3 +1,4 @@
+using MiHome.Desktop.Controls;
 using MiHome.Desktop.Services;
 using MiHome.Desktop.ViewModels;
 using MiHome.Spec;
@@ -11,6 +12,7 @@ namespace MiHome.Desktop.Views;
 public sealed partial class DeviceDetailPage : Page
 {
     private readonly Dictionary<string, Action> _refreshers = new(StringComparer.Ordinal);
+    private readonly DeviceTrendViewModel _trend;
     private string _did = string.Empty;
 
     /// <summary>创建页面。</summary>
@@ -18,7 +20,8 @@ public sealed partial class DeviceDetailPage : Page
     {
         InitializeComponent();
         ViewModel = new DeviceDetailViewModel(App.Current.Hub);
-        Unloaded += (_, _) => App.Current.Hub.ValueChanged -= OnHubValueChanged;
+        _trend = new DeviceTrendViewModel(App.Current.Hub);
+        Unloaded += OnUnloaded;
     }
 
     /// <summary>视图模型。</summary>
@@ -34,9 +37,47 @@ public sealed partial class DeviceDetailPage : Page
         // 前进/后退可能让同一实例再次进入：先摘再挂，避免重复回调
         App.Current.Hub.ValueChanged -= OnHubValueChanged;
         App.Current.Hub.ValueChanged += OnHubValueChanged;
+        SubscribeHistory();
 
         await ViewModel.LoadAsync(_did);
+        _trend.Load(_did);
         Render();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        App.Current.Hub.ValueChanged -= OnHubValueChanged;
+
+        if (App.Current.History is { } sampler)
+        {
+            sampler.Sampled -= OnSampled;
+        }
+    }
+
+    private void SubscribeHistory()
+    {
+        if (App.Current.History is not { } sampler)
+        {
+            return;
+        }
+
+        sampler.Sampled -= OnSampled;
+        sampler.Sampled += OnSampled;
+    }
+
+    /// <summary>后台刚采样完：把当前这台的曲线按最新数据重画一次。</summary>
+    private void OnSampled(object? sender, EventArgs e)
+    {
+        if (_did.Length == 0)
+        {
+            return;
+        }
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _trend.Load(_did);
+            Render();
+        });
     }
 
     private void Render()
@@ -59,6 +100,15 @@ public sealed partial class DeviceDetailPage : Page
             BodyHost.Children.Add(BuildSectionHeader(section));
             BodyHost.Children.Add(BuildSectionCard(section));
         }
+
+        BodyHost.Children.Add(new TextBlock
+        {
+            Text = "趋势",
+            Style = (Style)Application.Current.Resources["SectionTitleStyle"],
+            Margin = new Thickness(2, 14, 0, 6),
+        });
+
+        BodyHost.Children.Add(BuildTrendCard());
 
         if (ViewModel.Actions.Count > 0)
         {
@@ -271,6 +321,154 @@ public sealed partial class DeviceDetailPage : Page
                 Content = panel,
             },
         };
+    }
+
+    /// <summary>趋势卡片：时间窗切换、曲线、图例与导出。</summary>
+    private Border BuildTrendCard()
+    {
+        var panel = new StackPanel { Spacing = 12 };
+
+        var bar = new Grid { ColumnSpacing = 12 };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var windows = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        foreach (var window in _trend.Windows)
+        {
+            var button = new Button { Content = window.Title };
+            if (ReferenceEquals(window, _trend.SelectedWindow))
+            {
+                button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            }
+
+            var captured = window;
+            button.Click += (_, _) =>
+            {
+                if (ReferenceEquals(_trend.SelectedWindow, captured))
+                {
+                    return;
+                }
+
+                _trend.SelectedWindow = captured;
+                _trend.Load(_did);
+                Render();
+            };
+
+            windows.Children.Add(button);
+        }
+
+        var export = new Button { Content = "导出 CSV", IsEnabled = _trend.HasSeries };
+        export.Click += (_, _) => _ = ExportCsvAsync();
+        Grid.SetColumn(export, 1);
+
+        bar.Children.Add(windows);
+        bar.Children.Add(export);
+        panel.Children.Add(bar);
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = _trend.Status,
+            Style = (Style)Application.Current.Resources["CaptionStyle"],
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        var chart = new TrendChart { Height = 150 };
+        chart.SetSeries(_trend.ChartSeries);
+        panel.Children.Add(chart);
+
+        if (_trend.HasSeries)
+        {
+            panel.Children.Add(BuildTrendLegend());
+        }
+
+        return new Border
+        {
+            Style = (Style)Application.Current.Resources["CardBorderStyle"],
+            Child = panel,
+        };
+    }
+
+    /// <summary>图例：颜色块 + 属性名 + 最新值 + 区间与均值。</summary>
+    private UIElement BuildTrendLegend()
+    {
+        var panel = new StackPanel { Spacing = 8 };
+
+        foreach (var series in _trend.Series)
+        {
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var dot = new Border
+            {
+                Width = 10,
+                Height = 10,
+                CornerRadius = new CornerRadius(5),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(series.Color),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            var label = new StackPanel { Spacing = 2 };
+            label.Children.Add(new TextBlock { Text = series.Label, TextTrimming = TextTrimming.CharacterEllipsis });
+            label.Children.Add(new TextBlock
+            {
+                Text = $"范围 {series.RangeText} · 均值 {series.AverageText}",
+                Style = (Style)Application.Current.Resources["CaptionStyle"],
+            });
+
+            var last = new TextBlock
+            {
+                Text = series.LastText,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            Grid.SetColumn(label, 1);
+            Grid.SetColumn(last, 2);
+
+            row.Children.Add(dot);
+            row.Children.Add(label);
+            row.Children.Add(last);
+            panel.Children.Add(row);
+        }
+
+        return panel;
+    }
+
+    /// <summary>把当前时间窗的原始采样导成 CSV（UTF-8 带 BOM，Excel 直接双击可读）。</summary>
+    private async Task ExportCsvAsync()
+    {
+        var export = _trend.ExportCsv(_did);
+        if (export is not { } file)
+        {
+            App.Current.Notify("当前时间窗没有可导出的采样点", error: true);
+            return;
+        }
+
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileSavePicker
+            {
+                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = Path.GetFileNameWithoutExtension(file.FileName),
+            };
+            picker.FileTypeChoices.Add("CSV 表格", new List<string> { ".csv" });
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, App.Current.WindowHandle);
+
+            var target = await picker.PickSaveFileAsync();
+            if (target is null)
+            {
+                return;
+            }
+
+            await Windows.Storage.FileIO.WriteTextAsync(target, file.Content);
+            App.Current.Notify($"已导出 {file.Rows} 行 × {file.Columns} 列：{target.Path}");
+        }
+        catch (Exception ex)
+        {
+            App.Current.Notify($"导出失败：{ex.Message}", error: true);
+        }
     }
 
     private static Border BuildNotice(string title, string detail)

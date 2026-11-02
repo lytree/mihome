@@ -17,6 +17,10 @@
                         <StackPanel Spacing="2">
                             <TextBlock Style="{StaticResource ShellBodyStyle}" Text="{x:Bind ViewModel.AccountText, Mode=OneWay}" />
                             <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.NetworkText, Mode=OneWay}" />
+                            <TextBlock
+                                Style="{StaticResource ShellDescriptionStyle}"
+                                Text="{x:Bind ViewModel.MiServiceText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                             <Button Command="{x:Bind ViewModel.LoginCommand}" Content="登录" Style="{ThemeResource AccentButtonStyle}" />
@@ -136,28 +140,10 @@
                     <Border Padding="16,12" Style="{StaticResource ShellInsetCardStyle}">
                         <StackPanel Spacing="10">
                             <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="数据来源" />
-                            <Grid ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
-                                    <TextBlock Style="{StaticResource ShellBodyStyle}" Text="使用 Mock 服务（互联服务）" />
-                                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="无原生服务时用演示数据跑通界面" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.UseMock, Mode=TwoWay}" OffContent="" OnContent="" />
-                            </Grid>
-                            <Grid ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
-                                    <TextBlock Style="{StaticResource ShellBodyStyle}" Text="使用 Mock 服务（电脑管家）" />
-                                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="平板协同 / 镜像 / 键鼠等能力使用进程内 Mock 宿主" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.UseSmartShareMock, Mode=TwoWay}" OffContent="" OnContent="" />
-                            </Grid>
+                            <TextBlock
+                                Style="{StaticResource ShellDescriptionStyle}"
+                                Text="互联服务优先连接小米电脑管家提供的原生宿主；找不到时自动退到进程内服务，界面仍可操作。"
+                                TextWrapping="Wrap" />
                             <Button HorizontalAlignment="Left" Command="{x:Bind ViewModel.ReconnectCommand}" Content="重新连接" />
                         </StackPanel>
                     </Border>

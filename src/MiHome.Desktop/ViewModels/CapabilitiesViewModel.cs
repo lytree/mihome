@@ -3,7 +3,6 @@ using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
-using MiHome.Interconnect.Client;
 using MiHome.Interconnect.SmartShare;
 
 namespace MiHome.Desktop.ViewModels;
@@ -13,12 +12,11 @@ namespace MiHome.Desktop.ViewModels;
 /// 分布式相机 / NFC / 剪贴板同步 / 接续 / 远程文件管理）用 WinUI3 原生控件呈现。
 /// <para>
 /// 所有操作都走 <see cref="SmartShareGateway"/>（Thrift over 命名管道），未安装电脑管家时
-/// 自动回退进程内 Mock；热点的「请求/断开」走小米互联服务的 JSON-RPC。
+/// 自动回退进程内服务；热点的「请求/断开」走电脑管家的网络协同（netcollab）。
 /// </para>
 /// </summary>
 public sealed class CapabilitiesViewModel : ObservableObject
 {
-    private readonly InterconnectSession _session = AppServices.Session;
     private readonly SmartShareSession _smart = AppServices.SmartShare;
     private readonly SettingsService _settings = AppServices.Settings;
 
@@ -33,7 +31,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
     private string _padShareRunningText = "未在协同";
     private string _hotspotText = "尚未查询";
     private bool _isBusy;
-    private bool _useSmartShareMock;
 
     private bool _clipboardSyncOn;
     private bool _handoffOn;
@@ -63,7 +60,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
         ClipboardItems = [];
         DisplayResolutions = [];
         DisplayScaleOptions = [];
-        _useSmartShareMock = _settings.UseSmartShareMock;
         _smart.TypedEventReceived += OnSmartShareEvent;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
@@ -303,23 +299,9 @@ public sealed class CapabilitiesViewModel : ObservableObject
         }
     }
 
-    public string ScanSmartShareText => $"数据来源：{(_smart.Mode == SmartShareMode.Mock ? "电脑管家 Mock" : "小米电脑管家")}";
+    public string ScanSmartShareText => $"数据来源：{(_smart.Mode == SmartShareMode.Mock ? "内置服务（未找到电脑管家）" : "小米电脑管家")}";
 
     public bool IsSmartShareReady => _smart.IsReady;
-
-    public bool UseSmartShareMock
-    {
-        get => _useSmartShareMock;
-        set
-        {
-            if (!SetProperty(ref _useSmartShareMock, value))
-            {
-                return;
-            }
-
-            _ = SwitchSourceAsync(value);
-        }
-    }
 
     public string StatusMessage
     {
@@ -672,7 +654,7 @@ public sealed class CapabilitiesViewModel : ObservableObject
         set => SetProperty(ref _selectedCamera, value);
     }
 
-    /// <summary>键鼠共享总开关（<c>interconnect.setFeatureSetting</c> 的 <c>keyboardMouseShareEnabled</c>）。</summary>
+    /// <summary>键鼠共享总开关（<c>padshare.mouseTrigger.setSettings</c> 的 <c>on</c>）。</summary>
     public bool KeyboardMouseFeatureOn
     {
         get => _keyboardMouseFeatureOn;
@@ -856,22 +838,9 @@ public sealed class CapabilitiesViewModel : ObservableObject
 
     private async Task SetKeyboardMouseFeatureAsync(bool enabled)
     {
-        var client = _session.Client;
-        if (client is null)
-        {
-            StatusMessage = "尚未连接互联服务";
-            return;
-        }
-
-        try
-        {
-            await client.SetFeatureSettingAsync("keyboardMouseShareEnabled", enabled).ConfigureAwait(true);
-            StatusMessage = enabled ? "已开启键鼠共享" : "已关闭键鼠共享";
-        }
-        catch (InterconnectException ex)
-        {
-            StatusMessage = ex.Message;
-        }
+        await RunAsync(
+            g => g.SetPadShareMouseTriggerSettingsAsync(enabled),
+            enabled ? "已开启键鼠共享" : "已关闭键鼠共享").ConfigureAwait(true);
     }
 
     /// <summary>
@@ -1175,15 +1144,11 @@ public sealed class CapabilitiesViewModel : ObservableObject
             await RefreshClipboardSettingsAsync(gateway).ConfigureAwait(true);
             await RefreshDisplayAsync(gateway).ConfigureAwait(true);
 
-            var client = _session.Client;
-            if (client is not null)
+            var mouseTrigger = await gateway.GetPadShareMouseTriggerSettingsAsync().ConfigureAwait(true);
+            if (mouseTrigger is not null)
             {
-                var features = await client.GetFeatureSettingsAsync().ConfigureAwait(true);
-                if (features is not null)
-                {
-                    _keyboardMouseFeatureOn = features.KeyboardMouseShareEnabled;
-                    OnPropertyChanged(nameof(KeyboardMouseFeatureOn));
-                }
+                _keyboardMouseFeatureOn = mouseTrigger.Value;
+                OnPropertyChanged(nameof(KeyboardMouseFeatureOn));
             }
 
             await RefreshMiracastInternalAsync(gateway).ConfigureAwait(true);
@@ -1232,22 +1197,25 @@ public sealed class CapabilitiesViewModel : ObservableObject
         SelectedCamera ??= Cameras.FirstOrDefault();
     }
 
+    /// <summary>
+    /// 热点 / 网络协同状态：电脑管家侧对应「自动连接汽车网络」与 Wi-Fi 开关，
+    /// 没有「网络类型 / 热点状态 / SSID」那套查询。
+    /// </summary>
     private async Task RefreshHotspotAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        var gateway = _smart.Gateway;
+        if (gateway is null)
         {
-            HotspotText = "互联服务未连接";
+            HotspotText = "电脑管家未连接";
             return;
         }
 
         try
         {
-            var eligibility = await client.GetHotspotAutoConnectEligibilityAsync().ConfigureAwait(true);
-            var network = await client.GetNetworkStatusAsync().ConfigureAwait(true);
-            HotspotText = $"热点自动共享：{(eligibility?.AutoShareEnabled == true ? "可用" : "不可用")} · "
-                + $"手机蜂窝：{(eligibility?.PhoneOnCellular == true ? "是" : "否")} · "
-                + $"当前网络：{network?.NetworkType ?? "未知"}";
+            var autoConnectCar = await gateway.GetAutoConnectCarAsync().ConfigureAwait(true);
+            var wifiEnabled = await gateway.GetRadioStateAsync(HwRadioType.Wifi).ConfigureAwait(true);
+            HotspotText = $"自动连接汽车网络：{(autoConnectCar ? "已开启" : "已关闭")} · "
+                + $"Wi-Fi：{(wifiEnabled ? "开" : "关")}";
         }
         catch (InterconnectException ex)
         {
@@ -1443,72 +1411,34 @@ public sealed class CapabilitiesViewModel : ObservableObject
         }
     }
 
+    /// <summary>请求热点共享：电脑管家侧走网络协同连接（<c>netcollab.connect</c>）。</summary>
     private async Task RequestHotspotAsync()
     {
-        var client = _session.Client;
         var device = SelectedDevice;
-        if (client is null || device is null)
+        if (device is null)
         {
+            StatusMessage = "先选择一台设备";
             return;
         }
 
-        IsBusy = true;
-        try
-        {
-            var result = await client.RequestHotspotAsync(device.IdHash).ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? "已请求热点共享" : $"请求失败：{result?.Reason}";
-        }
-        catch (InterconnectException ex)
-        {
-            StatusMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        await RunAsync(
+            g => g.ConnectNetCollabAsync(device.IdHash, phoneAutoConn: 0, mode: null),
+            "已请求热点共享").ConfigureAwait(true);
     }
 
+    /// <summary>断开热点共享：电脑管家侧走网络协同断开（<c>netcollab.disconnect</c>）。</summary>
     private async Task DisconnectHotspotAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        var device = SelectedDevice;
+        if (device is null)
         {
+            StatusMessage = "先选择一台设备";
             return;
         }
 
-        IsBusy = true;
-        try
-        {
-            var result = await client.DisconnectHotspotAsync().ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? "已断开热点" : $"断开失败：{result?.Reason}";
-        }
-        catch (InterconnectException ex)
-        {
-            StatusMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private async Task SwitchSourceAsync(bool useMock)
-    {
-        IsBusy = true;
-        try
-        {
-            await _smart.SwitchSourceAsync(useMock).ConfigureAwait(true);
-            await RefreshAsync().ConfigureAwait(true);
-            StatusMessage = useMock ? "已切换到电脑管家 Mock" : "已切换到真实电脑管家";
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-        {
-            StatusMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        await RunAsync(
+            g => g.DisconnectNetCollabAsync(device.IdHash),
+            "已断开热点").ConfigureAwait(true);
     }
 
     private static string KindText(SmartShareDeviceKind kind) => kind switch

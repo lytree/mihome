@@ -6,9 +6,9 @@
 
 本仓库有两条产品线，其余能力一律不实现：
 
-1. **设备互联**：HyperConnect / 电脑管家里「把两台设备连起来」的那一层
+1. **设备互联**：电脑管家里「把两台设备连起来」的那一层
 2. **米家设备控制**：扫码登录、设备目录与控制、场景、定时、耗材、推送、局域网 / 中枢网关、BLE、
-   CLI / Web / MCP / 桌面端等控制台形态，以及桌面端的托盘、挂件、小爱语音等使用体验
+   CLI / MCP / 桌面端等控制台形态，以及桌面端的托盘、挂件、小爱语音等使用体验
 
 **不属于这两条产品线的能力一律不实现**：
 
@@ -22,7 +22,7 @@
 
 | 答案 | 处理 |
 | --- | --- |
-| 是（互联能力 / 设备控制能力，或其必需的支撑层） | 按现有模式实现：互联走契约层（`MiHome.Interconnect`）→ 界面层（`MiHome.Desktop` 的互联分区）→ 测试；设备控制走 `MiHome.Core` → CLI / Web / MCP / `MiHome.Desktop` → 测试 |
+| 是（互联能力 / 设备控制能力，或其必需的支撑层） | 按现有模式实现：互联走契约层（`MiHome.Interconnect`）→ 界面层（`MiHome.Desktop` 的互联分区）→ 测试；设备控制走 `MiHome.Core` → CLI / MCP / `MiHome.Desktop` → 测试 |
 | 否（与两条产品线无关的外围能力） | **不实现**，只在文档的「明确不做」清单里留一行原因，然后回到用户确认 |
 
 拿不准时**不要**按「顺手做掉」处理，先问用户。
@@ -43,9 +43,9 @@
 - MIoT-Spec、miio2miot 适配、型号定制、模板引擎、翻译与规格缓存
 - 局域网 miIO、设备发现、中枢网关本地 MQTT、云 MQTT 推送、场景本地执行、通道降级
 - BLE：MiBeacon 广播解析与 Mi Service GATT 客户端
-- 控制台形态：`MiHome.Cli`、`MiHome.Web`、`MiHome.Mcp`、`MiHome.Desktop`
-- 桌面端体验：设备卡片 / 详情、房间分组与排序、场景、定时、托盘常驻与快捷面板、桌面挂件、
-  小爱语音输入、主题 / 强调色 / 界面缩放、更新检测、本地缓存
+- 控制台形态：`MiHome.Cli`、`MiHome.Mcp`、`MiHome.Desktop`
+- 桌面端体验：设备卡片 / 详情、房间分组与排序、场景、定时、趋势曲线、自动化规则与通知、
+  托盘常驻、小爱语音输入、主题 / 强调色 / 界面缩放、更新检测、本地缓存
 - 支撑上述能力的协议与结构：加密链、MQTT / MIPS 报文、证书、数据表、历史采样、通知通道
 
 ### 不属于两条产品线（不实现）
@@ -58,6 +58,8 @@
 | miclaw Agent 平台 | `packages/engine*` 等 ≈900 个 TS 模块：Agent、Skills、MCP、`remoteControl`、`superXiaoAi` —— 独立产品线 |
 | 原生编解码重写 | H.264、自研传输协议、Miracast RTSP —— 一律经原生宿主 / sidecar 复用，不在 C# 里重写 |
 | 与本产品无关的业务 | 米家设备云 API 之外的新增业务域、发行 / 运营 / 账号体系改造 |
+| 独立浮层窗口 | 桌面挂件与托盘快捷面板（2026-11-02 合并回主窗口：浮层置顶会压住主窗口内容，且要额外维护定位 / 透明度 / 置顶三套逻辑） |
+| 本地 Web 控制台 | `MiHome.Web`（2026-11-02 移除）：手机 / 浏览器远程访问的场景已取消，控制入口只保留 CLI、MCP 与桌面端 |
 
 ## 2. 现有「明确不做」清单（有争议时以这些为准）
 
@@ -78,6 +80,29 @@
 - **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，
   而 `MiHome.Desktop`（设备控制 + 设备互联的单一界面）是 `net10.0-windows`，**不进 sln**。
 - **没有原生服务也能跑**：界面依赖进程内 Mock 宿主（`MockInterconnectServer`）保持可点通。
+  但**不提供演示数据与手动 Mock 开关**：原生宿主 / 电脑管家找不到时才自动回退，回退不写成用户可见的
+  「演示模式」，也不再保留 `--demo` / 内置示例家庭。
+- **控件边框一律自绘，不用系统默认**：按钮 / 输入框 / 下拉框 / 勾选 / 开关 / 滑块 / 列表项 /
+  卡片 / 浮层的描边与填充全部由 `src/MiHome.Desktop/Themes/ControlBorders.xaml` 接管
+  （1px 平描边、控件圆角 6、浮层 8，聚焦是整圈强调色而非下划线）。页面 XAML 里不要再写
+  `CardStrokeColorDefaultBrush`、`ButtonBorderBrush` 这类系统边框画刷，卡片走 `ShellCardStyle` /
+  `CardBorderStyle`；新增控件族时改 `tools/gen-control-borders.py` 的 `FAMILIES` 后重新生成
+  （`uv run python tools/gen-control-borders.py`），不要手改那份字典。
+- **窗口外框也自绘，不再用系统标题栏**：`MainWindow` 走 `Services/WindowChrome.cs`
+  —— `WM_NCCALCSIZE` 吃掉系统标题栏与边框，`InputNonClientPointerSource` 把标题栏和四边声明成
+  非客户区（WinUI 的内容岛会吃掉 WM_NCHITTEST，光在子类过程里返回 HT* 不生效），拖动 / 双击
+  最大化 / 贴边吸附 / 右键系统菜单 / 四边改大小都交给系统。外观在 `Views/MainWindow.xaml`
+  （1px 外框 + 圆角 8）+ `Controls/WindowCaptionBar.xaml`（最小化左侧是米家登录状态胶囊，
+  再往右三枚窗口按钮，关闭悬停走系统红）。标题栏右侧整块是 `ButtonPanel`，命中测试整块排除在
+  拖动区之外，所以新加的按钮放进去就能点、不必再改 `WindowChrome`。
+- **窗口默认居中打开**：落位一律走 `Services/WindowPlacement.cs`（按显示器工作区居中），
+  不要依赖系统给的默认位置，也不要再加独立浮层窗口。
+- **发布产物随包 MiSmartShare 原生宿主**：互联的 Thrift 宿主 `MiSmartShareHost.exe` 连同它的
+  本地依赖，按 `build/smartshare-assets.proj` 清单**直接复制**进产物的 `smartshare/`；源目录是
+  `_re/XiaomiPCManager/6.0.0.39/MiSmartShare`（不入库，可用 `-p:MiHomeSmartShareSourceDir` 覆盖），
+  目录不存在时整段跳过。清单是 PE import 闭包，依赖变了要用
+  `tools/collect-smartshare-files.py` 重算，别手改；运行时优先用随包宿主
+  （`SmartShareHostLocator` → `SmartShareHostLauncher`），没有随包再走电脑管家的 `LaunchHosts`。
 
 ## 4. 构建与测试
 

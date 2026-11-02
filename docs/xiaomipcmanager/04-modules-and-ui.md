@@ -115,7 +115,7 @@ PadShare 还有"边缘协同（Edge）"和"教学页（Teaching）"两个独立�
 - **`WebViewService.cs`（143 KB）**：JS 方法分发（`HandleJsRequest`/`HandleJsQuery`）、图标资源虚拟路径
   （`mi://service_center/{system_accelerate,rubbish_cleanup,function_key}/icons/*`）、埋点、隐私 gate。
 - **`AccountService.cs` / `IotService.cs` / `TelephoneCooperationService.cs`**：账号与 IoT 走 `mi_pc_business_thrift`；
-  通话协作走 `smartshare.telephoneCooperation.*`。
+  通话协作走 `smartshare.telephoneCooperation.*`。账号登录链路的完整还原（含 MiService / `MiUserLogon.exe`）见 [10](10-login-chain.md)。
 - **`ApplicationSideActionService.cs`（16 KB）+ Mapper/Handler/ResultBuilder 4 件套**：把网页里的"快捷动作"
   （清理/加速/功能键图标）落到本地执行 —— 这是 WebView 与系统工具之间的桥。
 

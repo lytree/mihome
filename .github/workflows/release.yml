@@ -3,7 +3,7 @@ name: Release
 # 打 tag 即发布：v1.2.3 / v1.2.3-rc.1
 #   1. prepare  解析 tag → 版本号（tag 是唯一真相，Directory.Build.props 只作参考）
 #   2. verify   先跑全量测试，红了就不发
-#   3. binaries 五个 RID 各出一份自包含 CLI；Win/Linux 各出一份自包含 Web
+#   3. binaries 五个 RID 各出一份自包含 CLI；desktop 另出 win-x64 桌面端（各自独立发布）
 #   4. release  统一打包（tar.gz / zip）、打 nupkg、生成校验和、创建 GitHub Release
 #
 # 构建与打包一律走 build/build.cs（与本地同一条命令），版本用 --app-version 注入。
@@ -77,11 +77,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: win-x64, os: windows-latest, web: true }
-          - { rid: linux-x64, os: ubuntu-latest, web: true }
-          - { rid: linux-arm64, os: ubuntu-latest, web: false }
-          - { rid: osx-arm64, os: macos-latest, web: false }
-          - { rid: osx-x64, os: macos-latest, web: false }
+          - { rid: win-x64, os: windows-latest }
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-latest }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-latest }
     steps:
       - uses: actions/checkout@v4
 
@@ -113,39 +113,38 @@ jobs:
             exit 1
           fi
 
-      - name: 发布 Web
-        if: matrix.web
-        shell: bash
-        run: >
-          dotnet run build/build.cs -- --target=PublishWeb
-          --runtime=${{ matrix.rid }}
-          --app-version=${{ needs.prepare.outputs.version }}
-
-      - name: 检查 Web 发布目录
-        if: matrix.web
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f artifacts/publish/web/wwwroot/index.html
-          test -f artifacts/publish/web/wwwroot/app.js
-          test -f artifacts/publish/web/wwwroot/styles.css
-
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.rid }}
           path: artifacts/publish/cli
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
-        if: matrix.web
+  desktop:
+    name: 发布桌面端（win-x64）
+    needs: [prepare, verify]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
         with:
-          name: web-${{ matrix.rid }}
-          path: artifacts/publish/web
+          dotnet-version: 10.0.x
+
+      # 桌面端不进 sln：WinUI 3 的 XAML 编译器只在 Windows 上可用
+      - name: 发布桌面端
+        run: >
+          dotnet run build/build.cs -- --target=PublishDesktop
+          --app-version=${{ needs.prepare.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-win-x64
+          path: artifacts/publish/desktop
           if-no-files-found: error
 
   release:
     name: 打包并发布
-    needs: [prepare, binaries]
+    needs: [prepare, binaries, desktop]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -181,18 +180,37 @@ jobs:
             fi
           done
 
-          for dir in artifacts/web-*; do
-            rid="${dir#artifacts/web-}"
-            name="mihome-web-${VERSION}-${rid}"
-            mkdir -p "staging/${name}"
-            cp -r "${dir}/." "staging/${name}/"
-            cp LICENSE README.md "staging/${name}/"
-            if [[ "$rid" == win-* ]]; then
-              (cd staging && zip -qr "../dist/${name}.zip" "${name}")
-            else
-              tar -czf "dist/${name}.tar.gz" -C staging "${name}"
-            fi
-          done
+          desktop_dir="artifacts/desktop-win-x64"
+          if [[ ! -f "${desktop_dir}/mihome-desktop.exe" || ! -f "${desktop_dir}/App.xbf" ]]; then
+            echo "::error::桌面端发布产物缺失（mihome-desktop.exe / App.xbf）"
+            exit 1
+          fi
+
+          cat > staging/readme-windows.txt <<EOF
+          MiHome.NET Windows 桌面端 ${VERSION}
+
+          本包是桌面端独立发布包，文件直接位于压缩包根目录。
+          本地一体化构建（CLI + 桌面端）走：
+          dotnet run build/build.cs -- --target=PublishWindows
+
+          运行要求：
+          - Windows 10 1809 或更高版本（x64）
+          - .NET 10 桌面运行时
+          - Windows App Runtime 2.6
+
+          设备互联 / 妙享桌面 / 屏幕镜像 / Miracast：
+          - H.264、Miracast RTSP 等原生编解码与传输不随本包分发；
+            需要另行安装「小米互联服务 HyperConnect」或「小米电脑管家」。
+          - 应用启动后自动探测其原生宿主；未安装时回退到进程内服务，
+            界面仍可操作，但不会真正连接设备或显示投屏画面。
+          EOF
+
+          desktop_name="mihome-desktop-${VERSION}-win-x64"
+          mkdir -p "staging/${desktop_name}"
+          cp -r "${desktop_dir}/." "staging/${desktop_name}/"
+          cp LICENSE "staging/${desktop_name}/"
+          cp staging/readme-windows.txt "staging/${desktop_name}/README-WINDOWS.txt"
+          (cd staging && zip -qr "../dist/${desktop_name}.zip" "${desktop_name}")
 
           ls -lh dist
 

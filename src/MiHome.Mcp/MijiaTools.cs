@@ -146,7 +146,7 @@ public sealed class MijiaMcpContext : IDisposable
         // 避免未观察的异常
         _ = _loginTask.ContinueWith(static t => _ = t.Exception, TaskScheduler.Default);
 
-        return "二维码已生成，请在2分钟内用米家APP扫码完成登录。\n"
+        return $"二维码已生成，请在{session.Timeout.TotalMinutes:F0}分钟内用米家APP扫码完成登录。\n"
             + $"二维码图片链接: {session.QrImageUrl}\n"
             + "扫码后请调用 login_status 查询登录结果。";
     }
@@ -718,7 +718,7 @@ public static class MijiaTools
 
         new("login",
             "发起米家二维码登录。先尝试刷新 token，失败则生成二维码并在后台等待扫码。"
-            + "返回二维码链接后请用米家APP在2分钟内扫码，再调用 login_status 查询结果。",
+            + "返回二维码链接后请用米家APP扫码（默认 5 分钟内有效），再调用 login_status 查询结果。",
             Schema(),
             async (_, ct) => await context.BeginLoginAsync(ct).ConfigureAwait(false)),
 

@@ -28,8 +28,8 @@ public sealed class DeviceValueEventArgs : EventArgs
 /// 桌面端的设备中枢：把云客户端、通道路由、MIoT-Spec 缓存与场景服务缝合成一个供界面使用的门面。
 /// </summary>
 /// <remarks>
-/// <para>和 <c>MiHome.Web</c> 的 <c>PlatformService</c> 相比，这里没有 ASP.NET 依赖，也不做演示数据，
-/// 只保留桌面窗口真正需要的那几条路径：登录态、设备目录、读值、写值、动作、场景。</para>
+/// <para>桌面窗口只需要这几条路径：登录态、设备目录、读值、写值、动作、场景；
+/// 不装配历史采样、规则引擎与 Webhook 通知。</para>
 /// <para>事件可能来自后台线程（云 MQTT / 局域网友好通道），订阅方负责切回 UI 线程。</para>
 /// </remarks>
 public sealed class DeviceHub : IDisposable
@@ -112,6 +112,24 @@ public sealed class DeviceHub : IDisposable
     /// <summary>凭据文件路径。</summary>
     public string AuthFilePath => Api.AuthFilePath;
 
+    /// <summary>账号昵称（登录响应下发，旧凭据为 <c>null</c>）。</summary>
+    public string? NickName => Api.NickName;
+
+    /// <summary>本地缓存头像路径；未登录或尚未下载时为 <c>null</c>。</summary>
+    public string? AvatarPath { get; private set; }
+
+    /// <summary>账号资料（昵称 / 头像）就绪或清空后触发。</summary>
+    public event EventHandler? ProfileChanged;
+
+    /// <summary>
+    /// 下载账号头像到本地缓存并刷新界面；失败只保留昵称首字占位，不抛异常。
+    /// </summary>
+    public async Task RefreshProfileAsync(bool force = false, CancellationToken cancellationToken = default)
+    {
+        AvatarPath = await Api.DownloadAvatarAsync(force, cancellationToken).ConfigureAwait(false);
+        ProfileChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>应用设置被外部替换后同步一份引用。</summary>
     public void UpdateSettings(AppSettings settings) => Settings = settings;
 
@@ -139,7 +157,9 @@ public sealed class DeviceHub : IDisposable
     public void Logout()
     {
         Api.Logout();
+        AvatarPath = null;
         Reset();
+        ProfileChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>清空设备、规格与通道缓存。</summary>
@@ -561,17 +581,61 @@ public sealed class DeviceHub : IDisposable
         return value;
     }
 
-    /// <summary>挑出值得读取的属性：跳过设备信息，可写优先，最多 20 个。</summary>
+    /// <summary>
+    /// 挑出值得读取的属性：可写的优先，其次是关键传感器（趋势曲线要），最多 20 个。
+    /// </summary>
+    /// <remarks>
+    /// 不「一次读全部」：空调、扫地机的规格动辄上百个属性，批量请求过大会被云端拒绝或超时。
+    /// 关键传感器必须显式列进来，否则温湿度这类只读属性排在 20 个之外，趋势曲线就永远没有点。
+    /// </remarks>
     public static IReadOnlyList<MiotProperty> SelectReadable(MiotSpec spec)
     {
-        return spec.Properties
+        const int Limit = 20;
+        var candidates = spec.Properties
             .Where(p => p.Service.Iid != 1 && p.Readable)
-            .OrderByDescending(p => p.Writable)
-            .ThenBy(p => p.Service.Iid)
+            .OrderBy(p => p.Service.Iid)
             .ThenBy(p => p.Iid)
-            .Take(20)
             .ToList();
+
+        var selected = new List<MiotProperty>(Limit);
+
+        void Take(Func<MiotProperty, bool> predicate)
+        {
+            foreach (var property in candidates)
+            {
+                if (selected.Count >= Limit)
+                {
+                    return;
+                }
+
+                if (!selected.Contains(property) && predicate(property))
+                {
+                    selected.Add(property);
+                }
+            }
+        }
+
+        Take(p => p.Writable);
+        Take(p => Array.IndexOf(SensorPriority, p.Name) >= 0);
+        Take(_ => true);
+
+        return selected;
     }
+
+    /// <summary>趋势曲线上最值得看的只读传感器（读值时优先带上）。</summary>
+    private static readonly string[] SensorPriority =
+    {
+        "temperature",
+        "relative-humidity",
+        "pm2_5",
+        "pm10",
+        "co2",
+        "illuminance",
+        "electrical-power",
+        "power-consumption",
+        "battery-level",
+        "voltage",
+    };
 
     // ---------------------------------------------------------------- 写值
 

@@ -47,7 +47,7 @@
 | `README.md` | 桌面端 / 互联 UI 章节的双应用描述 |
 | `tests/MiHome.Tests/NativeHostTests.cs` | 仅字符串里的安装路径（`"HyperConnect"` 目录名），**不是项目引用，无需改** |
 | `MiHome.sln` | 本来就不含两个 UI 项目，无需改 |
-| `.github/workflows/release.yml` | 不发布任何 UI 应用，无需改 |
+| `.github/workflows/release.yml` | 新增 `desktop` 作业：WinUI 3 桌面端与 CLI 一起发到同一个 Release |
 | `docs/` | `hyperconnect/06-winui3-rewrite.md`、`micontinuity/03-architecture.md`、`PROJECT-SUMMARY.md` 的落点描述 |
 
 ### 2.3 两侧接线差异（合并的关键摩擦点）
@@ -55,7 +55,7 @@
 | 维度 | Desktop | HyperConnect |
 | --- | --- | --- |
 | 组合根 | `App.Current`（实例属性：Settings / Hub / Scheduler / Tray） | `AppServices`（静态：Settings / Notifications / Session / SmartShare / Dispatcher） |
-| 壳结构 | `MainWindow` → `RootFrameHost`(Frame) → `ShellPage`(NavigationView)，登录门控（无凭据先走 `LoginPage`） | `MainWindow` 自带 NavigationView，无登录门控 |
+| 壳结构 | `MainWindow` → `RootFrameHost`(Frame) → `ShellPage`(NavigationView)，登录对话框（无凭据时在主壳上盖一层 `LoginDialog`，关掉即可只用设备互联） | `MainWindow` 自带 NavigationView，无登录门控 |
 | 页面 → 壳 | `App.Current.ShellFrame` / `App.OpenSettings()` | `App.MainWindow?.SelectNav(tag)` / `App.MainWindowHandle` |
 | 主题 | `App.ApplyTheme` + `AccentColorService` + 缩放 | `MainWindow.ApplyThemePreference` + Mica + 自绘标题栏 + Fluent2 令牌（`App.xaml` 265 行） |
 | 崩溃日志 | `AppLog`（滚动文件） | `crash.log`（追加） |
@@ -141,7 +141,9 @@ Desktop 的 `ApplyTheme` / `AccentColorService` / `UiScale` 是超集，沿用�
 - `App` 新增 `WindowHandle`（`WindowNative.GetWindowHandle(Window)`）替换 `App.MainWindowHandle`（文件选择器 `InitializeWithWindow` 与 `MirrorWindowHost` 两处消费）。
 
 ### D6 登录门控放开互联
-互联不依赖米家凭据。`LoginPage` 增加次级按钮「**暂不登录，使用设备互联**」→ `Navigate(ShellPage)` 并 `SelectNav("ihome")`；`DevicesPage` 在 `Hub.HasCredentials == false` 时展示引导去登录的空态卡片（P3 冒烟项）。
+互联不依赖米家凭据。登录不再占满主窗口、也不另开窗口，而是**主壳之上的 `ContentDialog`**：
+启动时无凭据 → `Navigate(ShellPage)` 后再 `App.ShowLogin()` 盖一层对话框，关掉（「暂不登录，只用设备互联」）即 `SelectNav("ihome")` 停在互联概览；`DevicesPage` 在 `Hub.HasCredentials == false` 的
+空态里给「扫码登录」按钮，`SettingsPage` 的凭据卡片也放了同一入口，登录成功后 `ShellPage.RefreshAfterAuthChanged()` 原地重读设备目录。
 
 ### D7 WinAppSDK 版本统一到 2.6.4
 互联代码从 1.8 编译环境迁到 2.6.4，需冒烟的行为差异点：`AppNotificationManager.Register`（非打包场景）、`MicaBackdrop`、`AppWindow.TitleBar` 着色、HWND `SetParent` 嵌入（`MirrorWindowHost`）。`AllowUnsafeBlocks` 若 `WindowInterop` 需要，在 Desktop csproj 打开。

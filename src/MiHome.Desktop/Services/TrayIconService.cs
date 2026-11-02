@@ -4,7 +4,7 @@ namespace MiHome.Desktop.Services;
 
 /// <summary>
 /// 系统托盘图标：用 Win32 <c>Shell_NotifyIcon</c> 挂一个消息窗口，
-/// 左键弹快捷面板、双击回主窗口、右键出菜单。WinUI 3 没有现成托盘控件，这里全是原生调用。
+/// 左键 / 双击都回主窗口，右键出菜单。WinUI 3 没有现成托盘控件，这里全是原生调用。
 /// </summary>
 public sealed class TrayIconService : IDisposable
 {
@@ -29,10 +29,8 @@ public sealed class TrayIconService : IDisposable
     private const uint TpmReturnCmd = 0x0100;
 
     private const int IdOpenMain = 1;
-    private const int IdOpenBoard = 2;
-    private const int IdToggleWidget = 3;
-    private const int IdOpenSettings = 4;
-    private const int IdExit = 5;
+    private const int IdOpenSettings = 2;
+    private const int IdExit = 3;
 
     private const int IdiApplication = 32512;
 
@@ -41,11 +39,8 @@ public sealed class TrayIconService : IDisposable
     private static uint _taskbarCreatedMessage;
 
     private readonly Action _openMain;
-    private readonly Action _openBoard;
-    private readonly Action _toggleWidget;
     private readonly Action _openSettings;
     private readonly Action _exit;
-    private readonly Func<bool> _isWidgetEnabled;
 
     private IntPtr _window;
     private IntPtr _iconLarge;
@@ -57,17 +52,11 @@ public sealed class TrayIconService : IDisposable
     /// <summary>创建托盘图标；失败时 <see cref="IsAvailable"/> 为 <c>false</c>，不影响主窗口。</summary>
     public TrayIconService(
         Action openMain,
-        Action openBoard,
-        Action toggleWidget,
         Action openSettings,
-        Func<bool> isWidgetEnabled,
         Action exit)
     {
         _openMain = openMain;
-        _openBoard = openBoard;
-        _toggleWidget = toggleWidget;
         _openSettings = openSettings;
-        _isWidgetEnabled = isWidgetEnabled;
         _exit = exit;
 
         try
@@ -233,7 +222,7 @@ public sealed class TrayIconService : IDisposable
             switch ((uint)lParam)
             {
                 case WmLButtonUp:
-                    InvokeSafely(_openBoard);
+                    InvokeSafely(_openMain);
                     return IntPtr.Zero;
                 case WmLButtonDblClk:
                     InvokeSafely(_openMain);
@@ -282,9 +271,6 @@ public sealed class TrayIconService : IDisposable
         try
         {
             AppendMenuW(menu, MfString, IdOpenMain, "打开主界面");
-            AppendMenuW(menu, MfString, IdOpenBoard, "快捷控制面板");
-            AppendMenuW(menu, MfString, IdToggleWidget,
-                _isWidgetEnabled() ? "隐藏桌面挂件" : "显示桌面挂件");
             AppendMenuW(menu, MfString, IdOpenSettings, "设置");
             AppendMenuW(menu, MfSeparator, 0, null);
             AppendMenuW(menu, MfString, IdExit, "退出");
@@ -305,12 +291,6 @@ public sealed class TrayIconService : IDisposable
             {
                 case IdOpenMain:
                     InvokeSafely(_openMain);
-                    break;
-                case IdOpenBoard:
-                    InvokeSafely(_openBoard);
-                    break;
-                case IdToggleWidget:
-                    InvokeSafely(_toggleWidget);
                     break;
                 case IdOpenSettings:
                     InvokeSafely(_openSettings);

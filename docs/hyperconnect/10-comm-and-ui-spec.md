@@ -336,14 +336,33 @@ connect() ──成功──► status=1 ──► 可发 login_req / logout_req
 收到 logout_rsp          ──► onLogoutNotify(appId)
 ```
 
-**重写侧的现状与缺口**：`src/MiHome.Desktop` 目前**没有**接入这条管道
-（`grep MiService src/` 只命中 BLE 的 `MiServiceClient`）。因此：
+**重写侧的实现**：`src/MiHome.Interconnect/Hosting/MiServicePipeClient.cs` 按上表逐字节实现
+（`MiServicePipeProtocol` 负责 4 字节 0 头 + 手写 varint 编解码，黄金向量见 `MiServicePipeTests`），
+由 `MiServiceAccountBridge` 统一驱动：
 
-- 账号登录/登出走 ②（`interconnect.login` / `interconnect.logout`），只影响互联服务本身的账号态；
-- 系统 MiService 的登录态不会被本重写同步（原版会同步）。
-- 若要补齐：新增一个 `MiServicePipeClient`（4 字节 0 头 + 手写 varint 编码即可，无第三方 protobuf 依赖），
-  在 `AppServices.InitializeAsync` 里启动，在 `interconnect.accountChanged` 后按状态发 `login_req` / `logout_req`。
-  协议侧不需要动，纯增量。
+- 账号有两个入口（米家扫码登录、`interconnect.login`），**都只经账号门面**上报，不各自碰管道；
+- 门面把两路来源合并成「任一已登录即已登录」，只在整体状态变化时发 `login_req` / `logout_req`，
+  重复状态去重；
+- 管道重连后自动补发一次当前状态（幂等）；
+- 桌面端接线：`App.OnLoggedIn` / `App.SignOut`（米家）、`InterconnectSettingsViewModel` 登录登出
+  与 `interconnect.accountChanged` 事件（互联）、启动时按本地凭据与 `getAccountStatus` 各对齐一次；
+- 可见性：启动写一行 `app.log`（已启动 / 已连接 / 未连接原因），设置页「设备互联 → 账号」卡片实时显示
+  `系统账号通道：已连接 · 未连接（原因）· 当前平台不支持`。
+
+不做的事：系统 MiService 的登录态仍只由本应用单向通知，**不反向读取**（管道没有查询接口）。
+
+**外部广播与回声**（对应原版 `VC` 标志，§10.6.2 末尾的 `setLoginNotifyCallback`）：
+`login_rsp` / `logout_rsp` 若不是本进程刚发出去的请求的回包，就是**其它小米应用**在账号中心 / 商店
+登录登出后 MiService 的广播。门面用 3 秒回声窗口过滤自己的回包，其余通过
+`MiServiceAccountBridge.ExternalNotificationReceived` 交给上层；上层对齐本地账号态：
+`Logout` 广播清掉本机凭据（且不回发 `logout_req`，`AcceptExternalState` 会把记账同步为未登录），
+`Login` 广播刷新账号信息，本机没有凭据时提示扫码补授权。
+
+**账号资料与头像**：扫码确认的轮询响应里直接带 `nickName` / `icon`（原版 `pollQrSession` 的
+`cookies.nickName` / `icon`），客户端存进凭据扩展字段，随 `auth.json` 持久化；头像按魔数
+（PNG / JPEG / GIF / WebP）下载到 `<数据目录>/avatars/<userId>.<ext>`，二次启动命中缓存不再联网，
+下载失败回退「渐变底 + 昵称首字」占位。标题栏登录胶囊已登录时显示圆形头像 + 昵称，
+点击弹账号面板（账号设置 / 退出登录），未登录保持点击扫码。
 
 ### 10.6.3 MiHome.Ble 的 Mi Service GATT 调用
 
@@ -451,7 +470,7 @@ PERMISSION_REQUIRED / NATIVE_OPERATION_FAILED` 六个。
 | 业务错误 | **不降级、不重试**，错误原文进 `StatusMessage`（避免掩盖真实原因） |
 | 传输层错误 | 抛 `InterconnectException`，退避重连由 `JsonRpcClientLink` / Thrift 连接池负责 |
 | 通知不可用（未打包） | `NotificationService.IsAvailable=false`，只影响系统通知，不影响功能 |
-| 无 MiService 管道 | 原版只本地记录登录态；本重写完全未接入 |
+| 无 MiService 管道 | 记账在本地：门面照常维护账号态，管道连上后补发一次；连不上不影响登录与设备控制 |
 | 无原生服务但要看界面 | `useMockService` / `UseSmartShareMock` 开关强制 Mock |
 
 ---
@@ -460,11 +479,11 @@ PERMISSION_REQUIRED / NATIVE_OPERATION_FAILED` 六个。
 
 | 项 | 现状 |
 | --- | --- |
-| MiService 登录通知管道 | 原版格式已在 §10.6.2 整理，重写**未实现**（登录态不会同步到系统 MiService） |
+| MiService 登录通知管道 | 已接入（§10.6.2）；协议侧只做单向通知，未验证真机 MiService 的 `result` 语义 |
 | `submitFeedback` 载荷 | 逆向未确认字段，界面只保留方法、未伪造参数 |
 | `interconnect.notify.show` 完整 IDL | 只按 `title/body/content/text/message` 宽松读取，缺字段时回退原始 JSON |
 | `interconnect.notify.progress` / `notify.close` | 未消费（手机通知进度条 / 关闭动作） |
-| `settingsChanged` / `networkChanged` / `accountChanged` | 未消费，靠手动刷新 |
+| `settingsChanged` / `networkChanged` / `accountChanged` | 都未做界面增量刷新；`accountChanged` 已接到账号门面（触发一次 `getAccountStatus` 后同步 MiService） |
 | `openFileTransfer` | 实测回 `{accepted:false, reason:"MiDropUI not available"}`，界面未提供入口 |
 | ⑤ 单实例 / ⑥ 本机 HTTP / ⑦ 深链 | 原版有，重写未实现（06 §7 阶段七） |
 | Mi Service GATT 认证 | 未实现（ECDH + 挑战应答），只做身份读取与 token 写入 |

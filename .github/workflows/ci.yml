@@ -2,7 +2,7 @@ name: CI
 
 # 每次提交与 PR 都跑：构建 + 全量测试 + 发布冒烟。
 # 发布冒烟单独一步，是因为「能 build」不等于「能 publish」——
-# wwwroot 没被带进发布目录、单文件模式下少个 native 库，都只有 publish 完才暴露。
+# 单文件模式下少个 native 库只有 publish 完才暴露。
 #
 # 所有构建步骤都走 build/build.cs（Cake.Sdk 单文件脚本），与本地命令完全一致；
 # 它是 file-based app，需要 .NET 10 SDK，所以每个作业都装 10.0.x。
@@ -42,7 +42,7 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'build/build.cs') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      # 还原 → 构建 → node --check → 测试，全在脚本的 Ci 目标里（跨平台，不含 WinUI 3）
+      # 还原 → 构建 → 测试，全在脚本的 Ci 目标里（跨平台，不含 WinUI 3）
       - name: "构建与测试（Cake: --target=Ci）"
         run: dotnet run build/build.cs -- --target=Ci
 
@@ -102,6 +102,10 @@ jobs:
       - name: 构建
         run: dotnet run build/build.cs -- --target=BuildDesktop
 
+      # 「能 build」不等于「能 publish」：XAML 松散文件漏进发布清单时只有 publish 完才暴露
+      - name: 发布冒烟
+        run: dotnet run build/build.cs -- --target=PublishDesktop
+
   publish:
     name: 发布冒烟（linux-x64）
     runs-on: ubuntu-latest
@@ -121,16 +125,3 @@ jobs:
           artifacts/publish/cli/mihome --version
           artifacts/publish/cli/mihome --help > /dev/null
           ls -lh artifacts/publish/cli
-
-      - name: 发布 Web（自包含）
-        run: dotnet run build/build.cs -- --target=PublishWeb --runtime=linux-x64
-
-      # wwwroot 的三个文件脚本里已经校验过，这里再核对可执行文件与体积
-      - name: 发布目录里必须有前端与依赖
-        run: |
-          set -euo pipefail
-          test -f artifacts/publish/web/mihome-web
-          test -f artifacts/publish/web/wwwroot/index.html
-          test -f artifacts/publish/web/wwwroot/app.js
-          test -f artifacts/publish/web/wwwroot/styles.css
-          du -sh artifacts/publish/web artifacts/publish/web/wwwroot

@@ -1,5 +1,6 @@
 using MiHome.Desktop.Services;
 using MiHome.Desktop.Views;
+using MiHome.Interconnect.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -10,9 +11,7 @@ public partial class App : Application
 {
     private MainWindow? _window;
     private TrayIconService? _tray;
-    private BoardWindow? _widgetWindow;
-    private BoardWindow? _quickWindow;
-    private bool _boardEnabledApplied;
+    private LoginDialog? _loginDialog;
 
     /// <summary>创建应用。</summary>
     public App()
@@ -42,6 +41,12 @@ public partial class App : Application
     /// <summary>定时开关服务。</summary>
     public ScheduleService Scheduler { get; private set; } = null!;
 
+    /// <summary>历史采样（设备详情页的趋势曲线）。</summary>
+    public HistorySampler? History { get; private set; }
+
+    /// <summary>自动化规则引擎（属性 / 定时触发 + 动作链）。</summary>
+    public AutomationService Automation { get; private set; } = null!;
+
     /// <summary>主窗口。</summary>
     public MainWindow Window => _window ?? throw new InvalidOperationException("窗口尚未创建");
 
@@ -51,11 +56,11 @@ public partial class App : Application
     /// <summary>设置被修改并落盘后触发（导航入口、缩放、强调色等跟着刷新）。</summary>
     public event EventHandler? SettingsApplied;
 
+    /// <summary>米家登录态变化（扫码登录成功 / 退出登录）后触发，标题栏的登录指示跟着变。</summary>
+    public event EventHandler? AuthChanged;
+
     /// <summary>主壳里的导航 Frame（设备详情页跳转用）。</summary>
     public Frame? ShellFrame { get; set; }
-
-    /// <summary>登录页「暂不登录」进入时，主壳直接停在设备互联概览。</summary>
-    public bool StartOnInterconnect { get; set; }
 
     /// <summary>主窗口句柄（文件选择器、投屏窗口嵌入等 WinRT / Win32 交互用）。</summary>
     public nint WindowHandle
@@ -84,9 +89,25 @@ public partial class App : Application
         Scheduler.Notified += message => _window.DispatcherQueue.TryEnqueue(() => Notify(message));
         Scheduler.Start();
 
+        History = new HistorySampler(Hub, _window.DispatcherQueue);
+        History.Start();
+
+        Automation = new AutomationService(Hub, _window.DispatcherQueue);
+        Automation.Notified += message => _window.DispatcherQueue.TryEnqueue(() => Notify(message));
+        Automation.Start();
+
         // 互联域的组合根：必须在任何互联页面创建之前初始化
         AppServices.Initialize(Settings, _window.DispatcherQueue);
         _ = StartInterconnectAsync();
+
+        // 账号态统一从这一处进系统 MiService：启动时先按本地凭据同步一次，之后由登录 / 登出驱动
+        SyncAccount(MiAccountSource.Mijia, Hub.HasCredentials);
+
+        // 已登录的话头像走本地缓存，命中就不发网络请求
+        if (Hub.HasCredentials)
+        {
+            _ = RefreshProfileAsync();
+        }
 
         ApplyTheme(Settings.Theme);
         ApplyVisualSettings();
@@ -95,21 +116,16 @@ public partial class App : Application
 
         _tray = new TrayIconService(
             ShowMainWindow,
-            ToggleQuickPanel,
-            ToggleWidget,
             OpenSettings,
-            () => Settings.BoardEnabled,
             ExitApplication);
 
-        // 有凭据就直接进主界面，让设备页自己去校验 token；没有就走扫码
-        var startPage = Hub.HasCredentials ? typeof(ShellPage) : typeof(LoginPage);
-        _window.RootFrameHost.Navigate(startPage);
-        AppLog.Write($"已导航到 {startPage.Name}");
+        // 先起主壳，再按需盖一层扫码对话框：米家账号是可选门，不登录也能用设备互联
+        _window.RootFrameHost.Navigate(typeof(ShellPage));
+        AppLog.Write("已导航到主壳");
 
-        if (Settings.BoardEnabled)
+        if (!Hub.HasCredentials)
         {
-            ShowBoard(widget: true);
-            _boardEnabledApplied = true;
+            ShowLoginWhenLoaded();
         }
 
         if (Settings.CheckUpdatesOnStartup)
@@ -139,9 +155,9 @@ public partial class App : Application
     {
         Hub.UpdateSettings(Settings);
         SettingsStore.Save(Settings);
+        History?.ApplySettings();
         ApplyTheme(Settings.Theme);
         ApplyVisualSettings();
-        ApplyBoardSettings();
         SettingsApplied?.Invoke(this, EventArgs.Empty);
     }
 
@@ -152,38 +168,10 @@ public partial class App : Application
         AccentColorService.Apply(Settings.AccentColor);
     }
 
-    /// <summary>显示或收起桌面挂件，并同步透明度 / 置顶。</summary>
-    public void ApplyBoardSettings()
-    {
-        if (!Settings.BoardEnabled)
-        {
-            _widgetWindow?.HideWindow();
-            _boardEnabledApplied = false;
-            return;
-        }
-
-        // 只在「刚开启」时重新显示，避免拖透明度滑块时反复抢焦点
-        if (!_boardEnabledApplied || _widgetWindow is null)
-        {
-            ShowBoard(widget: true);
-            _boardEnabledApplied = true;
-            return;
-        }
-
-        _widgetWindow.ApplySettings(Settings);
-    }
-
     /// <summary>从托盘 / 挂件回到主窗口。</summary>
     public void ShowMainWindow()
     {
         _window?.RestoreFromTray();
-    }
-
-    /// <summary>托盘菜单：显示 / 隐藏桌面挂件。</summary>
-    public void ToggleWidget()
-    {
-        Settings.BoardEnabled = !Settings.BoardEnabled;
-        ApplySettings();
     }
 
     /// <summary>托盘菜单：回到主窗口并打开设置页。</summary>
@@ -197,50 +185,15 @@ public partial class App : Application
         }
     }
 
-    /// <summary>托盘左键：快捷面板已打开就收起，否则在鼠标位置弹出。</summary>
-    public void ToggleQuickPanel()
-    {
-        if (_quickWindow?.IsVisible == true)
-        {
-            _quickWindow.HideWindow();
-            return;
-        }
-
-        ShowBoard(widget: false);
-    }
-
-    /// <summary>打开快捷面板或桌面挂件。</summary>
-    public void ShowBoard(bool widget)
-    {
-        if (_window is null)
-        {
-            return;
-        }
-
-        var target = widget ? _widgetWindow : _quickWindow;
-        if (target is null)
-        {
-            target = new BoardWindow(Hub, Settings, _window.DispatcherQueue, widget);
-            if (widget)
-            {
-                _widgetWindow = target;
-            }
-            else
-            {
-                _quickWindow = target;
-            }
-        }
-
-        target.ApplySettings(Settings);
-        target.ShowWindow(atCursor: !widget);
-    }
-
     /// <summary>退出应用：先摘托盘、回收互联服务，再允许主窗口真正关闭。</summary>
     public void ExitApplication()
     {
         AppLog.Write("用户退出应用");
         _tray?.Dispose();
         _tray = null;
+
+        History?.Dispose();
+        Automation?.Dispose();
 
         try
         {
@@ -252,14 +205,12 @@ public partial class App : Application
             AppLog.Error("回收互联服务失败", ex);
         }
 
-        _widgetWindow?.Close();
-        _quickWindow?.Close();
         _window?.AllowClose();
         _window?.Close();
         Exit();
     }
 
-    /// <summary>连接互联会话；原生宿主不可用时按设置回退 Mock，失败只记日志不阻断界面。</summary>
+    /// <summary>连接互联会话；原生宿主不可用时按设置回退进程内服务，失败只记日志不阻断界面。</summary>
     private static async Task StartInterconnectAsync()
     {
         try
@@ -323,11 +274,172 @@ public partial class App : Application
     /// <summary>在窗口底部弹一条提示。</summary>
     public void Notify(string message, bool error = false) => _window?.ShowNotification(message, error);
 
-    /// <summary>退出登录并回到扫码页。</summary>
+    /// <summary>退出登录：清掉本机凭据、让设备页按空账号重读，再弹扫码对话框。</summary>
     public void SignOut()
     {
         Hub.Logout();
-        ShellFrame = null;
-        _window?.RootFrameHost.Navigate(typeof(LoginPage));
+        SyncAccount(MiAccountSource.Mijia, false);
+        AuthChanged?.Invoke(this, EventArgs.Empty);
+
+        if (ShellFrame?.Content is ShellPage shell)
+        {
+            shell.RefreshAfterAuthChanged();
+        }
+
+        ShowLogin();
+    }
+
+    /// <summary>弹出扫码登录对话框；已经有一个在显示时不再叠第二层。</summary>
+    /// <param name="skipToInterconnect">关掉对话框（暂不登录）后是否落到设备互联概览，只有启动时的门控这么做。</param>
+    public void ShowLogin(bool skipToInterconnect = false)
+    {
+        if (_loginDialog is not null || _window?.Content?.XamlRoot is not { } xamlRoot)
+        {
+            return;
+        }
+
+        var dialog = new LoginDialog { XamlRoot = xamlRoot };
+        _loginDialog = dialog;
+
+        dialog.Closed += (_, _) =>
+        {
+            _loginDialog = null;
+
+            // 「暂不登录」：启动时直接停在设备互联概览；从设置 / 设备页主动打开的就不动当前页面
+            if (!dialog.LoggedIn && skipToInterconnect)
+            {
+                SelectNav("ihome");
+            }
+        };
+
+        _ = ShowLoginDialogAsync(dialog);
+    }
+
+    /// <summary>ShowAsync 失败时别把异常丢到未处理通道上。</summary>
+    private async Task ShowLoginDialogAsync(LoginDialog dialog)
+    {
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            _loginDialog = null;
+            AppLog.Error("打开登录对话框失败", ex);
+            Notify($"打开登录对话框失败：{ex.Message}", error: true);
+        }
+    }
+
+    /// <summary>扫码登录成功后按新凭据重读设备目录。</summary>
+    public void OnLoggedIn()
+    {
+        AppLog.Write("米家账号登录成功");
+        SyncAccount(MiAccountSource.Mijia, true);
+        _ = RefreshProfileAsync();
+        AuthChanged?.Invoke(this, EventArgs.Empty);
+
+        if (ShellFrame?.Content is ShellPage shell)
+        {
+            shell.RefreshAfterAuthChanged();
+        }
+    }
+
+    /// <summary>
+    /// 把某一路账号态交给统一门面（它会去重、合并两路来源，再决定是否通知系统 MiService）。
+    /// 失败只记日志：账号管道断了不该影响登录界面。
+    /// </summary>
+    private static void SyncAccount(MiAccountSource source, bool signedIn) => _ = SyncAccountAsync(source, signedIn);
+
+    /// <summary>后台拉一次账号头像（命中本地缓存就不联网）。</summary>
+    private async Task RefreshProfileAsync()
+    {
+        try
+        {
+            await Hub.RefreshProfileAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // 头像只是锦上添花，失败回退昵称首字
+            AppLog.Error("加载账号头像失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 系统账号在别处（账号中心 / 商店）登录或登出后，按 MiService 的广播对齐本地：
+    /// 登出直接清凭据；登录时本地若没有凭据（token 不在本机）就提示扫码授权。
+    /// </summary>
+    public void HandleMiServiceAccountBroadcast(MiServiceNotification kind)
+    {
+        if (kind == MiServiceNotification.Logout)
+        {
+            // 外部已经登出，门面记账同步为 false，避免我们再把 logout_req 打回去
+            AppServices.Accounts.AcceptExternalState(MiServiceNotification.Logout);
+            if (Hub.HasCredentials)
+            {
+                Hub.Logout();
+                AppLog.Write("已按 MiService 广播退出米家账号");
+            }
+
+            AuthChanged?.Invoke(this, EventArgs.Empty);
+            if (ShellFrame?.Content is ShellPage shell)
+            {
+                shell.RefreshAfterAuthChanged();
+            }
+
+            return;
+        }
+
+        if (kind != MiServiceNotification.Login)
+        {
+            return;
+        }
+
+        if (!Hub.HasCredentials)
+        {
+            // 系统里登录了，但本机没有这条账号的 token：只能扫码补授权
+            Notify("检测到系统账号已登录，请扫码完成本机授权");
+            ShowLogin();
+            return;
+        }
+
+        AppLog.Write("已按 MiService 广播同步账号态");
+        _ = RefreshProfileAsync();
+        _ = Hub.EnsureLoadedAsync(force: true);
+        AuthChanged?.Invoke(this, EventArgs.Empty);
+        if (ShellFrame?.Content is ShellPage refreshed)
+        {
+            refreshed.RefreshAfterAuthChanged();
+        }
+    }
+
+    private static async Task SyncAccountAsync(MiAccountSource source, bool signedIn)
+    {
+        try
+        {
+            await AppServices.Accounts.ReportAsync(source, signedIn).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"同步账号态到 MiService 失败（{source} / {signedIn}）", ex);
+        }
+    }
+
+    /// <summary>等根 Frame 进到可视树（ContentDialog 需要 XamlRoot）再弹登录对话框。</summary>
+    private void ShowLoginWhenLoaded()
+    {
+        var frame = _window!.RootFrameHost;
+        if (frame.XamlRoot is not null)
+        {
+            ShowLogin(skipToInterconnect: true);
+            return;
+        }
+
+        void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            frame.Loaded -= OnLoaded;
+            ShowLogin(skipToInterconnect: true);
+        }
+
+        frame.Loaded += OnLoaded;
     }
 }

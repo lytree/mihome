@@ -23,14 +23,7 @@ public sealed class SettingsService
     /// <summary>互联设备历史文件路径（跟随统一数据目录）。</summary>
     public string DeviceHistoryPath => Path.Combine(SettingsStore.DataDirectory, "device-history.json");
 
-    /// <summary>不连接原生宿主，直接使用内存 Mock。</summary>
-    public bool UseMockService
-    {
-        get => Data.UseMockService;
-        set => Update(d => d.UseMockService = value);
-    }
-
-    /// <summary>原生宿主不可用时是否自动回退到 Mock。</summary>
+    /// <summary>原生宿主不可用时是否自动回退到进程内服务。</summary>
     public bool AllowMockFallback
     {
         get => Data.AllowMockFallback;
@@ -90,14 +83,7 @@ public sealed class SettingsService
         set => Update(d => d.RememberedDeviceId = value);
     }
 
-    /// <summary>电脑管家互联后端直接使用 Mock。</summary>
-    public bool UseSmartShareMock
-    {
-        get => Data.UseSmartShareMock;
-        set => Update(d => d.UseSmartShareMock = value);
-    }
-
-    /// <summary>电脑管家管道不可用时是否自动回退到 Mock。</summary>
+    /// <summary>电脑管家管道不可用时是否自动回退到进程内服务。</summary>
     public bool AllowSmartShareMockFallback
     {
         get => Data.AllowSmartShareMockFallback;

@@ -108,6 +108,44 @@ public sealed partial class SmartShareGateway
             new JsonObject { ["closeWindow"] = closeWindow },
             cancellationToken);
 
+    /// <summary>
+    /// 打开妙享桌面（<c>desktop.open</c>，A 级）。参数 <c>{deviceId, source}</c>，
+    /// <c>deviceId</c> 必填，<c>source</c> 是发起方标识。
+    /// </summary>
+    public Task<bool> OpenDesktopAsync(
+        string deviceId,
+        string source = "mihome",
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        return InvokeOkAsync(
+            SmartShareMethods.DesktopOpen,
+            new JsonObject { ["deviceId"] = deviceId, ["source"] = source },
+            cancellationToken);
+    }
+
+    /// <summary>关闭妙享桌面（<c>desktop.close</c>，A 级：<c>{deviceId}</c>）。</summary>
+    public Task<bool> CloseDesktopAsync(string deviceId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        return InvokeOkAsync(
+            SmartShareMethods.DesktopClose,
+            new JsonObject { ["deviceId"] = deviceId },
+            cancellationToken);
+    }
+
+    /// <summary>某台设备当前是否正在屏幕协同（<c>desktop.isDeviceScreenShare</c>，A 级：<c>{deviceId}</c>）。</summary>
+    public async Task<bool> IsDesktopScreenShareAsync(string deviceId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        var result = await _backend.InvokeAsync(
+            SmartShareMethods.DesktopIsOpen,
+            new JsonObject { ["deviceId"] = deviceId },
+            cancellationToken).ConfigureAwait(false);
+
+        return SmartShareJson.ReadToggle(result, "isDeviceScreenShare", "open", "screenShare", "result");
+    }
+
     /// <summary>设置妙享桌面标题栏是否展示（A 级：WebView 发 <c>{show}</c>）。</summary>
     public Task<bool> SetDesktopTitleStateAsync(bool show, CancellationToken cancellationToken = default)
         => InvokeOkAsync(

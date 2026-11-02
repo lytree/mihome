@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using MiHome.Interconnect.Protocol;
+
 using MiHome.Interconnect.SmartShare.Thrift;
 
 namespace MiHome.Interconnect.SmartShare;

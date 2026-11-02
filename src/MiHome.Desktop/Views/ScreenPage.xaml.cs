@@ -20,7 +20,8 @@ public sealed partial class ScreenPage : Page
         ViewModel = new ScreenViewModel();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        _ = ViewModel.RefreshAsync();
+        // 页面构造时会话可能尚未连上，放到 Loaded 之后（窗口与互联服务已就绪）再刷新
+        Loaded += (_, _) => _ = ViewModel.RefreshAsync();
     }
 
     public ScreenViewModel ViewModel { get; }
@@ -55,8 +56,6 @@ public sealed partial class ScreenPage : Page
     }
 
     private void OnMirrorStateChanged(MirrorHostState state) => ViewModel.UpdateMirrorStatus(state);
-
-    private async void OnSendBackKeyClick(object sender, RoutedEventArgs e) => await ViewModel.SendBackKeyAsync();
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

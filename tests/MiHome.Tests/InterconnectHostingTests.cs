@@ -245,6 +245,30 @@ public class InterconnectHostingTests
     }
 
     [Fact]
+    public async Task MockServer_SharedDesktopRoundTripsStatus()
+    {
+        await using var mock = new MockInterconnectServer();
+        await mock.StartAsync();
+        await using var client = mock.CreateClient();
+        await client.ConnectAsync();
+
+        // 妙享桌面页依赖回读状态刷新 UI：打开 / 激活 / 断开后必须能读到对应状态
+        Assert.Equal("closed", (await client.GetSharedDesktopStatusAsync())!.Status);
+
+        var opened = await client.OpenSharedDesktopAsync("mock-xiaomi-15");
+        Assert.True(opened!.Accepted);
+        Assert.Equal("open", (await client.GetSharedDesktopStatusAsync())!.Status);
+
+        var activated = await client.ActivateSharedDesktopAsync();
+        Assert.True(activated!.Accepted);
+        Assert.Equal("active", (await client.GetSharedDesktopStatusAsync())!.Status);
+
+        var disconnected = await client.DisconnectSharedDesktopAsync("user");
+        Assert.True(disconnected!.Accepted);
+        Assert.Equal("closed", (await client.GetSharedDesktopStatusAsync())!.Status);
+    }
+
+    [Fact]
     public async Task MockServer_SwitchDevicePushesDeviceListChanged()
     {
         await using var mock = new MockInterconnectServer();

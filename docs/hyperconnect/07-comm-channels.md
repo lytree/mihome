@@ -172,7 +172,7 @@ HyperConnect 里"通讯"不止一条线。这份文档把**所有进程间/跨�
 | 原生宿主未握手 | 任何请求回 `-32600 Handshake required`；握手超时＝`timeoutMs`（互联取 `COMMAND_MS = 30 s`） |
 | 客户端 ID 重名 | 旧会话被踢；若旧会话已握手且是保留 ID（`continuity-runtime` / `xiaoai-host`）→ `-32600 Reserved client ID in use` 并断开 |
 | 协议版本不一致 | 只打 warn，不拒绝 |
-| 无 MiService 管道 | 登录状态改为本地记录，不再通知系统 |
+| 无 MiService 管道 | 账号态记在本地，连接恢复后补发一次；不影响登录与设备控制 |
 | 调试/演示 | `interconnect:emitFileTransferMock` 需显式开启，否则回 `INVALID_PARAMS`（"file transfer mock is disabled"） |
 | 深链未注册或被降权 | `setAsDefaultProtocolClient` 返回 false 只写日志，不阻断启动；此时通知中心点击不会回到应用 |
 | 深链内容非法 | 静默丢弃（scheme 不在白名单 / host 未知 / JSON 坏 / 文件不存在），只在日志留 `routeProtocolUrl` 相关 warn |

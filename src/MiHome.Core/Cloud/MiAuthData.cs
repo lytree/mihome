@@ -54,6 +54,37 @@ public sealed class MiAuthData
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Additional { get; set; }
 
+    /// <summary>强类型字段的 JSON 名称：扩展字典里不允许再出现同名键。</summary>
+    internal static readonly HashSet<string> ReservedNames = new(StringComparer.Ordinal)
+    {
+        "ua",
+        "deviceId",
+        "pass_o",
+        "ssecurity",
+        "userId",
+        "cUserId",
+        "serviceToken",
+        "passToken",
+        "psecurity",
+        "nonce",
+        "expireTime",
+        "saveTime",
+    };
+
+    /// <summary>清掉与强类型字段同名的扩展条目（旧凭据文件里 cookie 曾把同名键写重）。</summary>
+    internal void NormalizeExtras()
+    {
+        if (Additional is null || Additional.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var key in Additional.Keys.Where(ReservedNames.Contains).ToArray())
+        {
+            Additional.Remove(key);
+        }
+    }
+
     /// <summary>过期时间。</summary>
     [JsonIgnore]
     public DateTimeOffset? ExpiresAt => ExpireTime is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;

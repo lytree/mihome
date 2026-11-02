@@ -69,6 +69,21 @@ public sealed class AppSettings
     /// <summary>定时开关规则。</summary>
     public List<ScheduleRule> Schedules { get; set; } = new();
 
+    /// <summary>自动化规则（属性触发 / 定时触发 + 动作链）。</summary>
+    public List<AutomationRule> Automations { get; set; } = new();
+
+    /// <summary>规则命中通知（Webhook）。</summary>
+    public WebhookSettings Webhook { get; set; } = new();
+
+    /// <summary>是否做历史采样（设备详情页的趋势曲线靠它）。</summary>
+    public bool HistoryEnabled { get; set; } = true;
+
+    /// <summary>历史采样间隔（分钟，1–60）。</summary>
+    public int HistoryIntervalMinutes { get; set; } = 5;
+
+    /// <summary>历史保留天数（1–90）。</summary>
+    public int HistoryDays { get; set; } = 7;
+
     /// <summary>上次停留的房间标签。</summary>
     public string? LastRoom { get; set; }
 
@@ -92,18 +107,6 @@ public sealed class AppSettings
 
     /// <summary>关闭窗口时最小化到托盘而不是退出。</summary>
     public bool MinimizeToTray { get; set; } = true;
-
-    /// <summary>启用桌面挂件（随应用启动自动显示）。</summary>
-    public bool BoardEnabled { get; set; }
-
-    /// <summary>挂件不透明度（20–100）。</summary>
-    public int BoardOpacity { get; set; } = 90;
-
-    /// <summary>挂件是否置顶。</summary>
-    public bool BoardTopMost { get; set; } = true;
-
-    /// <summary>挂件上显示的设备 id（空表示自动取前 12 台可控设备）。</summary>
-    public List<string> BoardDeviceIds { get; set; } = new();
 
     /// <summary>窗口宽度。</summary>
     public double WindowWidth { get; set; } = 1180;

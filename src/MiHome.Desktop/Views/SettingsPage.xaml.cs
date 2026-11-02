@@ -62,8 +62,6 @@ public sealed partial class SettingsPage : Page
 
     private void OnResetRoomOrderClick(object sender, RoutedEventArgs e) => ViewModel.ResetRoomOrder();
 
-    private void OnOpenBoardClick(object sender, RoutedEventArgs e) => ViewModel.OpenBoard();
-
     private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
     {
         await ViewModel.CheckForUpdatesAsync();
@@ -126,6 +124,9 @@ public sealed partial class SettingsPage : Page
             ViewModel.Status = $"打不开目录：{ex.Message}";
         }
     }
+
+    /// <summary>扫码登录：和启动时同一层对话框，不切页也不开新窗口。</summary>
+    private void OnSignInClick(object sender, RoutedEventArgs e) => App.Current.ShowLogin();
 
     private async void OnSignOutClick(object sender, RoutedEventArgs e)
     {

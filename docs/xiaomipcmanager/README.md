@@ -32,6 +32,7 @@
 | [07-verification-plan.md](07-verification-plan.md) | **未决项验证计划**：7 条未决项 × 可验证性、目录漂移门禁（P-1）、阶段与工作量、逐项判据、工具/里程碑/风险、**静态与运行期证据账（§7.9，R-1～R-21）** |
 | [08-v1-v2-execution-report.md](08-v1-v2-execution-report.md) | **V1/V2 执行报告**：HC 驱动来源（三层穷举 + 本机驱动仓库逐字节比对 + `setupapi.dev.log` 安装链原文 → H1/H2 排除、H4 收敛为唯一实现方）、`mi_pc_iot_thrift` 全量扫描（→ "客户端孤儿端点"）、**交互触发段三态快照 + RPC 探针 + `padExtension` 桩定位（§8.2.4）**、运行时管道/服务/设备快照、未完成项与复算命令 |
 | [09-v5-v6-v7-execution-report.md](09-v5-v6-v7-execution-report.md) | **V5/V6/V7 执行报告**：写类等价性三目标探针（native 24/24 `-32601`、重写 26/27 一致、1 条 `system.*` 偏差）、`params` 覆盖度精确化（177/273）、`xpmcli` 21 条命令、事件字段 157/69、`*Wrapper` 125 个、路由 18/7/14、`svrc` 归类、剪贴板 9 订阅 |
+| [10-login-chain.md](10-login-chain.md) | **登录（账号 / SSO）链路**：`request_login` → `mi_pc_business_thrift` → `XiaomiHost` + `SvrCModule::MiscModule` → `\\.\pipe\B582BD8E-…` → MiService `AIotExService` → `MiUserLogon.exe`（CEF `sso.pc.mi.com`）；含结果字段、令牌落盘、事件推送与 HyperConnect 差异 |
 
 逆向明细（可复算）：
 
@@ -61,6 +62,8 @@
 | `_re/XiaomiPCManager/08-dynamic/v1-interactive/` | 交互触发段产物：三态快照 `b1..b3-*`、`hc-probe-*.json`、`hc-log-20261101-launch.txt`、`setupapi-xiaomi-driver-20261101.txt`、`registry-mi-20261101.txt` |
 | `_re/XiaomiPCManager/08-static/params-coverage.csv` | V6：346 行 `smartshare.*` 调用点（方法/域/参数键/参数形态/返回解析/文件:行） |
 | `_re/XiaomiPCManager/08-static/params-coverage-cli-vs-decompile.csv` | V6：19 个方法的 CLI schema 与反编译参数键逐条比对（含 4 条 `netcollab` 键名冲突） |
+| `_re/XiaomiPCManager/08-static/webview-params-coverage.csv` | V8：273 行 WebView 前端（`main.js`）参数覆盖（是否进包 / ip() 调用次数 / 参数键） |
+| `_re/XiaomiPCManager/08-static/webview-vs-csharp-crosscheck.csv` | V8：前端参数键与 C# 反编译侧（`params-coverage.csv`）逐方法对照 + 判定（0 个键名冲突） |
 | `_re/XiaomiPCManager/08-static/event-fields.csv` | V7-1：157 个事件的负载字段（行内 `Read*` + `*Protocol` 字段） |
 | `_re/XiaomiPCManager/08-static/wrapper-methods.csv` | V7-3：125 个 `*Wrapper` 的类型形态/公开成员/域猜测 |
 | `_re/XiaomiPCManager/08-static/webview-routes.csv` | V7-4：18 个路由常量、7 个顶层路由入口、重定向目标 |

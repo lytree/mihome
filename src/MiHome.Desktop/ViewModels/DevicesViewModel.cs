@@ -26,7 +26,7 @@ public sealed class DevicesViewModel : ObservableObject
         Devices = [];
         _session.EventReceived += OnEvent;
 
-        // 页面先于会话初始化创建：连上之后（含回退 Mock）再拉一次设备列表，否则首屏永远是空的
+        // 页面先于会话初始化创建：连上之后（含回退内置服务）再拉一次设备列表，否则首屏永远是空的
         _session.StateChanged += OnSessionStateChanged;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);

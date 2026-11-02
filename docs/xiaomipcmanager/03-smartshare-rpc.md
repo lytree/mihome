@@ -364,3 +364,74 @@ CLI 连接时若未连宿主，会先 `ConnectAsync(null, 15s)` 再执行。
 >
 > 本表的逐项验证方案（判据、命令、回写位置）见 [07-verification-plan.md](07-verification-plan.md)
 > §7.3 V2（IoT 宿主）、V5（功能等价性）、V6（`params` 覆盖度）、V7（`xpmcli` 语法与事件字段）。
+
+## 3.12 WebView 前端参数交叉核对（V8，2026-11-02）
+
+§3.5 / §3.11 的 `params` 覆盖度来自 **C# 反编译侧**（`params-coverage.csv`，346 行调用点）。
+但 120 个带参方法里有相当多是 `variable/expr` 形态（参数对象由变量构造，`paramKeys` 为空）静态拿不到键名，
+同时还有 207 个方法 **C# 侧根本没有字面量**（前缀拼接 / 原生常量表驱动）。
+前端（WebView2 承载的 React 单 chunk `dist/static/js/main.js`）是另一份**独立证据源**：它用
+`ip("smartshare.<域>.<动作>", {params})` 桥发 RPC，参数对象在源码里是字面量，可直接抽取。
+
+工具：`06-tools/webview_param_scan.py`（标准库；括号深度感知状态机抽取顶层键；带引号精确匹配避免子串误命中；
+用 `{`/`,` 前置约束排除三元表达式 `? a : b` 的 `a:` 误判）。复算：
+
+```bash
+uv run _re/XiaomiPCManager/06-tools/webview_param_scan.py
+```
+
+产出：`08-static/webview-params-coverage.csv`（273 行：是否进包 / ip() 调用次数 / 参数键）、
+`08-static/webview-vs-csharp-crosscheck.csv`（逐方法两侧对照 + 判定）。
+
+### 3.12.1 覆盖率
+
+| 指标 | 数值 | 占 273 |
+| --- | ---: | ---: |
+| 进前端包（`main.js` 含方法名字面量） | **66** | **24.2%** |
+| 其中带 `ip()` 带参调用（能取到顶层键） | **37** | **13.6%** |
+| 仅 C# / 原生侧调用（前端不出现） | 207 | 75.8% |
+
+> 口径：此前 `missing-methods-webview-snippets.txt`（2026-11-02 早，只扫了 121 个方法的原始 grep 产物）
+> 已被本节的**全量 273 结构化扫描**取代；本节数字以全量扫描为准。
+
+### 3.12.2 与 C# 侧对照结论（关键：0 个键名冲突）
+
+把前端抽到的键与 `params-coverage.csv`（已按方法合并多调用点、`paramKeys` 取并集）对齐：
+
+| 判定 | 数量 | 含义 |
+| --- | ---: | --- |
+| `MATCH` | 18 | 两侧参数键完全一致 |
+| `KEY_MISMATCH` | **0** | **前端与 C# RPC 客户端的参数键零冲突**（无 `netcollab` 式 `devId`/`deviceId` 问题） |
+| `WEBVIEW_REVEALS_KEYS` | 19 | C# 侧为 `variable/expr` 形态取不到键，前端补出实际键（见 3.12.3） |
+| `CSHARP_REVEALS_KEYS` | 1 | 仅 C# 侧有键（`deviceCenter.event.devicesChanged` 是事件名，前端为订阅字符串，非 RPC 带参） |
+| `BOTH_NO_KEYS` | 28 | 两侧都无可见参数键 |
+| `NOT_IN_WEBVIEW` | 207 | 方法不在前端包（仅 C# / 原生调用） |
+
+> 结论：前端能发 RPC 的那批方法，其参数键与 C# 反编译侧**完全自洽**，重写时可直接沿用 §3.5 / V6 的键名；
+> 此前 §3.11 担心的 `netcollab` `devId` 歧义在 WebView 层也确认用的是 `devId`（与 C# 调用点一致），
+> 唯一待裁决点仍是"以 CLI schema 的 `deviceId` 还是 C# 的 `devId` 为准"（见 §9.2.3）。
+
+### 3.12.3 前端补出的 19 组参数键（`WEBVIEW_REVEALS_KEYS`）
+
+这些方法的 C# 侧调用点是 `variable/expr` 形态（`params-coverage.csv` 的 `paramKeys` 为空），
+前端字面量给出了真实键名，可直接并入契约：
+
+| 方法 | 前端参数键 |
+| --- | --- |
+| `desktop.checkShortcut` / `relayBox.clipboardSync.checkShortcut` | `firstKey` · `secondKey` · `state` · `thirdKey` |
+| `desktop.getShortcutKey` / `relayBox.clipboardSync.getShortcutKey` | `state` |
+| `desktop.updateShortcutKey` / `relayBox.clipboardSync.updateShortcutKey` | `firstKey` · `secondKey` · `state` |
+| `desktop.setCanSupportWlan` | `support` |
+| `desktop.setTitleState` | `show` |
+| `featureSettings.setFeature` | `enabled` · `feature` |
+| `miracast.start` | `idhash` · `mode` · `selectWindow` |
+| `miracast.switchMode` | `mode` · `selectWindow` |
+| `padshare.coop.castExit` | `deviceId` |
+| `padshare.coop.dropToPad` | `deviceId` · `projectStatus` |
+| `padshare.coop.getAudioSource` / `getDockerStatus` | `projectStatus` |
+| `padshare.coop.setAudioSource` | `projectStatus` · `usePcAudio` |
+| `padshare.coop.setDockerStatus` | `dockerStatus` · `projectStatus` |
+| `padshare.coop.setPadResolution` | `followPc` |
+| `padshare.mouseTrigger.setSettings` | `on` |
+
+（`08-static/webview-vs-csharp-crosscheck.csv` 第 9 列 `verdict=WEBVIEW_REVEALS_KEYS` 为完整 19 行权威清单。）
