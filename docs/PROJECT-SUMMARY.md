@@ -7,7 +7,7 @@
 
 ## 1. 项目定位
 
-**MiHome.NET** = 米家设备的 .NET 8 客户端库 + 命令行 + MCP Server + Web 管理平台 + WinUI 3 桌面端，
+**MiHome.NET** = 米家设备的 .NET 10 客户端库 + 命令行 + MCP Server + Web 管理平台 + WinUI 3 桌面端，
 外加**小米互联服务（HyperConnect / 电脑管家）「设备互联」层的 C# 重写**。
 
 按 `AGENTS.md`，仓库只有两条产品线，其余一律不实现：
@@ -42,7 +42,7 @@ MiHome/
    └─ XiaomiPCManager/       文件/程序集清单、ilspycmd 反编译、原生字符串、差异 CSV、动态探针
 ```
 
-不进 sln 的 Windows 专用工程：`MiHome.Desktop`（设备控制 + 设备互联合并后的单一应用；`net8.0-windows` + XAML 编译器仅 Windows，
+不进 sln 的 Windows 专用工程：`MiHome.Desktop`（设备控制 + 设备互联合并后的单一应用；`net10.0-windows` + XAML 编译器仅 Windows，
 进了 sln 会让 Linux CI 红；CI 里各设单独作业）。
 
 ---
@@ -128,7 +128,7 @@ MiHome/
    └──────────────────────────────────────────────────────────────────┘      │
                                                                              │
    ┌──────────────────────────────────────────────────────────────────────────▼──┐
-   │ MiHome.Interconnect（互联契约层，net8.0，零第三方依赖，进 sln，跨平台）          │
+   │ MiHome.Interconnect（互联契约层，net10.0，零第三方依赖，进 sln，跨平台）          │
    │ Protocol/ 帧编解码   Rpc/ JSON-RPC 服务端+客户端+类型化客户端                    │
    │ Client/  互传编解码（DeviceIdCodec/FileTransferCodec）、进度归一化、设备历史     │
    │ Hosting/ 原生宿主定位三级回落（NativeHostLocator）与拉起（NativeInterconnectHost）│
@@ -235,7 +235,7 @@ Interconnect 协议与宿主 / FileTransferCodec / NativeHost / SmartShare 五�
 
 | 依赖 | 谁需要 |
 | --- | --- |
-| .NET 8 | 全部类库与应用（Core 仅 BCL，零第三方包） |
+| .NET 10 | 全部类库与应用（Core 仅 BCL，零第三方包） |
 | Windows App Runtime 2.6 | Desktop / HyperConnect（可自包含发布） |
 | Visual Studio UWP 构建任务（AppxPackage） | Desktop PRI 生成；缺失时自动 `EnableCoreMrtTooling=false` 退化为松散 .xbf |
 | QRCoder | 仅 CLI / Desktop 的二维码渲染，不进核心库 |

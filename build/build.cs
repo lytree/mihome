@@ -31,7 +31,7 @@ var artifacts = Argument("artifacts", "./artifacts");
 
 var solution = "./MiHome.sln";
 
-// net8.0-windows + XAML 编译器只在 Windows 上有，桌面端（含设备互联分区）也不在 sln 里
+// net10.0-windows + XAML 编译器只在 Windows 上有，桌面端（含设备互联分区）也不在 sln 里
 var windowsOnlyProjects = new Dictionary<string, string>
 {
     ["BuildDesktop"] = "src/MiHome.Desktop/MiHome.Desktop.csproj",

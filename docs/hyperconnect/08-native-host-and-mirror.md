@@ -43,7 +43,7 @@ WinUI3 (MiHome.HyperConnect)
 - 版本目录按 `Version` 排序取**最高版本**；宿主相对路径 `resources\native-interconnect\win32\MiPcContinuity.exe`
   （实测 win32 下没有 `runtime` 子目录）。
 - 读注册表用 `advapi32` 的 `RegOpenKeyExW` / `RegQueryValueExW` / `RegCloseKey` P/Invoke，
-  **不引入 `Microsoft.Win32.Registry` 包**（`MiHome.Interconnect` 保持 net8.0 零第三方依赖、Linux 可构建），
+  **不引入 `Microsoft.Win32.Registry` 包**（`MiHome.Interconnect` 保持 net10.0 零第三方依赖、Linux 可构建），
   非 Windows 直接返回 null。
 - `NativeHostLocation.MirrorExecutablePath` 给出同目录的 `MiScreenShare.exe`。
 

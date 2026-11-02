@@ -33,7 +33,7 @@
 ## 2. 项目结构
 
 ```
-src/MiHome.Interconnect/          net8.0，零第三方依赖（只依赖 BCL），跨平台可构建
+src/MiHome.Interconnect/          net10.0，零第三方依赖（只依赖 BCL），跨平台可构建
 ├─ Protocol/InterconnectContract.cs   协议常量、方法表、事件表、错误码、管道端点（md5）
 ├─ Protocol/DeviceIdCodec.cs          deviceId 十六进制规范化（原生按 hex 解析、事件回写 8 位小写）
 ├─ Rpc/JsonRpcFraming.cs             4 字节大端长度 + UTF-8 JSON 帧；旧版 {kind,payload} 信封
@@ -59,7 +59,7 @@ src/MiHome.Interconnect/          net8.0，零第三方依赖（只依赖 BCL）
 ├─ SmartShare/Thrift/                 TBinaryProtocol 编解码 + 命名管道传输 + 连接池
 └─ InterconnectException.cs          带错误码的异常（IsRetryable 由错误码表推导）
 
-src/MiHome.Desktop/               net8.0-windows10.0.19041.0，WinUI3 非打包（unpackaged）—— 与设备控制共用同一个应用
+src/MiHome.Desktop/               net10.0-windows10.0.19041.0，WinUI3 非打包（unpackaged）—— 与设备控制共用同一个应用
 ├─ App.xaml(.cs)                    应用入口、窗口句柄、互联组合根（AppServices）初始化
 ├─ Views/ShellPage.xaml(.cs)        NavigationView：设备控制（设备 / 场景）+ 设备互联（概览 / 设备互联 / 互联设备 / 互传 / 妙享桌面 / 屏幕镜像 / 更多协同）+ 设置
 ├─ Mvvm/                            ObservableObject、RelayCommand、AsyncRelayCommand、布尔可见性转换器
@@ -75,8 +75,8 @@ src/MiHome.Desktop/               net8.0-windows10.0.19041.0，WinUI3 非打包�
 ```
 
 两边的关系：`MiHome.Desktop`（互联分区）只额外引用 `MiHome.Interconnect`（契约层不依赖 UI，可单独打包成 nuget）。
-`MiHome.Interconnect` **在 `MiHome.sln` 里**（net8.0，Linux CI 也能构建与跑测试）；
-`MiHome.Desktop` **不进 sln**：`net8.0-windows` + WinAppSDK 构建资产只存在于 Windows，
+`MiHome.Interconnect` **在 `MiHome.sln` 里**（net10.0，Linux CI 也能构建与跑测试）；
+`MiHome.Desktop` **不进 sln**：`net10.0-windows` + WinAppSDK 构建资产只存在于 Windows，
 进 sln 会让 Ubuntu 那条流水线直接红。CI 里单独有一个 `desktop` 作业构建它。
 
 ## 3. 模块映射表

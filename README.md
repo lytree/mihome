@@ -3,7 +3,7 @@
 [![CI](https://github.com/lytree/mihome/actions/workflows/ci.yml/badge.svg)](https://github.com/lytree/mihome/actions/workflows/ci.yml)
 [![Release](https://github.com/lytree/mihome/actions/workflows/release.yml/badge.svg)](https://github.com/lytree/mihome/actions/workflows/release.yml)
 
-米家（Mi Home）设备的 **.NET 8** 客户端库 + 命令行 + MCP Server。
+米家（Mi Home）设备的 **.NET 10** 客户端库 + 命令行 + MCP Server。
 
 - **米家云 API**：二维码登录、Token 静默续期、家庭/设备/场景/耗材、属性读写、动作、统计、小爱音箱
 - **MIoT-Spec**：规格模型、解析、磁盘缓存、参数本地校验、多语言
@@ -70,7 +70,7 @@ dotnet run build/build.cs -- --description        # 列出全部 target
 ```
 
 > `tools/MiHomeDataGen.cs` 是 .NET 10 的 **file-based app**：没有 csproj、不进 sln，
-> 用 `dotnet run tools/MiHomeDataGen.cs` 直接跑。类库本身仍只要求 .NET 8。
+> 用 `dotnet run tools/MiHomeDataGen.cs` 直接跑。类库与脚本的目标框架一致，都要求 .NET 10。
 
 ---
 
@@ -447,7 +447,7 @@ GET  /api/discover?seconds=4      局域网发现（UDP 握手 + mDNS）
 把「窗口 + 托盘 + 挂件」那套 Python 实现换成了 .NET：界面逻辑仍是 MIoT-Spec 驱动，不针对型号写控件。
 
 ```bash
-# 运行（需要 .NET 8+ 运行时与 Windows App Runtime 2.6）
+# 运行（需要 .NET 10+ 运行时与 Windows App Runtime 2.6）
 dotnet run --project src/MiHome.Desktop
 
 # 发布绿色包：把运行时一起带上，拷走即可运行
@@ -497,7 +497,7 @@ dotnet publish src/MiHome.Desktop -c Release -p:WindowsAppSDKSelfContained=true 
   `Microsoft.Build.AppxPackage.dll`）。只装了 dotnet SDK 的机器上没有这些任务，会报 `MSB4062`；
   csproj 里会探测该 DLL 是否存在，不存在就设 `EnableCoreMrtTooling=false` —— XAML 仍编译成 `.xbf`
   松散文件随产物输出，非打包应用照常运行
-- 桌面工程**不进 `MiHome.sln`**：`net8.0-windows` + XAML 编译器只存在于 Windows，
+- 桌面工程**不进 `MiHome.sln`**：`net10.0-windows` + XAML 编译器只存在于 Windows，
   进了 sln 会让 Linux 那条 CI 直接红。CI 里单独有一个 `desktop` 作业在 windows-latest 上构建它
 
 **数据文件**（`%LOCALAPPDATA%\MiHome.NET\desktop`）：
@@ -514,7 +514,7 @@ dotnet publish src/MiHome.Desktop -c Release -p:WindowsAppSDKSelfContained=true 
 
 桌面端左侧导航的「设备互联」分区，是把小米互联服务 HyperConnect 2.0.3.566（Electron 版）
 里「设备互联」那一层用 **C# + WinUI 3** 重写出的原生实现（与设备控制共用同一个窗口、同一份设置与同一个数据目录）。协议与业务语义在
-`src/MiHome.Interconnect`（`net8.0`、零第三方依赖、跨平台可构建）；逆向整理见
+`src/MiHome.Interconnect`（`net10.0`、零第三方依赖、跨平台可构建）；逆向整理见
 [`docs/hyperconnect/`](docs/hyperconnect/README.md)，模块映射表见
 [`06-winui3-rewrite.md`](docs/hyperconnect/06-winui3-rewrite.md)，通讯格式与界面功能对照见
 [`10-comm-and-ui-spec.md`](docs/hyperconnect/10-comm-and-ui-spec.md)。
@@ -756,7 +756,7 @@ dotnet run tools/MiHomeDataGen.cs -- verify
 
 `verify` 会校验结构、计数以及"键里混入了注释"这类历史问题，适合放进 CI。
 
-脚本是 .NET 10 file-based app（单文件、无 csproj），因此**构建类库只需要 .NET 8，改动数据表才需要 .NET 10 SDK**。
+脚本是 .NET 10 file-based app（单文件、无 csproj），**构建类库与改动数据表都只需要 .NET 10 SDK**。
 产物写到用户目录的临时缓存里，不会在仓库内留下 `bin/`、`obj/`。
 
 ---

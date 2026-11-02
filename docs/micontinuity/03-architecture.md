@@ -14,7 +14,7 @@ UI 当前继续使用 XAML：完全沿用 `MiHome.Desktop` 互联分区已验证
 ## 3.1 分层与项目结构
 
 ```
-src/MiHome.Interconnect            net8.0，零第三方依赖（只 BCL），进 MiHome.sln —— 协议层
+src/MiHome.Interconnect            net10.0，零第三方依赖（只 BCL），进 MiHome.sln —— 协议层
 ├─ Protocol/…                      （已有）HC 契约 / DeviceIdCodec / 管道端点
 ├─ Rpc/…  Transport/…              （已有）帧编解码 / JSON-RPC 服务端/客户端 / 命名管道 / InMemory
 ├─ Client/…                        （已有）InterconnectModels / InterconnectClient / FileTransferCodec

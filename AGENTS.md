@@ -76,7 +76,7 @@
 - **无 WebView**：界面只用 WinUI 3 原生控件，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
   电脑管家侧只接协议层，不搬它的网页界面。
 - **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，
-  而 `MiHome.Desktop`（设备控制 + 设备互联的单一界面）是 `net8.0-windows`，**不进 sln**。
+  而 `MiHome.Desktop`（设备控制 + 设备互联的单一界面）是 `net10.0-windows`，**不进 sln**。
 - **没有原生服务也能跑**：界面依赖进程内 Mock 宿主（`MockInterconnectServer`）保持可点通。
 
 ## 4. 构建与测试

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>MiHome.Mcp</RootNamespace>
     <AssemblyName>MiHome.Mcp</AssemblyName>
     <Description>米家 MCP Server：通过 stdio 暴露米家设备控制工具（零外部依赖）。</Description>

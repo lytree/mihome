@@ -95,9 +95,9 @@ internal sealed class TestPki : IDisposable
         using var serverWithKey = serverSigned.CopyWithPrivateKey(serverKey);
 
         // Windows 的 SslStream 不接受临时密钥，必须经 PFX 重导入（与生产代码同样的坑）
-        var serverCertificate = new X509Certificate2(
+        var serverCertificate = X509CertificateLoader.LoadPkcs12(
             serverWithKey.Export(X509ContentType.Pfx),
-            (string?)null,
+            password: null,
             X509KeyStorageFlags.Exportable);
 
         // 3) 客户端证书（clientAuth，按通道约定落盘）

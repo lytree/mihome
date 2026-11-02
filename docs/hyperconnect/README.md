@@ -58,7 +58,7 @@
 
 | 目录 | 内容 |
 | --- | --- |
-| `src/MiHome.Interconnect` | 契约层：帧编解码、JSON-RPC 服务端/客户端、类型化客户端、文件互传编解码（`DeviceIdCodec` / `FileTransferCodec`）、进度归一化、设备历史、原生宿主定位与接入（`NativeHostLocator` / `NativeInterconnectHost`）、投屏窗口选择、Mock 宿主（`net8.0` 零第三方依赖） |
+| `src/MiHome.Interconnect` | 契约层：帧编解码、JSON-RPC 服务端/客户端、类型化客户端、文件互传编解码（`DeviceIdCodec` / `FileTransferCodec`）、进度归一化、设备历史、原生宿主定位与接入（`NativeHostLocator` / `NativeInterconnectHost`）、投屏窗口选择、Mock 宿主（`net10.0` 零第三方依赖） |
 | `src/MiHome.Desktop` | WinUI 3 单一应用：设备控制 + 设备互联分区（概览 / 设备互联 / 互联设备 / 互传 / 妙享桌面 / 屏幕镜像 / 更多协同）+ 系统通知 + 投屏画面宿主区（不进 `MiHome.sln`，只能在 Windows 构建；合并说明见 [../desktop-merge/README.md](../desktop-merge/README.md)） |
 | `tests/MiHome.Tests/NativeHostTests.cs` 等 | `dotnet test --filter "FullyQualifiedName~FileTransfer\|FullyQualifiedName~Interconnect\|FullyQualifiedName~NativeHost"`（99 个用例） |
 

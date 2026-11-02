@@ -82,7 +82,7 @@ jobs:
 
   desktop:
     # 桌面端（WinUI 3，设备控制 + 设备互联合并后的单一应用）只跑 Windows：
-    # net8.0-windows + XAML 编译器在 Linux 上没有，所以它不进 MiHome.sln，
+    # net10.0-windows + XAML 编译器在 Linux 上没有，所以它不进 MiHome.sln，
     # 单独在这里构建（SDK 10 才能解析 WinAppSDK 2.6 的构建资产）
     name: 桌面端构建（windows / WinUI 3）
     runs-on: windows-latest

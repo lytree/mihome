@@ -225,7 +225,7 @@ public sealed class MipsCertificateStore
             // "Authentication failed, see inner exception"（已实测）。
             var pfx = raw.Export(X509ContentType.Pfx);
             raw.Dispose();
-            return new X509Certificate2(pfx, (string?)null, X509KeyStorageFlags.Exportable);
+            return X509CertificateLoader.LoadPkcs12(pfx, password: null, X509KeyStorageFlags.Exportable);
         }
         catch (CryptographicException ex)
         {

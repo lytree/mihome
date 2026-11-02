@@ -8,7 +8,7 @@ namespace MiHome.Ble.Gatt;
 /// 平台实现只需要对接本接口即可复用 <see cref="MiServiceClient"/> 等协议层：
 /// </para>
 /// <list type="bullet">
-/// <item>Windows：WinRT <c>BluetoothLEDevice</c>（<c>net8.0-windows10.0.17763</c>）</item>
+/// <item>Windows：WinRT <c>BluetoothLEDevice</c>（<c>net10.0-windows10.0.17763</c>）</item>
 /// <item>Linux：BlueZ D-Bus（<c>org.bluez.GattCharacteristic1</c>）</item>
 /// <item>Android/iOS：各自的 CBPeripheral / BluetoothGatt</item>
 /// </list>
