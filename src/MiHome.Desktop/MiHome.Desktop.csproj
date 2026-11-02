@@ -17,8 +17,10 @@
 
     <!--
       非打包 WinUI 3（WindowsPackageType=None）：直接 dotnet run 就能起窗口，不需要 MSIX 证书。
-      框架依赖模式要求机器上装有 Windows App Runtime 2.6（WinAppSDK 2.6.4 对应的运行时）；
-      想做成「拷走就能跑」的绿色包时，把 WindowsAppSDKSelfContained 改成 true 再 publish。
+      框架依赖模式要求机器上装有 Windows App Runtime 2.6（WinAppSDK 2.6.4 对应的运行时）。
+      注意：把 WindowsAppSDKSelfContained 改成 true 并不能得到可用的绿色包 —— 自包含需要本应用
+      resources.pri，那要 VS 的 MRT/PRI 工具链（下面 EnableCoreMrtTooling 的探测说明了为什么装不上），
+      缺它时产物会在 Microsoft.UI.Xaml.dll 里以 0xC000027B 崩溃。绿色包请在装了 VS 的机器上打。
     -->
     <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
 
@@ -55,5 +57,20 @@
     <!-- 设备互联契约层（零第三方依赖、跨平台可构建），合并后桌面端同时承载两条产品线 -->
     <ProjectReference Include="..\MiHome.Interconnect\MiHome.Interconnect.csproj" />
   </ItemGroup>
+  <!--
+    EnableCoreMrtTooling=false 时 XAML 编译器只产出松散 .xbf，MSBuild 也只把它复制到 OutDir，
+    不会进入 publish 的 ResolvedFileToPublish —— 发布出来的程序缺 App.xbf / MainWindow.xbf，
+    双击启动即在 Microsoft.UI.Xaml.dll 里 STATUS_STOWED_EXCEPTION (0xC000027B)。
+    这里在算完发布清单后把这些松散文件补进去（相对路径保持 Views/ 层叠结构）。
+  -->
+  <Target Name="_IncludeXbfInPublish" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <_XbfForPublish Include="$(OutDir)**\*.xbf" />
+      <ResolvedFileToPublish Include="@(_XbfForPublish)">
+        <RelativePath>%(_XbfForPublish.RecursiveDir)%(_XbfForPublish.Filename)%(_XbfForPublish.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 
 </Project>

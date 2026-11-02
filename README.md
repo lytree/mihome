@@ -450,9 +450,14 @@ GET  /api/discover?seconds=4      局域网发现（UDP 握手 + mDNS）
 # 运行（需要 .NET 10+ 运行时与 Windows App Runtime 2.6）
 dotnet run --project src/MiHome.Desktop
 
-# 发布绿色包：把运行时一起带上，拷走即可运行
-dotnet publish src/MiHome.Desktop -c Release -p:WindowsAppSDKSelfContained=true -o out/desktop
+# 发布（框架依赖：目标机需装 .NET 10 桌面运行时 + Windows App Runtime 2.6）
+dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 ```
+
+> **不要**用 `-p:WindowsAppSDKSelfContained=true` 出「绿色包」：只装 dotnet SDK 的机器上
+> 缺 VS 的 MRT/PRI 工具链（`EnableCoreMrtTooling` 只能关掉），产物拿不到本应用的 `resources.pri`，
+> 启动会在 `Microsoft.UI.Xaml.dll` 里以 `0xC000027B` 崩掉。发绿色包需要装了 Visual Studio
+> （含 UWP 构建任务）的机器来打。
 
 **页面与功能**
 
