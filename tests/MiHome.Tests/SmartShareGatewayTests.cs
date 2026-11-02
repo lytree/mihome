@@ -43,6 +43,8 @@ public class SmartShareGatewayTests
         Assert.True(phone.ConnectedDevice);
         Assert.True(phone.IsOnline);
         Assert.Equal(76, phone.BatteryPercent);
+        Assert.Equal("76%", phone.BatteryText);
+        Assert.Equal("在线", phone.OnlineText);
         Assert.True(phone.HasFeature(SmartShareFeatures.Mirror));
         Assert.True(phone.HasFeature(SmartShareFeatures.RingDevice));
 
@@ -50,6 +52,8 @@ public class SmartShareGatewayTests
         Assert.Equal(SmartShareDeviceKind.Pad, pad.Kind);
         Assert.True(pad.HasFeature(SmartShareFeatures.PadShare));
         Assert.False(pad.IsOnline);
+        Assert.Equal("离线", pad.OnlineText);
+        Assert.Equal("58%", pad.BatteryText);
 
         var buds = devices[2];
         Assert.Equal(SmartShareDeviceKind.Earphone, buds.Kind);

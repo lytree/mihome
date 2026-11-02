@@ -381,7 +381,18 @@ $f = Get-ChildItem 'C:\Program Files\MI\XiaomiPCManager\6.0.0.39' -Recurse -File
 
 ### 5.10.4 UI 面
 
-本轮只补协议与门面，**没有新增页面 / 入口**（AGENTS：不做空页面或占位入口）。
-`屏幕扩展 / 键鼠共享 / 跨设备剪贴板` 三个现有分区与 `互联概览` 的设备面板继续可用；
-新增的 `padshare.coop`（音频输出 / 控制栏位置 / 比例）、`earphone.devices`（TWS）、`handoff`、
-`miAccount` 等方法目前只在契约层可用，后续如需暴露到界面，按 §5.6 P2 的页面补全计划另起任务。
+2026-11-02 方法面补全时只补协议与门面，没有新增页面 / 入口（AGENTS：不做空页面或占位入口）。
+随后的界面轮（对照电脑管家 6.0.0.39）补齐了以下入口，均落在既有页面内，不新增空页面：
+
+| 界面入口 | 页面 | 使用的契约 |
+| --- | --- | --- |
+| 平板镜像（开始 / 停止） | `屏幕镜像` — `MirrorViewModel` | `padshare.coop.dropToPad(Clone)` / `castExit` / `getCurMode` |
+| 镜像控制栏 / 比例 / 音频 | 同上 | `padshare.coop.setDockerStatus` / `setPadResolution` / `setAudioSource` |
+| 屏幕扩展开始 / 停止 | `屏幕扩展` — `CapabilitiesPage` | `padshare.coop.dropToPad(Extend)` / `castExit` |
+| 停止响铃 | `互联概览` 设备面板 / `CapabilitiesPage` 设备管理 | `deviceRing.stopRingingDevice` |
+| 扫码添加卡片 | `互联概览` 顶部 | `shareSearch` / `requestAddDeviceQr` 状态事件（HyperConnect 侧） |
+| 设备电量 / 在线态 | `屏幕镜像` / `CapabilitiesPage` | `deviceInfo.getDeviceBatteryLevel` + 设备快照 |
+| 主题 / 高级诊断 | `设置` | `SettingsService.ThemeMode`、`getPlatformStatus` 等（原 VM 已有，现补入口） |
+
+其余 `padshare.dragdrop`、`handoff`、`earphone.devices` 等协议方法仍只在契约层可用；
+按 AGENTS 的「只做互联」与保留 7 项能力，不为其新增界面入口。

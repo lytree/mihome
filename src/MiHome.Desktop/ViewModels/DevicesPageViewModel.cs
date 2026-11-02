@@ -143,6 +143,25 @@ public sealed class RoomGroupViewModel
     public string CountText => $"{Devices.Count} 台";
 }
 
+/// <summary>房间标签（顶部可拖拽排序的一枚 chip）。</summary>
+public sealed class RoomTagViewModel : ObservableObject
+{
+    private bool _isSelected;
+
+    /// <summary>房间名。</summary>
+    public required string Name { get; init; }
+
+    /// <summary>是否当前选中。</summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => Set(ref _isSelected, value);
+    }
+
+    /// <summary>值没变时也通知一次，用来把被点掉的 ToggleButton 拨回选中态。</summary>
+    public void NotifySelectionChanged() => Raise(nameof(IsSelected));
+}
+
 /// <summary>设备列表页的视图模型。</summary>
 public sealed class DevicesPageViewModel : ObservableObject
 {
@@ -156,6 +175,12 @@ public sealed class DevicesPageViewModel : ObservableObject
     private bool _isBusy;
     private string _status = "正在读取设备…";
     private bool _isEmpty;
+    private List<DeviceInfo> _visibleSubset = new();
+
+    private string _temperatureText = string.Empty;
+    private string _humidityText = string.Empty;
+    private string _activeText = string.Empty;
+    private string _consumableText = string.Empty;
 
     private const string AllRooms = "全部房间";
 
@@ -176,6 +201,76 @@ public sealed class DevicesPageViewModel : ObservableObject
     /// <summary>房间筛选项。</summary>
     public ObservableCollection<string> Rooms { get; } = new() { AllRooms };
 
+    /// <summary>顶部房间标签（可拖拽排序）。</summary>
+    public ObservableCollection<RoomTagViewModel> RoomTags { get; } = new();
+
+    /// <summary>「全部房间」是否选中。</summary>
+    public bool IsAllRoomsSelected => _selectedRoom == AllRooms;
+
+    /// <summary>温度胶囊文案。</summary>
+    public string TemperatureText
+    {
+        get => _temperatureText;
+        private set
+        {
+            if (Set(ref _temperatureText, value))
+            {
+                Raise(nameof(TemperatureVisibility));
+            }
+        }
+    }
+
+    /// <summary>湿度胶囊文案。</summary>
+    public string HumidityText
+    {
+        get => _humidityText;
+        private set
+        {
+            if (Set(ref _humidityText, value))
+            {
+                Raise(nameof(HumidityVisibility));
+            }
+        }
+    }
+
+    /// <summary>开启设备数文案。</summary>
+    public string ActiveText
+    {
+        get => _activeText;
+        private set
+        {
+            if (Set(ref _activeText, value))
+            {
+                Raise(nameof(ActiveVisibility));
+            }
+        }
+    }
+
+    /// <summary>耗材不足文案。</summary>
+    public string ConsumableText
+    {
+        get => _consumableText;
+        private set
+        {
+            if (Set(ref _consumableText, value))
+            {
+                Raise(nameof(ConsumableVisibility));
+            }
+        }
+    }
+
+    /// <summary>温度胶囊可见性。</summary>
+    public Visibility TemperatureVisibility => string.IsNullOrEmpty(TemperatureText) ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>湿度胶囊可见性。</summary>
+    public Visibility HumidityVisibility => string.IsNullOrEmpty(HumidityText) ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>开启数胶囊可见性。</summary>
+    public Visibility ActiveVisibility => string.IsNullOrEmpty(ActiveText) ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>耗材胶囊可见性。</summary>
+    public Visibility ConsumableVisibility => string.IsNullOrEmpty(ConsumableText) ? Visibility.Collapsed : Visibility.Visible;
+
     /// <summary>当前房间筛选。</summary>
     public string SelectedRoom
     {
@@ -190,9 +285,58 @@ public sealed class DevicesPageViewModel : ObservableObject
             // 记住上次停留的房间：下次启动直接落在这里
             _settings.LastRoom = value == AllRooms ? null : value;
             SettingsStore.Save(_settings);
+            Raise(nameof(IsAllRoomsSelected));
+            SyncTagSelection();
             Rebuild();
         }
     }
+
+    /// <summary>选中某个房间标签。</summary>
+    public void SelectRoom(string room)
+    {
+        var target = string.IsNullOrEmpty(room) ? AllRooms : room;
+        if (string.Equals(target, _selectedRoom, StringComparison.Ordinal))
+        {
+            // 再点一次已选中的标签会把它自己拨掉，这里把选中态通知回去
+            SyncTagSelection(forceNotify: true);
+            return;
+        }
+
+        SelectedRoom = target;
+    }
+
+    /// <summary>选中「全部房间」。</summary>
+    public void SelectAllRooms()
+    {
+        if (_selectedRoom == AllRooms)
+        {
+            Raise(nameof(IsAllRoomsSelected));
+            SyncTagSelection(forceNotify: true);
+            return;
+        }
+
+        SelectedRoom = AllRooms;
+    }
+
+    /// <summary>把当前标签顺序写回设置（拖拽排序后调用）。</summary>
+    public void SaveRoomOrder()
+    {
+        _settings.RoomOrder = RoomTags.Select(tag => tag.Name).ToList();
+        SettingsStore.Save(_settings);
+        Rebuild();
+    }
+
+    /// <summary>恢复房间名称顺序。</summary>
+    public void ResetRoomOrder()
+    {
+        _settings.RoomOrder = new List<string>();
+        SettingsStore.Save(_settings);
+        SyncRooms();
+        Rebuild();
+    }
+
+    /// <summary>当前房间标签顺序快照（设置页展示用）。</summary>
+    public IReadOnlyList<string> OrderedRooms => RoomTags.Select(tag => tag.Name).ToList();
 
     /// <summary>搜索关键字。</summary>
     public string SearchText
@@ -260,13 +404,14 @@ public sealed class DevicesPageViewModel : ObservableObject
 
             SyncRooms();
 
-            // 恢复上次的房间筛选（漂移掉就退回全部）
-            if (_selectedRoom == AllRooms
-                && _settings.LastRoom is { Length: > 0 } lastRoom
-                && Rooms.Contains(lastRoom))
+            // 启动时优先用「默认房间」，没有配置再沿用上次停留的房间
+            var startupRoom = _settings.DefaultRoom is { Length: > 0 } configured ? configured : _settings.LastRoom;
+            if (_selectedRoom == AllRooms && startupRoom is { Length: > 0 } && Rooms.Contains(startupRoom))
             {
-                _selectedRoom = lastRoom;
+                _selectedRoom = startupRoom;
                 Raise(nameof(SelectedRoom));
+                Raise(nameof(IsAllRoomsSelected));
+                SyncTagSelection();
             }
 
             // 首屏只刷在线设备，避免一次性打出几十个请求
@@ -282,6 +427,7 @@ public sealed class DevicesPageViewModel : ObservableObject
             await _hub.ReadValuesAsync(targets);
             Rebuild();
             Status = $"共 {devices.Count} 台设备 · {DateTime.Now:HH:mm:ss} 已刷新";
+            _ = RefreshConsumablesAsync();
         }
         catch (Exception ex)
         {
@@ -314,6 +460,7 @@ public sealed class DevicesPageViewModel : ObservableObject
             await _hub.ReadValuesAsync(targets);
             Rebuild();
             Status = $"共 {_hub.Devices.Count} 台设备 · {DateTime.Now:HH:mm:ss} 已刷新";
+            _ = RefreshConsumablesAsync();
         }
         catch (Exception ex)
         {
@@ -333,28 +480,61 @@ public sealed class DevicesPageViewModel : ObservableObject
         var rooms = _hub.Devices
             .Select(DeviceHub.RoomOf)
             .Distinct(StringComparer.Ordinal)
-            .OrderBy(name => name, StringComparer.CurrentCulture)
+            .ToList();
+
+        // 设置里的自定义顺序优先，没列出的房间按名称排后面
+        rooms = rooms
+            .OrderBy(RoomRank)
+            .ThenBy(name => name, StringComparer.CurrentCulture)
             .ToList();
 
         var current = Rooms.ToList();
         var expected = new List<string> { AllRooms };
         expected.AddRange(rooms);
 
-        if (current.SequenceEqual(expected))
+        if (!current.SequenceEqual(expected))
         {
-            return;
+            Rooms.Clear();
+            foreach (var room in expected)
+            {
+                Rooms.Add(room);
+            }
         }
 
-        Rooms.Clear();
-        foreach (var room in expected)
+        RoomTags.Clear();
+        foreach (var room in rooms)
         {
-            Rooms.Add(room);
+            RoomTags.Add(new RoomTagViewModel
+            {
+                Name = room,
+                IsSelected = string.Equals(room, _selectedRoom, StringComparison.Ordinal),
+            });
         }
 
         if (!Rooms.Contains(_selectedRoom))
         {
             _selectedRoom = AllRooms;
             Raise(nameof(SelectedRoom));
+            Raise(nameof(IsAllRoomsSelected));
+            SyncTagSelection();
+        }
+    }
+
+    private int RoomRank(string room)
+    {
+        var index = _settings.RoomOrder.IndexOf(room);
+        return index >= 0 ? index : int.MaxValue;
+    }
+
+    private void SyncTagSelection(bool forceNotify = false)
+    {
+        foreach (var tag in RoomTags)
+        {
+            tag.IsSelected = string.Equals(tag.Name, _selectedRoom, StringComparison.Ordinal);
+            if (forceNotify)
+            {
+                tag.NotifySelectionChanged();
+            }
         }
     }
 
@@ -378,11 +558,13 @@ public sealed class DevicesPageViewModel : ObservableObject
                 .ToList();
         }
 
+        _visibleSubset = list;
         Groups.Clear();
 
         foreach (var group in list
                      .GroupBy(DeviceHub.RoomOf)
-                     .OrderBy(g => g.Key, StringComparer.CurrentCulture))
+                     .OrderBy(g => RoomRank(g.Key))
+                     .ThenBy(g => g.Key, StringComparer.CurrentCulture))
         {
             var roomName = group.Key;
             var homeName = multiHome ? _hub.HomeName(group.First().HomeId) : null;
@@ -404,6 +586,103 @@ public sealed class DevicesPageViewModel : ObservableObject
         if (IsEmpty)
         {
             Status = keyword.Length > 0 ? "没有匹配的设备" : _settings.HideOffline ? "没有在线设备（可在设置里显示离线设备）" : "没有设备";
+        }
+
+        UpdateEnvironment();
+    }
+
+    /// <summary>顶部的温湿度 / 开启数 / 耗材不足胶囊（口径与当前筛选后的设备一致）。</summary>
+    private void UpdateEnvironment()
+    {
+        string temperature = string.Empty;
+        string humidity = string.Empty;
+        var active = 0;
+
+        foreach (var info in _visibleSubset)
+        {
+            var did = info.Did;
+            if (string.IsNullOrEmpty(did))
+            {
+                continue;
+            }
+
+            var spec = _hub.FindSpec(did);
+            if (spec is null)
+            {
+                continue;
+            }
+
+            var values = _hub.Snapshot(did);
+
+            if (temperature.Length == 0)
+            {
+                temperature = FindMetric(spec, values, property => property.Name.Contains("temperature", StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (humidity.Length == 0)
+            {
+                humidity = FindMetric(spec, values, property => property.Name.Contains("humidity", StringComparison.OrdinalIgnoreCase));
+            }
+
+            var power = ScheduleService.FindPowerProperty(spec);
+            if (power is not null)
+            {
+                var key = DeviceHub.PropertyKey(power.Service.Iid, power.Iid);
+                if (values.TryGetValue(key, out var value) && ControlFormatter.AsBool(value))
+                {
+                    active++;
+                }
+            }
+        }
+
+        TemperatureText = temperature;
+        HumidityText = humidity;
+        ActiveText = active > 0 ? $"开启 {active}" : string.Empty;
+
+        var dids = _visibleSubset
+            .Where(d => !string.IsNullOrEmpty(d.Did))
+            .Select(d => d.Did!)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var low = (_consumables ?? Array.Empty<ConsumableItem>()).Count(item =>
+            item.Did is { Length: > 0 } did
+            && dids.Contains(did)
+            && DeviceHub.IsLowConsumable(item));
+
+        ConsumableText = low > 0 ? $"耗材不足 {low}" : string.Empty;
+    }
+
+    private static string FindMetric(MiotSpec spec, Dictionary<string, object?> values, Func<MiotProperty, bool> predicate)
+    {
+        var property = spec.Properties.FirstOrDefault(p =>
+            p.Service.Iid != 1
+            && p.Readable
+            && p.Format is MiotFormat.Int or MiotFormat.UInt or MiotFormat.Float
+            && predicate(p));
+
+        if (property is null)
+        {
+            return string.Empty;
+        }
+
+        var key = DeviceHub.PropertyKey(property.Service.Iid, property.Iid);
+        return values.TryGetValue(key, out var value) && value is not null
+            ? ControlFormatter.Compose(property, value)
+            : string.Empty;
+    }
+
+    private IReadOnlyList<ConsumableItem>? _consumables;
+
+    private async Task RefreshConsumablesAsync()
+    {
+        try
+        {
+            _consumables = await _hub.GetConsumablesAsync();
+            _dispatcher.TryEnqueue(UpdateEnvironment);
+        }
+        catch (Exception)
+        {
+            // 耗材只是概览信息，失败时保留上一次结果
         }
     }
 

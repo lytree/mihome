@@ -42,8 +42,32 @@ public sealed class DevicesViewModel : ObservableObject
 
     public string DeviceCountText => Devices.Count == 0 ? "暂无设备" : $"{Devices.Count} 台设备";
 
+    public bool HasDevices => Devices.Count > 0;
+
     /// <summary>左侧设备卡片的标题（原版这里显示设备名 + 下拉箭头）。</summary>
     public string CurrentDeviceName => SelectedDevice?.DisplayName ?? "未连接设备";
+
+    /// <summary>设备类型中文名（手机 / 平板；其余类型按原值展示）。</summary>
+    public string DeviceKindText => SelectedDevice?.Type?.ToLowerInvariant() switch
+    {
+        "phone" => "手机",
+        "pad" => "平板",
+        "tv" => "电视",
+        "car" => "车机",
+        "earphone" => "耳机",
+        null or "" => "设备",
+        var type => type,
+    };
+
+    public bool IsPadDevice => string.Equals(SelectedDevice?.Type, "pad", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsPhoneDevice => !IsPadDevice && SelectedDevice is not null;
+
+    public bool ShowPhoneHero => HasSelectedDevice && IsPhoneDevice;
+
+    public bool ShowPadHero => HasSelectedDevice && IsPadDevice;
+
+    public bool ShowEmptyState => !HasSelectedDevice;
 
     /// <summary>小米互传卡片里的提示：能力位关掉时按原版给出开启路径。</summary>
     public string FileTransferHint => SelectedDevice?.Capabilities.FileTransfer == true
@@ -63,13 +87,19 @@ public sealed class DevicesViewModel : ObservableObject
                 OnPropertyChanged(nameof(CurrentDeviceName));
                 OnPropertyChanged(nameof(FileTransferHint));
                 OnPropertyChanged(nameof(HasSelectedDevice));
+                OnPropertyChanged(nameof(DeviceKindText));
+                OnPropertyChanged(nameof(IsPadDevice));
+                OnPropertyChanged(nameof(IsPhoneDevice));
+                OnPropertyChanged(nameof(ShowPhoneHero));
+                OnPropertyChanged(nameof(ShowPadHero));
+                OnPropertyChanged(nameof(ShowEmptyState));
             }
         }
     }
 
     public string SelectedDeviceSummary => SelectedDevice is null
         ? "未选择设备"
-        : $"{SelectedDevice.DisplayName} · {SelectedDevice.Type} · {(SelectedDevice.Online ? "在线" : "离线")}";
+        : $"{SelectedDevice.DisplayName} · {DeviceKindText} · {(SelectedDevice.Online ? "在线" : "离线")}";
 
     public string StatusMessage
     {
@@ -373,9 +403,10 @@ public sealed class DevicesViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(DeviceCountText));
+        OnPropertyChanged(nameof(HasDevices));
         if (SelectedDevice is not null)
         {
-            SelectedDevice = Devices.FirstOrDefault(d => d.Id == SelectedDevice.Id) ?? SelectedDevice;
+            SelectedDevice = Devices.FirstOrDefault(d => d.Id == SelectedDevice.Id);
         }
     }
 

@@ -42,6 +42,13 @@ public sealed class SettingsService
         set => Update(d => d.AllowMockFallback = value);
     }
 
+    /// <summary>界面主题：system / light / dark。</summary>
+    public string ThemeMode
+    {
+        get => _data.ThemeMode is "light" or "dark" ? _data.ThemeMode : "system";
+        set => Update(d => d.ThemeMode = value is "light" or "dark" ? value : "system");
+    }
+
     /// <summary>收到文件时弹系统通知（AppNotificationManager）。</summary>
     public bool NotifyOnTransfer
     {
@@ -320,6 +327,8 @@ public sealed class SettingsService
         public bool UseMockService { get; set; }
 
         public bool AllowMockFallback { get; set; } = true;
+
+        public string ThemeMode { get; set; } = "system";
 
         public bool NotifyOnTransfer { get; set; } = true;
 

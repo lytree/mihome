@@ -160,9 +160,12 @@
             </StackPanel>
         </ScrollViewer>
 
-        <TextBlock
+        <InfoBar
             Grid.Row="2"
-            Style="{StaticResource ShellCaptionStyle}"
-            Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
+            IsClosable="False"
+            IsOpen="True"
+            Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+            Severity="Informational"
+            Title="状态" />
     </Grid>
 </Page>

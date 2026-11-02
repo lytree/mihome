@@ -5,35 +5,54 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
 
-    <NavigationView
-        x:Name="Nav"
-        IsBackButtonVisible="Collapsed"
-        IsSettingsVisible="False"
-        OpenPaneLength="230"
-        PaneDisplayMode="Left"
-        SelectionChanged="OnSelectionChanged">
+    <Grid>
+        <NavigationView
+            x:Name="Nav"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="False"
+            OpenPaneLength="230"
+            PaneDisplayMode="Left"
+            SelectionChanged="OnSelectionChanged">
 
-        <NavigationView.MenuItems>
-            <NavigationViewItem Content="设备" Tag="devices">
-                <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE8B7;" />
-                </NavigationViewItem.Icon>
-            </NavigationViewItem>
-            <NavigationViewItem Content="场景" Tag="scenes">
-                <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE945;" />
-                </NavigationViewItem.Icon>
-            </NavigationViewItem>
-        </NavigationView.MenuItems>
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="设备" Tag="devices">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8B7;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
+                    x:Name="ScenesNavItem"
+                    Content="场景"
+                    Tag="scenes">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE945;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
 
-        <NavigationView.FooterMenuItems>
-            <NavigationViewItem Content="设置" Tag="settings">
-                <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE713;" />
-                </NavigationViewItem.Icon>
-            </NavigationViewItem>
-        </NavigationView.FooterMenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="设置" Tag="settings">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE713;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
 
-        <Frame x:Name="ContentFrame" />
-    </NavigationView>
+            <Frame x:Name="ContentFrame" />
+        </NavigationView>
+
+        <!-- 小爱语音：右下角悬浮按钮，打开对话框输入自然语言指令 -->
+        <Button
+            x:Name="VoiceButton"
+            Width="48"
+            Height="48"
+            Margin="0,0,24,24"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Click="OnVoiceClick"
+            CornerRadius="24"
+            ToolTipService.ToolTip="小爱语音指令">
+            <FontIcon FontSize="20" Glyph="&#xE720;" />
+        </Button>
+    </Grid>
 </Page>

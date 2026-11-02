@@ -35,6 +35,40 @@
                         <x:String>深色</x:String>
                     </RadioButtons>
 
+                    <TextBlock Text="强调色" />
+                    <ComboBox
+                        x:Name="AccentPresetBox"
+                        MinWidth="220"
+                        SelectedIndex="{x:Bind ViewModel.AccentPresetIndex, Mode=TwoWay}"
+                        SelectionChanged="OnAccentPresetChanged">
+                        <x:String>跟随系统</x:String>
+                        <x:String>绿色</x:String>
+                        <x:String>粉色</x:String>
+                        <x:String>黄色</x:String>
+                        <x:String>蓝色</x:String>
+                        <x:String>自定义</x:String>
+                    </ComboBox>
+                    <ColorPicker
+                        x:Name="AccentPicker"
+                        Color="{x:Bind ViewModel.AccentColorValue, Mode=OneWay}"
+                        ColorChanged="OnAccentColorChanged"
+                        IsAlphaEnabled="False"
+                        IsAlphaSliderVisible="False"
+                        IsHexInputVisible="True" />
+
+                    <TextBlock Text="界面缩放（50%–200%）" />
+                    <Slider
+                        Maximum="200"
+                        Minimum="50"
+                        SmallChange="5"
+                        StepFrequency="10"
+                        TickFrequency="10"
+                        Value="{x:Bind ViewModel.UiScale, Mode=TwoWay}" />
+                    <TextBlock
+                        Style="{StaticResource CaptionStyle}"
+                        Text="叠加在系统缩放之上；整个窗口内容一起缩放，滚动与命中区域同步。"
+                        TextWrapping="Wrap" />
+
                     <ToggleSwitch
                         Header="开机自启动"
                         IsOn="{x:Bind ViewModel.AutoStart, Mode=TwoWay}" />
@@ -42,6 +76,13 @@
                         Style="{StaticResource CaptionStyle}"
                         Text="写入当前用户注册表（HKCU Run），不需要管理员权限；移动程序位置后重新开关一次即可。"
                         TextWrapping="Wrap" />
+
+                    <ToggleSwitch
+                        Header="关闭窗口时最小化到托盘"
+                        IsOn="{x:Bind ViewModel.MinimizeToTray, Mode=TwoWay}" />
+                    <ToggleSwitch
+                        Header="启动时检查新版本"
+                        IsOn="{x:Bind ViewModel.CheckUpdatesOnStartup, Mode=TwoWay}" />
                 </StackPanel>
             </Border>
 
@@ -55,6 +96,24 @@
                     <ToggleSwitch
                         Header="隐藏没有功能规格的设备"
                         IsOn="{x:Bind ViewModel.HideUncontrollable, Mode=TwoWay}" />
+                    <ToggleSwitch
+                        Header="显示「场景」导航入口"
+                        IsOn="{x:Bind ViewModel.ShowScenesEntry, Mode=TwoWay}" />
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="启动后默认打开的房间" />
+                        <ComboBox
+                            MinWidth="220"
+                            ItemsSource="{x:Bind ViewModel.RoomOptions, Mode=OneWay}"
+                            SelectedItem="{x:Bind ViewModel.DefaultRoomOption, Mode=TwoWay}" />
+                        <TextBlock
+                            Style="{StaticResource CaptionStyle}"
+                            Text="在设备页拖拽房间标签可以调整顺序；这里可以把某个房间设为启动默认。"
+                            TextWrapping="Wrap" />
+                        <Button
+                            HorizontalAlignment="Left"
+                            Click="OnResetRoomOrderClick"
+                            Content="恢复房间标签名称顺序" />
+                    </StackPanel>
                     <StackPanel Spacing="4">
                         <TextBlock Text="自动刷新间隔（秒，0 表示不自动刷新）" />
                         <NumberBox
@@ -84,6 +143,36 @@
                     <TextBlock
                         Style="{StaticResource CaptionStyle}"
                         Text="推送能让状态与手机端实时同步。需要先执行 mihome login --oauth 授权，否则自动跳过。"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 桌面挂件 -->
+            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="桌面挂件" />
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="12">
+                    <ToggleSwitch
+                        Header="启用桌面挂件"
+                        IsOn="{x:Bind ViewModel.BoardEnabled, Mode=TwoWay}" />
+                    <ToggleSwitch
+                        Header="挂件置顶"
+                        IsOn="{x:Bind ViewModel.BoardTopMost, Mode=TwoWay}" />
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="不透明度（20%–100%）" />
+                        <Slider
+                            Maximum="100"
+                            Minimum="20"
+                            SmallChange="5"
+                            StepFrequency="5"
+                            Value="{x:Bind ViewModel.BoardOpacity, Mode=TwoWay}" />
+                    </StackPanel>
+                    <Button
+                        HorizontalAlignment="Left"
+                        Click="OnOpenBoardClick"
+                        Content="打开挂件并选择设备" />
+                    <TextBlock
+                        Style="{StaticResource CaptionStyle}"
+                        Text="挂件与主页共用同一套设备开关；在挂件里点「选择设备」可以只保留常用的几台。"
                         TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
@@ -269,6 +358,17 @@
                         Style="{StaticResource CaptionStyle}"
                         Text="WinUI 3 桌面端：设备面板由 MIoT-Spec 自动生成，写操作经通道路由自动选择中枢网关 / 局域网 / 云端。"
                         TextWrapping="Wrap" />
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Button
+                            Click="OnCheckUpdatesClick"
+                            Content="检查更新" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionStyle}"
+                            Text="{x:Bind ViewModel.CurrentVersion, Mode=OneWay}" />
+                    </StackPanel>
                     <TextBlock
                         x:Name="StatusText"
                         Style="{StaticResource CaptionStyle}"

@@ -4,115 +4,261 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="Transparent">
 
-    <ScrollViewer>
-        <StackPanel Padding="24" Spacing="16">
-            <TextBlock Style="{StaticResource ShellPageTitleStyle}" Text="设置" />
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="24,12,24,24" Spacing="16">
 
-            <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-                <StackPanel Spacing="10">
+            <!-- 页头 -->
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Border Style="{StaticResource ShellIconTileStyle}">
+                    <FontIcon
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontSize="16"
+                        Foreground="{ThemeResource ShellOnAccentBrush}"
+                        Glyph="&#xE713;" />
+                </Border>
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="设置" />
+                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="账号、互联功能、外观与高级诊断" />
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 账号 -->
+            <Border Style="{StaticResource ShellCardStyle}">
+                <StackPanel Padding="20,16" Spacing="12">
                     <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="账号" />
-                    <TextBlock Text="{x:Bind ViewModel.AccountText, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind ViewModel.NetworkText, Mode=OneWay}" Opacity="0.7" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="登录" Command="{x:Bind ViewModel.LoginCommand}" Style="{ThemeResource AccentButtonStyle}" />
-                        <Button Content="退出登录" Command="{x:Bind ViewModel.LogoutCommand}" />
-                        <Button Content="接受隐私协议" Command="{x:Bind ViewModel.AcceptPrivacyCommand}" />
-                        <Button Content="刷新" Command="{x:Bind ViewModel.RefreshCommand}" />
-                    </StackPanel>
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="{x:Bind ViewModel.AccountText, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.NetworkText, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Command="{x:Bind ViewModel.LoginCommand}" Content="登录" Style="{ThemeResource AccentButtonStyle}" />
+                            <Button Command="{x:Bind ViewModel.LogoutCommand}" Content="退出登录" />
+                            <Button Command="{x:Bind ViewModel.AcceptPrivacyCommand}" Content="接受隐私协议" />
+                            <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新" />
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </Border>
 
-            <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="{x:Bind ViewModel.ServiceName, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind ViewModel.ServiceDescription, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.7" />
-
-                    <ToggleSwitch Header="文件互传" IsOn="{x:Bind ViewModel.FileTransferOn, Mode=TwoWay}" />
-                    <ToggleSwitch Header="共享桌面" IsOn="{x:Bind ViewModel.SharedDesktopOn, Mode=TwoWay}" />
-                    <ToggleSwitch Header="跨设备剪贴板" IsOn="{x:Bind ViewModel.ClipboardOn, Mode=TwoWay}" />
-                    <ToggleSwitch Header="键鼠共享" IsOn="{x:Bind ViewModel.KeyboardMouseOn, Mode=TwoWay}" />
-                    <TextBlock Text="{x:Bind ViewModel.SaveDirectory, Mode=OneWay}" Opacity="0.7" Style="{StaticResource ShellCaptionStyle}" TextWrapping="Wrap" />
-                    <Button Content="选择文件接收目录" Click="OnPickSaveDirectoryClick" />
+            <!-- 外观 -->
+            <Border Style="{StaticResource ShellCardStyle}">
+                <StackPanel Padding="20,16" Spacing="12">
+                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="外观" />
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="260" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="主题" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="界面对齐 Fluent 2；跟随系统或手动指定浅色 / 深色" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" VerticalAlignment="Center" SelectedIndex="{x:Bind ViewModel.ThemeIndex, Mode=TwoWay}">
+                            <ComboBoxItem Content="跟随系统" />
+                            <ComboBoxItem Content="浅色" />
+                            <ComboBoxItem Content="深色" />
+                        </ComboBox>
+                    </Grid>
                 </StackPanel>
             </Border>
 
-            <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="数据来源" />
-                    <ToggleSwitch
-                        Header="使用 Mock 服务（演示数据）"
-                        IsOn="{x:Bind ViewModel.UseMock, Mode=TwoWay}" />
-                    <TextBlock Text="关闭时连接本机的小米互联服务命名管道；连接失败会自动回退到 Mock。" Opacity="0.65" Style="{StaticResource ShellCaptionStyle}" TextWrapping="Wrap" />
-                    <Button Content="重新连接" Command="{x:Bind ViewModel.ReconnectCommand}" />
+            <!-- 互联功能开关 -->
+            <Border Style="{StaticResource ShellCardStyle}">
+                <StackPanel>
+                    <Grid Margin="20,16,20,10">
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="互联功能" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.ServiceDescription, Mode=OneWay}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                    <Grid Margin="20,14" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="文件互传" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="允许附近设备向本机发送文件，并从本机发送文件" />
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.FileTransferOn, Mode=TwoWay}" OffContent="" OnContent="" />
+                    </Grid>
+
+                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                    <Grid Margin="20,14" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="共享桌面" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="在电脑上打开并操作手机桌面（妙享桌面）" />
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.SharedDesktopOn, Mode=TwoWay}" OffContent="" OnContent="" />
+                    </Grid>
+
+                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                    <Grid Margin="20,14" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="跨设备剪贴板" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="在电脑与手机 / 平板之间同步剪贴板内容" />
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.ClipboardOn, Mode=TwoWay}" OffContent="" OnContent="" />
+                    </Grid>
+
+                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                    <Grid Margin="20,14" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="键鼠共享" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="用一套键盘鼠标同时操作电脑与平板" />
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.KeyboardMouseOn, Mode=TwoWay}" OffContent="" OnContent="" />
+                    </Grid>
+
+                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                    <Grid Margin="20,14" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="文件保存位置" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.SaveDirectory, Mode=OneWay}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button Grid.Column="1" VerticalAlignment="Center" Content="选择目录" Click="OnPickSaveDirectoryClick" />
+                    </Grid>
                 </StackPanel>
             </Border>
 
-            <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="原生宿主" />
-                    <TextBlock Text="{x:Bind ViewModel.NativeHostText, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.75" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="探测 MiPcContinuity.exe" Command="{x:Bind ViewModel.DetectNativeHostCommand}" />
-                        <Button Content="重新连接" Command="{x:Bind ViewModel.ReconnectCommand}" />
-                    </StackPanel>
-                    <TextBlock Text="本应用作为 JSON-RPC 服务端拉起小米互联原生宿主（MiPcContinuity.exe）并反向调用 interconnect.* 方法。" Opacity="0.65" Style="{StaticResource ShellCaptionStyle}" TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="投屏画面" />
-                    <ToggleSwitch Header="嵌入到本窗口" IsOn="{x:Bind ViewModel.EmbedMirrorWindow, Mode=TwoWay}" />
-                    <TextBlock Text="开启后把原生投屏窗口（MiScreenShare.exe）嵌入屏幕协同页；关闭则使用它的独立窗口。" Opacity="0.65" Style="{StaticResource ShellCaptionStyle}" TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="环境自检" />
-                    <Button Content="检查 Wi-Fi / 蓝牙 / 账号 / 互联开关" Command="{x:Bind ViewModel.CheckEnvCommand}" />
-                    <TextBlock Text="{x:Bind ViewModel.EnvText, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.75" />
-                </StackPanel>
-            </Border>
-
-            <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-                <StackPanel Spacing="10">
+            <!-- 系统通知 -->
+            <Border Style="{StaticResource ShellCardStyle}">
+                <StackPanel Padding="20,16" Spacing="12">
                     <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="系统通知" />
-                    <TextBlock Text="{x:Bind ViewModel.NotificationText, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.75" />
-                    <ToggleSwitch Header="同步手机通知到电脑" IsOn="{x:Bind ViewModel.NotifyPhoneNotificationOn, Mode=TwoWay}" />
-                    <TextBlock
-                        Style="{StaticResource ShellCaptionStyle}"
-                        Opacity="0.65"
-                        Text="开启后原生宿主推送的 interconnect.notify.show 会以系统通知展示。"
-                        TextWrapping="Wrap" />
-                    <Button
-                        HorizontalAlignment="Left"
-                        Content="发送测试通知"
-                        Command="{x:Bind ViewModel.TestNotificationCommand}" />
+                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.NotificationText, Mode=OneWay}" TextWrapping="Wrap" />
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="同步手机通知到电脑" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="原生宿主推送的 interconnect.notify.show 以系统通知展示" />
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.NotifyPhoneNotificationOn, Mode=TwoWay}" OffContent="" OnContent="" />
+                    </Grid>
+                    <Button HorizontalAlignment="Left" Command="{x:Bind ViewModel.TestNotificationCommand}" Content="发送测试通知" />
                 </StackPanel>
             </Border>
 
-            <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="检查更新" />
-                    <Button
-                        HorizontalAlignment="Left"
-                        Content="检查更新"
-                        Command="{x:Bind ViewModel.CheckUpdateCommand}" />
-                    <TextBlock
-                        Style="{StaticResource ShellCaptionStyle}"
-                        Text="{x:Bind ViewModel.UpdateText, Mode=OneWay}"
-                        TextWrapping="Wrap"
-                        Opacity="0.75" />
-                    <TextBlock
-                        Style="{StaticResource ShellCaptionStyle}"
-                        Opacity="0.65"
-                        Text="走原生 interconnect.checkUpdate（TASK 类，60 秒超时）；返回体原样展示，超过 800 字符会截断。"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
+            <!-- 高级 -->
+            <Expander HorizontalAlignment="Stretch" Header="高级设置" IsExpanded="False">
+                <StackPanel Spacing="12" Padding="0,8,0,0">
+                    <Border Padding="16,12" Style="{StaticResource ShellInsetCardStyle}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="数据来源" />
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Style="{StaticResource ShellBodyStyle}" Text="使用 Mock 服务（互联服务）" />
+                                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="无原生服务时用演示数据跑通界面" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.UseMock, Mode=TwoWay}" OffContent="" OnContent="" />
+                            </Grid>
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Style="{StaticResource ShellBodyStyle}" Text="使用 Mock 服务（电脑管家）" />
+                                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="平板协同 / 镜像 / 键鼠等能力使用进程内 Mock 宿主" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.UseSmartShareMock, Mode=TwoWay}" OffContent="" OnContent="" />
+                            </Grid>
+                            <Button HorizontalAlignment="Left" Command="{x:Bind ViewModel.ReconnectCommand}" Content="重新连接" />
+                        </StackPanel>
+                    </Border>
 
-            <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Opacity="0.8" />
+                    <Border Padding="16,12" Style="{StaticResource ShellInsetCardStyle}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="原生宿主" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.NativeHostText, Mode=OneWay}" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Command="{x:Bind ViewModel.DetectNativeHostCommand}" Content="探测 MiPcContinuity.exe" />
+                                <Button Command="{x:Bind ViewModel.ReconnectCommand}" Content="重新连接" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="16,12" Style="{StaticResource ShellInsetCardStyle}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="投屏画面" />
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Style="{StaticResource ShellBodyStyle}" Text="嵌入到本窗口" />
+                                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="开启后把原生投屏窗口嵌入妙享桌面页；关闭则使用独立窗口" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" MinWidth="0" VerticalAlignment="Center" IsOn="{x:Bind ViewModel.EmbedMirrorWindow, Mode=TwoWay}" OffContent="" OnContent="" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="16,12" Style="{StaticResource ShellInsetCardStyle}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="环境与诊断" />
+                            <Button HorizontalAlignment="Left" Command="{x:Bind ViewModel.CheckEnvCommand}" Content="检查 Wi-Fi / 蓝牙 / 账号 / 互联开关" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.EnvText, Mode=OneWay}" TextWrapping="Wrap" />
+                            <Button HorizontalAlignment="Left" Command="{x:Bind ViewModel.RefreshDiagnosticsCommand}" Content="刷新诊断信息" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.PlatformText, Mode=OneWay}" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.PrivateNetworkText, Mode=OneWay}" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.LocationText, Mode=OneWay}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="16,12" Style="{StaticResource ShellInsetCardStyle}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="检查更新" />
+                            <Button HorizontalAlignment="Left" Command="{x:Bind ViewModel.CheckUpdateCommand}" Content="检查更新" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.UpdateText, Mode=OneWay}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Expander>
+
+            <!-- 底部状态 -->
+            <InfoBar
+                IsOpen="True"
+                IsClosable="False"
+                Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                Severity="Informational"
+                Title="状态" />
         </StackPanel>
     </ScrollViewer>
 </Page>

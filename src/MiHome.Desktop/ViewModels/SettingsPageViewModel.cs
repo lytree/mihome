@@ -80,7 +80,18 @@ public sealed class SettingsPageViewModel : ObservableObject
     private bool _enableLan;
     private bool _enablePush;
     private bool _autoStart;
+    private bool _showScenesEntry;
+    private bool _minimizeToTray;
+    private bool _checkUpdatesOnStartup;
+    private bool _boardEnabled;
+    private bool _boardTopMost;
+    private double _boardOpacity;
+    private double _uiScale;
+    private int _accentPresetIndex;
+    private string _defaultRoomOption = FollowLastRoom;
     private string _status = string.Empty;
+
+    private const string FollowLastRoom = "跟随上次停留的房间";
 
     /// <summary>创建设置页视图模型。</summary>
     public SettingsPageViewModel(DeviceHub hub, AppSettings settings)
@@ -95,6 +106,15 @@ public sealed class SettingsPageViewModel : ObservableObject
         _enableLan = settings.EnableLan;
         _enablePush = settings.EnablePush;
         _autoStart = StartupRegistrar.IsEnabled();
+        _showScenesEntry = settings.ShowScenesEntry;
+        _minimizeToTray = settings.MinimizeToTray;
+        _checkUpdatesOnStartup = settings.CheckUpdatesOnStartup;
+        _boardEnabled = settings.BoardEnabled;
+        _boardTopMost = settings.BoardTopMost;
+        _boardOpacity = settings.BoardOpacity;
+        _uiScale = settings.UiScale;
+        _accentPresetIndex = ResolveAccentIndex(settings.AccentColor);
+        _defaultRoomOption = settings.DefaultRoom is { Length: > 0 } room ? room : FollowLastRoom;
 
         ReloadSchedules();
         ReloadCustomNames();
@@ -108,6 +128,224 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     /// <summary>可配置定时的设备。</summary>
     public ObservableCollection<DeviceOption> Devices { get; } = new();
+
+    /// <summary>默认房间可选项（第一项是「跟随上次停留」）。</summary>
+    public ObservableCollection<string> RoomOptions { get; } = new() { FollowLastRoom };
+
+    /// <summary>启动后默认打开的房间。</summary>
+    public string DefaultRoomOption
+    {
+        get => _defaultRoomOption;
+        set
+        {
+            if (!Set(ref _defaultRoomOption, value ?? FollowLastRoom))
+            {
+                return;
+            }
+
+            _settings.DefaultRoom = value == FollowLastRoom || string.IsNullOrEmpty(value) ? null : value;
+            App.Current.ApplySettings();
+            Status = _settings.DefaultRoom is null
+                ? "启动后将回到上次停留的房间"
+                : $"启动后默认打开「{_settings.DefaultRoom}」";
+        }
+    }
+
+    /// <summary>界面缩放百分比。</summary>
+    public double UiScale
+    {
+        get => _uiScale;
+        set
+        {
+            var clamped = Math.Clamp(Math.Round(value), 50, 200);
+            if (!Set(ref _uiScale, clamped))
+            {
+                return;
+            }
+
+            _settings.UiScale = (int)clamped;
+            App.Current.ApplySettings();
+            Status = $"界面缩放已设为 {clamped:0}%";
+        }
+    }
+
+    /// <summary>强调色预设索引（0 跟随系统，1–4 预设，5 自定义）。</summary>
+    public int AccentPresetIndex
+    {
+        get => _accentPresetIndex;
+        set
+        {
+            if (!Set(ref _accentPresetIndex, value))
+            {
+                return;
+            }
+
+            switch (value)
+            {
+                case 0:
+                    _settings.AccentColor = null;
+                    App.Current.ApplySettings();
+                    Raise(nameof(AccentColorValue));
+                    Status = "强调色已跟随系统";
+                    break;
+                case >= 1 and <= 4:
+                    _settings.AccentColor = AccentColorService.Presets[value - 1].Hex;
+                    App.Current.ApplySettings();
+                    Raise(nameof(AccentColorValue));
+                    Status = $"强调色已设为{AccentColorService.Presets[value - 1].Name}";
+                    break;
+            }
+        }
+    }
+
+    /// <summary>取色板当前颜色。</summary>
+    public Windows.UI.Color AccentColorValue
+    {
+        get
+        {
+            if (_settings.AccentColor is { Length: > 0 } hex
+                && AccentColorService.TryParse(hex, out var color))
+            {
+                return color;
+            }
+
+            return Windows.UI.Color.FromArgb(255, 0, 120, 212);
+        }
+    }
+
+    /// <summary>取色板选了一个颜色。</summary>
+    public void SetAccentFromColor(Windows.UI.Color color)
+    {
+        var hex = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+        _settings.AccentColor = hex;
+        _accentPresetIndex = ResolveAccentIndex(hex);
+        Raise(nameof(AccentPresetIndex));
+        Raise(nameof(AccentColorValue));
+        App.Current.ApplySettings();
+        Status = $"强调色已设为 {hex}";
+    }
+
+    /// <summary>是否显示「场景」导航入口。</summary>
+    public bool ShowScenesEntry
+    {
+        get => _showScenesEntry;
+        set
+        {
+            if (Set(ref _showScenesEntry, value))
+            {
+                _settings.ShowScenesEntry = value;
+                App.Current.ApplySettings();
+                Status = value ? "已显示场景入口" : "已隐藏场景入口";
+            }
+        }
+    }
+
+    /// <summary>关闭窗口时收进托盘。</summary>
+    public bool MinimizeToTray
+    {
+        get => _minimizeToTray;
+        set
+        {
+            if (Set(ref _minimizeToTray, value))
+            {
+                _settings.MinimizeToTray = value;
+                App.Current.ApplySettings();
+                Status = value ? "关闭窗口后将最小化到托盘" : "关闭窗口将直接退出";
+            }
+        }
+    }
+
+    /// <summary>启动时检查更新。</summary>
+    public bool CheckUpdatesOnStartup
+    {
+        get => _checkUpdatesOnStartup;
+        set
+        {
+            if (Set(ref _checkUpdatesOnStartup, value))
+            {
+                _settings.CheckUpdatesOnStartup = value;
+                App.Current.ApplySettings();
+                Status = value ? "启动时会检查新版本" : "启动时不再检查更新";
+            }
+        }
+    }
+
+    /// <summary>启用桌面挂件。</summary>
+    public bool BoardEnabled
+    {
+        get => _boardEnabled;
+        set
+        {
+            if (Set(ref _boardEnabled, value))
+            {
+                _settings.BoardEnabled = value;
+                App.Current.ApplySettings();
+                Status = value ? "桌面挂件已开启" : "桌面挂件已关闭";
+            }
+        }
+    }
+
+    /// <summary>挂件置顶。</summary>
+    public bool BoardTopMost
+    {
+        get => _boardTopMost;
+        set
+        {
+            if (Set(ref _boardTopMost, value))
+            {
+                _settings.BoardTopMost = value;
+                App.Current.ApplySettings();
+                Status = value ? "挂件已置顶" : "挂件不再置顶";
+            }
+        }
+    }
+
+    /// <summary>挂件不透明度（20–100）。</summary>
+    public double BoardOpacity
+    {
+        get => _boardOpacity;
+        set
+        {
+            var clamped = Math.Clamp(Math.Round(value), 20, 100);
+            if (!Set(ref _boardOpacity, clamped))
+            {
+                return;
+            }
+
+            _settings.BoardOpacity = (int)clamped;
+            App.Current.ApplySettings();
+            Status = $"挂件不透明度 {clamped:0}%";
+        }
+    }
+
+    /// <summary>打开挂件进行设备选择。</summary>
+    public void OpenBoard()
+    {
+        _settings.BoardEnabled = true;
+        App.Current.ApplySettings();
+        App.Current.ShowBoard(widget: true);
+        Status = "挂件已打开，点「选择设备」调整显示内容";
+    }
+
+    /// <summary>恢复房间的默认排序。</summary>
+    public void ResetRoomOrder()
+    {
+        _settings.RoomOrder = new List<string>();
+        App.Current.ApplySettings();
+        LoadRooms();
+        Status = "房间标签顺序已恢复为名称排序";
+    }
+
+    /// <summary>当前版本。</summary>
+    public string CurrentVersion => $"当前版本 {UpdateService.CurrentVersion}";
+
+    /// <summary>手动检查更新。</summary>
+    public async Task CheckForUpdatesAsync()
+    {
+        Status = "正在检查更新…";
+        await App.Current.CheckForUpdatesAsync(interactive: true);
+        Status = $"版本检查完成 · {DateTime.Now:HH:mm:ss}";
+    }
 
     /// <summary>主题：system / light / dark。</summary>
     public string Theme
@@ -284,6 +522,58 @@ public sealed class SettingsPageViewModel : ObservableObject
         }
 
         Status = Devices.Count == 0 ? "没有找到带开关属性的设备" : $"可配置定时的设备：{Devices.Count} 台";
+        LoadRooms();
+    }
+
+    private static int ResolveAccentIndex(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < AccentColorService.Presets.Count; i++)
+        {
+            if (string.Equals(AccentColorService.Presets[i].Hex, hex, StringComparison.OrdinalIgnoreCase))
+            {
+                return i + 1;
+            }
+        }
+
+        return 5;
+    }
+
+    private void LoadRooms()
+    {
+        var rooms = _hub.Devices
+            .Select(DeviceHub.RoomOf)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < _settings.RoomOrder.Count; i++)
+        {
+            rank.TryAdd(_settings.RoomOrder[i], i);
+        }
+
+        rooms = rooms
+            .OrderBy(room => rank.TryGetValue(room, out var index) ? index : int.MaxValue)
+            .ThenBy(room => room, StringComparer.CurrentCulture)
+            .ToList();
+
+        RoomOptions.Clear();
+        RoomOptions.Add(FollowLastRoom);
+        foreach (var room in rooms)
+        {
+            RoomOptions.Add(room);
+        }
+
+        var current = _settings.DefaultRoom is { Length: > 0 } configured && rooms.Contains(configured)
+            ? configured
+            : FollowLastRoom;
+
+        // 这里不是属性 setter，显式传属性名让 x:Bind 能收到通知
+        Set(ref _defaultRoomOption, current, nameof(DefaultRoomOption));
     }
 
     /// <summary>新增一条定时规则。</summary>

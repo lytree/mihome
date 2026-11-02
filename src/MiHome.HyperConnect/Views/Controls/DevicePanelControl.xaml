@@ -14,6 +14,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
+            <!-- 设备切换：名称 + 类型/在线态 + 下拉 -->
             <Button
                 Grid.Row="0"
                 Margin="20,14,0,0"
@@ -22,10 +23,13 @@
                 Style="{StaticResource ShellNavButtonStyle}"
                 ToolTipService.ToolTip="切换设备">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock
-                        VerticalAlignment="Center"
-                        Style="{StaticResource ShellSubtitleStyle}"
-                        Text="{Binding CurrentDeviceName}" />
+                    <StackPanel VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="{Binding CurrentDeviceName}" />
+                        <TextBlock
+                            Style="{StaticResource ShellCaptionStyle}"
+                            Text="{Binding SelectedDeviceSummary}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
                     <FontIcon
                         VerticalAlignment="Center"
                         FontSize="12"
@@ -66,21 +70,20 @@
                                                     TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
 
-                                            <StackPanel
+                                            <TextBlock
                                                 Grid.Column="1"
                                                 VerticalAlignment="Center"
-                                                Orientation="Horizontal">
-                                                <TextBlock
-                                                    FontSize="12"
-                                                    Foreground="{ThemeResource ShellStatusOnlineBrush}"
-                                                    Text="在线"
-                                                    Visibility="{Binding Online, Converter={StaticResource BoolToVisibility}}" />
-                                                <TextBlock
-                                                    FontSize="12"
-                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                    Text="离线"
-                                                    Visibility="{Binding Online, Converter={StaticResource InverseBoolToVisibility}}" />
-                                            </StackPanel>
+                                                FontSize="12"
+                                                Foreground="{ThemeResource ShellStatusOnlineBrush}"
+                                                Text="在线"
+                                                Visibility="{Binding Online, Converter={StaticResource BoolToVisibility}}" />
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                FontSize="12"
+                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                Text="离线"
+                                                Visibility="{Binding Online, Converter={StaticResource InverseBoolToVisibility}}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
@@ -108,42 +111,112 @@
                 </Button.Flyout>
             </Button>
 
-            <!-- 手机示意图 -->
-            <Grid
-                Grid.Row="1"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center">
-                <Border
-                    Width="122"
-                    Height="240"
-                    Background="{StaticResource ShellPhoneBrush}"
-                    BorderBrush="{ThemeResource ShellSurfaceStrokeBrush}"
-                    BorderThickness="1.5"
-                    CornerRadius="24">
-                    <Grid>
-                        <Ellipse
-                            Width="210"
-                            Height="140"
-                            Margin="0,92,-92,0"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Bottom"
-                            Fill="{ThemeResource ShellIllustrationFillBrush}" />
-                        <Border
-                            Width="28"
-                            Height="4"
-                            Margin="0,7,0,0"
+            <!-- 设备示意图 / 空状态 -->
+            <Grid Grid.Row="1" Margin="20,8">
+                <!-- 手机 -->
+                <Grid
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding ShowPhoneHero, Converter={StaticResource BoolToVisibility}}">
+                    <Border
+                        Width="122"
+                        Height="240"
+                        Background="{StaticResource ShellPhoneBrush}"
+                        BorderBrush="{ThemeResource ShellSurfaceStrokeBrush}"
+                        BorderThickness="1.5"
+                        CornerRadius="24">
+                        <Grid>
+                            <Ellipse
+                                Width="210"
+                                Height="140"
+                                Margin="0,92,-92,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Bottom"
+                                Fill="{ThemeResource ShellIllustrationFillBrush}" />
+                            <Border
+                                Width="28"
+                                Height="4"
+                                Margin="0,7,0,0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Background="{ThemeResource ShellIllustrationStrokeBrush}"
+                                CornerRadius="2" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- 平板 -->
+                <Grid
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding ShowPadHero, Converter={StaticResource BoolToVisibility}}">
+                    <Border
+                        Width="196"
+                        Height="256"
+                        Background="{StaticResource ShellPhoneBrush}"
+                        BorderBrush="{ThemeResource ShellSurfaceStrokeBrush}"
+                        BorderThickness="1.5"
+                        CornerRadius="16">
+                        <Grid>
+                            <Border
+                                Width="172"
+                                Height="226"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Background="{ThemeResource ShellHeroScreenBrush}"
+                                CornerRadius="8" />
+                            <Border
+                                Width="4"
+                                Height="36"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Background="{ThemeResource ShellSurfaceStrokeBrush}"
+                                CornerRadius="2" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- 空状态 -->
+                <StackPanel
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="10"
+                    Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVisibility}}">
+                    <Border
+                        Width="64"
+                        Height="64"
+                        HorizontalAlignment="Center"
+                        Background="{ThemeResource ShellIllustrationFillBrush}"
+                        CornerRadius="32">
+                        <FontIcon
                             HorizontalAlignment="Center"
-                            VerticalAlignment="Top"
-                            Background="{ThemeResource ShellIllustrationStrokeBrush}"
-                            CornerRadius="2" />
-                    </Grid>
-                </Border>
+                            VerticalAlignment="Center"
+                            FontSize="26"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="&#xE71B;" />
+                    </Border>
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        Style="{StaticResource ShellSectionTitleStyle}"
+                        Text="暂无互联设备" />
+                    <TextBlock
+                        MaxWidth="240"
+                        HorizontalAlignment="Center"
+                        Style="{StaticResource ShellDescriptionStyle}"
+                        Text="用手机扫描二维码，或在设备互联设置中确认同一账号与网络"
+                        TextAlignment="Center"
+                        TextWrapping="Wrap" />
+                    <Button
+                        Command="{Binding AddDeviceCommand}"
+                        Content="扫码添加设备"
+                        Style="{ThemeResource AccentButtonStyle}" />
+                </StackPanel>
             </Grid>
 
+            <!-- 设备动作 -->
             <StackPanel
                 Grid.Row="2"
                 Margin="20,0,20,16"
-                HorizontalAlignment="Center"
                 Spacing="10">
                 <StackPanel
                     HorizontalAlignment="Center"
@@ -156,7 +229,7 @@
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Glyph="&#xE734;" />
-                            <TextBlock Text="设置为常用" />
+                            <TextBlock Text="设为常用" />
                         </StackPanel>
                     </Button>
                     <Button Command="{Binding RingCommand}" Style="{StaticResource ShellPillActionButtonStyle}">
@@ -169,23 +242,82 @@
                             <TextBlock Text="响铃查找" />
                         </StackPanel>
                     </Button>
-                    <Button Click="OnConnectSettingsClick" Style="{StaticResource ShellPillActionButtonStyle}">
+                    <Button Command="{Binding StopRingCommand}" Style="{StaticResource ShellPillActionButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon
                                 VerticalAlignment="Center"
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE713;" />
-                            <TextBlock Text="设备互联设置" />
+                                Glyph="&#xE71A;" />
+                            <TextBlock Text="停止响铃" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
+
+                <!-- 手机快捷能力 -->
+                <StackPanel
+                    HorizontalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Visibility="{Binding ShowPhoneHero, Converter={StaticResource BoolToVisibility}}">
+                    <Button Click="OnOpenDesktopClick" Style="{StaticResource ShellPillActionButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE7F4;" />
+                            <TextBlock Text="妙享桌面" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="OnSendFilesClick" Style="{StaticResource ShellPillActionButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE724;" />
+                            <TextBlock Text="发送文件" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <!-- 平板快捷能力 -->
+                <StackPanel
+                    HorizontalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Visibility="{Binding ShowPadHero, Converter={StaticResource BoolToVisibility}}">
+                    <Button Click="OnMirrorClick" Style="{StaticResource ShellPillActionButtonStyle}">
+                        <TextBlock Text="屏幕镜像" />
+                    </Button>
+                    <Button Click="OnExtensionClick" Style="{StaticResource ShellPillActionButtonStyle}">
+                        <TextBlock Text="屏幕扩展" />
+                    </Button>
+                    <Button Click="OnKeyboardClick" Style="{StaticResource ShellPillActionButtonStyle}">
+                        <TextBlock Text="键鼠共享" />
+                    </Button>
+                </StackPanel>
+
+                <Button
+                    HorizontalAlignment="Center"
+                    Click="OnConnectSettingsClick"
+                    Style="{StaticResource ShellLinkButtonStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Glyph="&#xE713;" />
+                        <TextBlock Text="设备互联设置" />
+                    </StackPanel>
+                </Button>
 
                 <TextBlock
                     HorizontalAlignment="Center"
                     Style="{StaticResource ShellDescriptionStyle}"
                     Text="{Binding StatusMessage}"
-                    TextAlignment="Center" />
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
             </StackPanel>
         </Grid>
     </Border>

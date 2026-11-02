@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using MiHome.Desktop.Services;
 using MiHome.Desktop.ViewModels;
 using Microsoft.UI.Xaml;
@@ -14,11 +13,11 @@ public sealed partial class SettingsPage : Page
     /// <summary>创建设置页。</summary>
     public SettingsPage()
     {
-        InitializeComponent();
+        // 先建 ViewModel：XAML 里的取色板等控件在加载时可能先触发事件
         ViewModel = new SettingsPageViewModel(App.Current.Hub, App.Current.Settings);
+        InitializeComponent();
 
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.1.0";
-        VersionText.Text = $"MiHome.Desktop {version}";
+        VersionText.Text = $"MiHome.Desktop {UpdateService.CurrentVersion}";
     }
 
     /// <summary>视图模型。</summary>
@@ -42,6 +41,32 @@ public sealed partial class SettingsPage : Page
         }
 
         ViewModel.ThemeIndex = ThemeButtons.SelectedIndex;
+    }
+
+    private void OnAccentPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (AccentPresetBox.SelectedIndex >= 0 && AccentPresetBox.SelectedIndex != ViewModel.AccentPresetIndex)
+        {
+            ViewModel.AccentPresetIndex = AccentPresetBox.SelectedIndex;
+        }
+    }
+
+    private void OnAccentColorChanged(ColorPicker sender, ColorChangedEventArgs args)
+    {
+        // 预设色生效时取色板也会跟着变，这里只在用户真的挑了新颜色时才写回
+        if (args.NewColor != ViewModel.AccentColorValue)
+        {
+            ViewModel.SetAccentFromColor(args.NewColor);
+        }
+    }
+
+    private void OnResetRoomOrderClick(object sender, RoutedEventArgs e) => ViewModel.ResetRoomOrder();
+
+    private void OnOpenBoardClick(object sender, RoutedEventArgs e) => ViewModel.OpenBoard();
+
+    private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.CheckForUpdatesAsync();
     }
 
     private void OnAddScheduleClick(object sender, RoutedEventArgs e)

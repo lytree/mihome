@@ -207,6 +207,56 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>界面主题：0 跟随系统 / 1 浅色 / 2 深色。</summary>
+    public int ThemeIndex
+    {
+        get => _settings.ThemeMode switch
+        {
+            "light" => 1,
+            "dark" => 2,
+            _ => 0,
+        };
+        set
+        {
+            var mode = value switch
+            {
+                1 => "light",
+                2 => "dark",
+                _ => "system",
+            };
+
+            if (mode == _settings.ThemeMode)
+            {
+                return;
+            }
+
+            _settings.ThemeMode = mode;
+            OnPropertyChanged();
+            App.MainWindow?.ApplyThemePreference();
+            StatusMessage = mode switch
+            {
+                "light" => "已切换为浅色主题",
+                "dark" => "已切换为深色主题",
+                _ => "已切换为跟随系统主题",
+            };
+        }
+    }
+
+    /// <summary>电脑管家后端是否强制使用 Mock（对应 <c>settings.UseSmartShareMock</c>）。</summary>
+    public bool UseSmartShareMock
+    {
+        get => _settings.UseSmartShareMock;
+        set
+        {
+            if (value == _settings.UseSmartShareMock)
+            {
+                return;
+            }
+
+            _ = SwitchSmartShareSourceAsync(value);
+        }
+    }
+
     public string StatusMessage
     {
         get => _statusMessage;
@@ -614,6 +664,28 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(UseMock));
         await _session.InitializeAsync().ConfigureAwait(true);
         await RefreshAsync().ConfigureAwait(true);
+    }
+
+    private async Task SwitchSmartShareSourceAsync(bool useMock)
+    {
+        IsBusy = true;
+        try
+        {
+            await AppServices.SmartShare.SwitchSourceAsync(useMock).ConfigureAwait(true);
+            OnPropertyChanged(nameof(UseSmartShareMock));
+            StatusMessage = useMock
+                ? "电脑管家数据源已切换为 Mock"
+                : "电脑管家数据源已切换为原生管道";
+        }
+        catch (Exception ex)
+        {
+            OnPropertyChanged(nameof(UseSmartShareMock));
+            StatusMessage = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     private void ShowError(Exception ex) => StatusMessage = ex.Message;

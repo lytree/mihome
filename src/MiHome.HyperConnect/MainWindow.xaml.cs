@@ -23,15 +23,43 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
         ApplyBackdrop();
         ConfigureWindow();
+        ApplyThemePreference();
 
         // 首页作为启动页；赋值会触发 SelectionChanged，由它统一负责导航
         Nav.SelectedItem = FindNavItem("home");
 
         ShellRoot.ActualThemeChanged += (_, _) => ApplyTitleBarTheme();
+        ShellRoot.SizeChanged += OnShellSizeChanged;
         Activated += OnFirstActivated;
     }
 
     public ShellViewModel ViewModel { get; }
+
+    /// <summary>按本地设置应用浅色 / 深色 / 跟随系统（设置页切换主题时也会调用）。</summary>
+    public void ApplyThemePreference()
+    {
+        ShellRoot.RequestedTheme = AppServices.Settings.ThemeMode switch
+        {
+            "light" => ElementTheme.Light,
+            "dark" => ElementTheme.Dark,
+            _ => ElementTheme.Default,
+        };
+
+        ApplyTitleBarTheme();
+    }
+
+    /// <summary>窄窗口自动收起导航面板，给内容让出宽度。</summary>
+    private void OnShellSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 860;
+        if (Nav.IsPaneOpen == !compact && Nav.IsPaneToggleButtonVisible == compact)
+        {
+            return;
+        }
+
+        Nav.IsPaneOpen = !compact;
+        Nav.IsPaneToggleButtonVisible = compact;
+    }
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hwnd);

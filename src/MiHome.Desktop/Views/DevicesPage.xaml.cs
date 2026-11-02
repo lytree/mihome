@@ -57,6 +57,22 @@ public sealed partial class DevicesPage : Page
         }
     }
 
+    private void OnAllRoomsClick(object sender, RoutedEventArgs e) => ViewModel.SelectAllRooms();
+
+    private void OnRoomTagClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: RoomTagViewModel tag })
+        {
+            ViewModel.SelectRoom(tag.Name);
+        }
+    }
+
+    private void OnRoomTagsReordered(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        // ListView 已经把 RoomTags 集合调整成拖拽后的顺序，这里落盘
+        ViewModel.SaveRoomOrder();
+    }
+
     private void OnTileTapped(object sender, TappedRoutedEventArgs e)
     {
         // 点到开关时不跳转，否则「关灯」会顺手把详情页也打开

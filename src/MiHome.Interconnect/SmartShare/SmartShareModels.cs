@@ -168,6 +168,12 @@ public sealed record SmartShareDevice
     public bool IsOnline => HasConnectionStateSnapshot
         ? ConnectedDevice || ConnectStatus is 2 or 3
         : true;
+
+    /// <summary>UI 用：电量文本（无电量快照时为空串）。</summary>
+    public string BatteryText => HasBatterySnapshot ? $"{BatteryPercent}%" : string.Empty;
+
+    /// <summary>UI 用：在线态文本。</summary>
+    public string OnlineText => IsOnline ? "在线" : "离线";
 }
 
 /// <summary>投屏可选窗口（<c>miracast.getWindowList</c> 的真实形状 <c>{windows:[{hwnd,...}]}</c>）。</summary>

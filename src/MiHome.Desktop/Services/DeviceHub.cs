@@ -53,6 +53,8 @@ public sealed class DeviceHub : IDisposable
     private MijiaSceneService? _sceneService;
     private IReadOnlyList<MijiaScene>? _sceneCache;
     private DateTimeOffset _sceneCacheAt;
+    private IReadOnlyList<ConsumableItem>? _consumableCache;
+    private DateTimeOffset _consumableAt;
     private DateTimeOffset _loadedAt;
     private bool _eventsSubscribed;
 
@@ -154,6 +156,8 @@ public sealed class DeviceHub : IDisposable
             _channels.Clear();
             _sceneCache = null;
             _sceneCacheAt = default;
+            _consumableCache = null;
+            _consumableAt = default;
             _loadedAt = default;
             _eventsSubscribed = false;
         }
@@ -612,6 +616,51 @@ public sealed class DeviceHub : IDisposable
             .ConfigureAwait(false);
     }
 
+    /// <summary>设备里可作为小爱音箱的条目。</summary>
+    public IReadOnlyList<DeviceInfo> Speakers => Devices
+        .Where(d => d.Model?.Contains("wifispeaker", StringComparison.OrdinalIgnoreCase) == true)
+        .ToList();
+
+    /// <summary>让小爱音箱执行自然语言指令（<c>execute-text-directive</c>）。</summary>
+    public async Task<ActionResult> RunSpeakerCommandAsync(
+        string did,
+        string prompt,
+        bool quiet = true,
+        CancellationToken cancellationToken = default)
+    {
+        var facade = await SpeakerFacadeAsync(did, cancellationToken).ConfigureAwait(false);
+        return await facade.RunActionAsync(
+                "execute-text-directive",
+                new object?[] { prompt, quiet ? 1 : 0 },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>让小爱音箱朗读一段文本（<c>play-text</c>）。</summary>
+    public async Task<ActionResult> SpeakerPlayAsync(
+        string did,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        var facade = await SpeakerFacadeAsync(did, cancellationToken).ConfigureAwait(false);
+        return await facade.RunActionAsync("play-text", new object?[] { text }, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<MijiaDevice> SpeakerFacadeAsync(string did, CancellationToken cancellationToken)
+    {
+        var info = Devices.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal))
+                   ?? throw new MiHomeException($"设备不存在：{did}");
+
+        var spec = FindSpec(did) ?? await LoadSpecAsync(info, cancellationToken).ConfigureAwait(false);
+        if (spec is null)
+        {
+            throw new MiHomeException($"「{info.Name}」没有可用的功能规格，无法作为小爱音箱使用");
+        }
+
+        return FacadeOf(did);
+    }
+
     private MijiaDevice FacadeOf(string did)
     {
         lock (_gate)
@@ -671,6 +720,100 @@ public sealed class DeviceHub : IDisposable
     private MijiaSceneService SceneService => _sceneService ??= new MijiaSceneService(
         new CloudSceneCatalog(Api),
         local: null);
+
+    // ---------------------------------------------------------------- 耗材
+
+    /// <summary>耗材列表（60 秒内复用；接口失败返回空列表）。</summary>
+    public async Task<IReadOnlyList<ConsumableItem>> GetConsumablesAsync(
+        bool force = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (!force && _consumableCache is not null && DateTimeOffset.UtcNow - _consumableAt < TimeSpan.FromSeconds(60))
+        {
+            return _consumableCache;
+        }
+
+        try
+        {
+            var items = await Api.GetConsumableItemsAsync(null, cancellationToken).ConfigureAwait(false);
+            _consumableCache = items;
+            _consumableAt = DateTimeOffset.UtcNow;
+            return items;
+        }
+        catch (Exception)
+        {
+            // 耗材统计失败不该影响设备列表
+            _consumableCache ??= Array.Empty<ConsumableItem>();
+            return _consumableCache;
+        }
+    }
+
+    /// <summary>耗材是否低于不足阈值（与米家 App 的判定一致：<c>details.value &lt; details.inadeq.val</c>）。</summary>
+    public static bool IsLowConsumable(ConsumableItem item)
+    {
+        if (item.Additional is not null
+            && item.Additional.TryGetValue("is_ignore", out var ignore)
+            && (ignore.ValueKind is System.Text.Json.JsonValueKind.True
+                || (ignore.ValueKind is System.Text.Json.JsonValueKind.String
+                    && ignore.GetString() is "true")))
+        {
+            return false;
+        }
+
+        if (item.Details is not { ValueKind: System.Text.Json.JsonValueKind.Object } details)
+        {
+            return false;
+        }
+
+        var value = ReadNumber(details, "value");
+        var threshold = ReadThreshold(details);
+        return value is not null && threshold is not null && value.Value < threshold.Value;
+    }
+
+    private static double? ReadNumber(System.Text.Json.JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.Number when value.TryGetDouble(out var number) => number,
+            System.Text.Json.JsonValueKind.String
+                when double.TryParse(value.GetString(), out var parsed) => parsed,
+            _ => null,
+        };
+    }
+
+    private static double? ReadThreshold(System.Text.Json.JsonElement details)
+    {
+        if (!details.TryGetProperty("inadeq", out var inadeq))
+        {
+            return null;
+        }
+
+        if (inadeq.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            var text = inadeq.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(text);
+                return ReadNumber(document.RootElement, "val");
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
+
+        return ReadNumber(inadeq, "val");
+    }
 
     // ---------------------------------------------------------------- 展示名
 

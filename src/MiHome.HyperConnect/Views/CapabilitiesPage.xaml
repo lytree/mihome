@@ -40,10 +40,9 @@
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
             <Button Content="刷新" Command="{x:Bind ViewModel.RefreshCommand}" />
-            <ToggleSwitch Header="使用 Mock" IsOn="{x:Bind ViewModel.UseSmartShareMock, Mode=TwoWay}" />
             <TextBlock
                 VerticalAlignment="Center"
-                Opacity="0.7"
+                Style="{StaticResource ShellCaptionStyle}"
                 Text="{x:Bind ViewModel.ScanSmartShareText, Mode=OneWay}" />
         </StackPanel>
 
@@ -68,15 +67,21 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <TextBlock Opacity="0.7" Text="{x:Bind ViewModel.SelectedDeviceSummary, Mode=OneWay}" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="连接" Command="{x:Bind ViewModel.ConnectSmartDeviceCommand}" />
-                            <Button Content="断开" Command="{x:Bind ViewModel.DisconnectSmartDeviceCommand}" />
-                            <Button Content="设为当前" Command="{x:Bind ViewModel.SwitchSmartDeviceCommand}" />
-                            <Button Content="响铃" Command="{x:Bind ViewModel.RingSmartDeviceCommand}" />
-                            <Button Content="停止响铃" Command="{x:Bind ViewModel.StopRingSmartDeviceCommand}" />
-                            <Button Content="置顶" Command="{x:Bind ViewModel.PinSmartDeviceCommand}" />
-                        </StackPanel>
+                        <TextBlock
+                            Style="{StaticResource ShellDescriptionStyle}"
+                            Text="{x:Bind ViewModel.SelectedDeviceSummary, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+
+                        <Expander HorizontalAlignment="Stretch" Header="设备管理（高级）" IsExpanded="False">
+                            <StackPanel Padding="0,6,0,0" Orientation="Horizontal" Spacing="8">
+                                <Button Content="连接" Command="{x:Bind ViewModel.ConnectSmartDeviceCommand}" />
+                                <Button Content="断开" Command="{x:Bind ViewModel.DisconnectSmartDeviceCommand}" />
+                                <Button Content="设为当前" Command="{x:Bind ViewModel.SwitchSmartDeviceCommand}" />
+                                <Button Content="响铃" Command="{x:Bind ViewModel.RingSmartDeviceCommand}" />
+                                <Button Content="停止响铃" Command="{x:Bind ViewModel.StopRingSmartDeviceCommand}" />
+                                <Button Content="置顶" Command="{x:Bind ViewModel.PinSmartDeviceCommand}" />
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
                 </Border>
 
@@ -219,7 +224,7 @@
                             </StackPanel>
                             <TextBlock
                                 Style="{StaticResource ShellDescriptionStyle}"
-                                Text="分辨率与缩放由电脑管家宿主下发（system.display.*）；宿主未实现时下拉为空。"
+                                Text="若当前宿主未提供分辨率 / 缩放档位，可直接打开 Windows 显示设置调整。"
                                 TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
@@ -239,18 +244,11 @@
                                     <ComboBoxItem Content="右侧" />
                                     <ComboBoxItem Content="右下" />
                                 </ComboBox>
-                                <ComboBox Width="140" Header="协同模式" SelectedIndex="{x:Bind ViewModel.PadCooperationMode, Mode=TwoWay}">
-                                    <ComboBoxItem Content="镜像" />
-                                    <ComboBoxItem Content="扩展" />
-                                    <ComboBoxItem Content="单屏" />
-                                </ComboBox>
                                 <Button Content="保存位置" Command="{x:Bind ViewModel.SavePadPositionCommand}" VerticalAlignment="Bottom" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="开始协同" Command="{x:Bind ViewModel.StartPadShareCommand}" Style="{ThemeResource AccentButtonStyle}" />
-                                <Button Content="退出协同" Command="{x:Bind ViewModel.ExitPadShareCommand}" />
-                                <Button Content="投屏到平板" Command="{x:Bind ViewModel.StartPadCooperationCommand}" />
-                                <Button Content="停止平板投屏" Command="{x:Bind ViewModel.StopPadCooperationCommand}" />
+                                <Button Content="开始扩展" Command="{x:Bind ViewModel.StartPadCooperationCommand}" Style="{ThemeResource AccentButtonStyle}" />
+                                <Button Content="停止扩展" Command="{x:Bind ViewModel.StopPadCooperationCommand}" />
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -457,37 +455,41 @@
                                 <Button Content="打开跨设备剪贴板" Command="{x:Bind ViewModel.OpenSmartClipboardCommand}" Style="{ThemeResource AccentButtonStyle}" />
                                 <TextBlock
                                     VerticalAlignment="Center"
-                                    Opacity="0.7"
+                                    Style="{StaticResource ShellCaptionStyle}"
                                     Text="{x:Bind ViewModel.ClipboardEventText, Mode=OneWay}" />
                             </StackPanel>
-                            <ListView Height="220" ItemsSource="{x:Bind ViewModel.ClipboardEvents}">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:ClipboardEventItem">
-                                        <StackPanel Padding="2" Spacing="2">
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock Style="{StaticResource ShellCaptionStyle}" Opacity="0.6" Text="{x:Bind TimeText}" />
-                                                <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="{x:Bind DisplayText}" />
+                            <Expander HorizontalAlignment="Stretch" Header="同步事件（诊断）" IsExpanded="False">
+                                <ListView Height="220" ItemsSource="{x:Bind ViewModel.ClipboardEvents}">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ClipboardEventItem">
+                                            <StackPanel Padding="2" Spacing="2">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Style="{StaticResource ShellCaptionStyle}" Opacity="0.6" Text="{x:Bind TimeText}" />
+                                                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="{x:Bind DisplayText}" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    Style="{StaticResource ShellDescriptionStyle}"
+                                                    Opacity="0.65"
+                                                    Text="{x:Bind DetailText}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    TextWrapping="Wrap" />
                                             </StackPanel>
-                                            <TextBlock
-                                                Style="{StaticResource ShellDescriptionStyle}"
-                                                Opacity="0.65"
-                                                Text="{x:Bind DetailText}"
-                                                TextTrimming="CharacterEllipsis"
-                                                TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </Expander>
                         </StackPanel>
                     </Border>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
 
-        <TextBlock
+        <InfoBar
             Grid.Row="3"
-            Opacity="0.8"
-            Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-            TextWrapping="Wrap" />
+            IsClosable="False"
+            IsOpen="True"
+            Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+            Severity="Informational"
+            Title="状态" />
     </Grid>
 </Page>

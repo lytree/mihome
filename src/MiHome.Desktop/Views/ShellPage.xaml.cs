@@ -1,3 +1,4 @@
+using MiHome.Cloud.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -11,14 +12,50 @@ public sealed partial class ShellPage : Page
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         // 详情页要用它跳转，放进 App 让页面之间不必互相持有引用
         App.Current.ShellFrame = ContentFrame;
+        App.Current.SettingsApplied += OnSettingsApplied;
+        ApplyNavigationSettings();
 
         if (Nav.MenuItems.FirstOrDefault() is NavigationViewItem first)
+        {
+            Nav.SelectedItem = first;
+        }
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        App.Current.SettingsApplied -= OnSettingsApplied;
+    }
+
+    private void OnSettingsApplied(object? sender, EventArgs e) => ApplyNavigationSettings();
+
+    /// <summary>按 Tag 切换到某个导航页（托盘菜单的「设置」用）。</summary>
+    public void SelectPage(string tag)
+    {
+        var item = Nav.MenuItems.Concat(Nav.FooterMenuItems)
+            .OfType<NavigationViewItem>()
+            .FirstOrDefault(entry => entry.Tag is string value && value == tag);
+
+        if (item is not null)
+        {
+            Nav.SelectedItem = item;
+        }
+    }
+
+    private void ApplyNavigationSettings()
+    {
+        var showScenes = App.Current.Settings.ShowScenesEntry;
+        ScenesNavItem.Visibility = showScenes ? Visibility.Visible : Visibility.Collapsed;
+
+        // 当前正停在场景页而被隐藏时，退回设备页，避免留在没有入口的页面
+        if (!showScenes && ContentFrame.CurrentSourcePageType == typeof(ScenesPage)
+            && Nav.MenuItems.FirstOrDefault() is NavigationViewItem first)
         {
             Nav.SelectedItem = first;
         }
@@ -44,5 +81,111 @@ public sealed partial class ShellPage : Page
         }
 
         ContentFrame.Navigate(pageType);
+    }
+
+    private async void OnVoiceClick(object sender, RoutedEventArgs e)
+    {
+        var hub = App.Current.Hub;
+
+        try
+        {
+            await hub.EnsureLoadedAsync();
+        }
+        catch (Exception ex)
+        {
+            App.Current.Notify($"读取设备失败：{ex.Message}", error: true);
+            return;
+        }
+
+        var speakers = hub.Speakers.ToList();
+        if (speakers.Count == 0)
+        {
+            App.Current.Notify("没有找到小爱音箱：需要账号里有一台在线的音箱设备", error: true);
+            return;
+        }
+
+        var speakerBox = new ComboBox
+        {
+            ItemsSource = speakers,
+            DisplayMemberPath = "Name",
+            SelectedIndex = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+
+        var input = new TextBox
+        {
+            PlaceholderText = "例如：打开卧室台灯",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 76,
+        };
+
+        var mode = new RadioButtons
+        {
+            MaxColumns = 2,
+            SelectedIndex = 0,
+        };
+        mode.Items.Add("执行指令");
+        mode.Items.Add("朗读文本");
+
+        var quiet = new ToggleSwitch
+        {
+            Header = "静默执行（不语音播报）",
+            IsOn = true,
+        };
+
+        var content = new StackPanel { Spacing = 10 };
+        content.Children.Add(new TextBlock { Text = "小爱音箱" });
+        content.Children.Add(speakerBox);
+        content.Children.Add(new TextBlock { Text = "内容" });
+        content.Children.Add(input);
+        content.Children.Add(mode);
+        content.Children.Add(quiet);
+
+        var dialog = new ContentDialog
+        {
+            Title = "小爱语音",
+            PrimaryButtonText = "发送",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+            Content = content,
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var prompt = input.Text.Trim();
+        if (prompt.Length == 0)
+        {
+            App.Current.Notify("内容不能为空", error: true);
+            return;
+        }
+
+        if (speakerBox.SelectedItem is not DeviceInfo speaker || speaker.Did is null)
+        {
+            App.Current.Notify("请选择一台小爱音箱", error: true);
+            return;
+        }
+
+        try
+        {
+            if (mode.SelectedIndex == 1)
+            {
+                await hub.SpeakerPlayAsync(speaker.Did, prompt);
+                App.Current.Notify($"已让「{speaker.Name}」朗读：{prompt}");
+            }
+            else
+            {
+                await hub.RunSpeakerCommandAsync(speaker.Did, prompt, quiet.IsOn);
+                App.Current.Notify($"已发送给「{speaker.Name}」：{prompt}");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Current.Notify($"小爱音箱执行失败：{ex.Message}", error: true);
+        }
     }
 }

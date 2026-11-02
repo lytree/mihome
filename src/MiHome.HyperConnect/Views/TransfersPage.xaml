@@ -38,8 +38,18 @@
         </Border>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
-            <TextBlock Style="{StaticResource ShellPageTitleStyle}" Text="文件互传" />
-            <TextBlock Text="{x:Bind ViewModel.TransferStatusText, Mode=OneWay}" VerticalAlignment="Bottom" Opacity="0.7" />
+            <Border Style="{StaticResource ShellIconTileStyle}">
+                <FontIcon
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    FontSize="16"
+                    Foreground="{ThemeResource ShellOnAccentBrush}"
+                    Glyph="&#xE724;" />
+            </Border>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+                <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="文件互传" />
+                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.TransferStatusText, Mode=OneWay}" />
+            </StackPanel>
         </StackPanel>
 
         <StackPanel Grid.Row="1" Spacing="8">
@@ -172,6 +182,12 @@
             </ListView.ItemTemplate>
         </ListView>
 
-        <TextBlock Grid.Row="4" Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Opacity="0.8" />
+        <InfoBar
+            Grid.Row="4"
+            IsClosable="False"
+            IsOpen="True"
+            Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+            Severity="Informational"
+            Title="状态" />
     </Grid>
 </Page>

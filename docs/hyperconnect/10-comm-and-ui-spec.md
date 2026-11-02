@@ -161,11 +161,11 @@ Thrift 层（TBinaryProtocol + 命名管道）
 | 二级 | 设备互联 | `devices` | `ConnectPage` | 五个只存本地的开关 |
 | 二级 | 小米互传 | `transfers` | `TransfersPage` | 文件互传 |
 | 二级 | 妙享桌面 | `screen` | `ScreenPage` | 共享桌面 + 投屏画面宿主区 |
-| 二级 | 屏幕镜像 | `mirror` | `MirrorPage` | 与 `ScreenPage` 共用 `ScreenViewModel` |
+| 二级 | 屏幕镜像 | `mirror` | `MirrorPage` | 平板镜像（`padshare.coop` Clone），独立 `MirrorViewModel` |
 | 二级 | 屏幕扩展 | `extension` | `CapabilitiesPage` | 同一页三个分区，由导航参数切换 |
 | 二级 | 键鼠共享 | `keyboard` | `CapabilitiesPage` | 同上 |
 | 二级 | 跨设备剪贴板 | `clipboard` | `CapabilitiesPage` | 同上 |
-| 二级 | 设置 | `settings` | `SettingsPage` | 账号 / 功能开关 / 数据来源 / 宿主 / 自检 |
+| 二级 | 设置 | `settings` | `SettingsPage` | 账号 / 功能开关 / 外观 / 通知；高级 Expander：数据来源 / 宿主 / 诊断 / 更新 |
 
 ### 10.5.1 首页 `HomePage`
 
@@ -243,14 +243,21 @@ Thrift 层（TBinaryProtocol + 命名管道）
 
 ### 10.5.6 屏幕镜像 `MirrorPage`
 
-与 `ScreenPage` 共用 `ScreenViewModel`，只换布局：
+独立于「妙享桌面」：镜像的是**电脑画面 → 平板**（电脑管家 `PadDevicePage` 的「镜像」= PadCastClone），
+走电脑管家 Thrift（③）的 `padshare.coop.*`，与手机共享桌面（② 的 `desktop.*`）不是同一能力。
 
-| 功能项 | 界面格式 | 通讯调用 | 说明 |
-| --- | --- | --- | --- |
-| 控制栏位置 | 隐藏 / 左侧 / 右侧（本地 `MirrorControlBarPosition`） | 无 | 原版是 WPF 本地偏好 |
-| 屏幕比例 | 与笔记本一致 / 填充平板（本地 `MirrorAspectMode`） | 无 | 同上 |
-| 音频输出 | 平板 / 电脑（本地 `MirrorAudioOutput`） | 无 | 原生侧对应 `screenMirroringAudioEnabled`，本页未写回 |
-| 镜像启动控制 | 复用妙享桌面的打开/激活/断开 | 同 §10.5.5 | — |
+| 功能项 | 界面格式 | 通讯调用 | 事件回写 | 代码 |
+| --- | --- | --- | --- | --- |
+| 可镜像平板 | 下拉，只列 `Kind=Pad` 且带 `padMirror` 能力位的设备（宿主未给能力位时退回全部平板） | ③ `deviceCenter.getDeviceList` | `smartshare.connection.event.*` | `MirrorViewModel.RefreshAsync` |
+| 镜像状态 | 页头文案：未开始 / 正在连接平板 / 正在镜像到 X / 已结束 | — | — | `SessionStatus` |
+| 开始镜像 | "开始镜像"（主按钮） | ③ `padshare.coop.dropToPad` · `{deviceId, projectStatus:0}` | `coop.startDrop` / `coop.cloneModeOn` | `StartAsync` |
+| 停止镜像 | "停止镜像" | ③ `padshare.coop.castExit` · `{deviceId}` | `coop.castExit` / `dropModeChanged` | `StopAsync` |
+| 镜像模式复核 | 选择设备 / 刷新时查询当前模式 | ③ `padshare.coop.getCurMode` · `{deviceId}` → `{mode}` | — | `RefreshSelectedModeAsync` |
+| 控制栏位置 | 隐藏 / 平板左侧 / 平板右侧（本地偏好，同时下发宿主） | ③ `padshare.coop.setDockerStatus` · `{projectStatus:0,dockerStatus}` | — | `ControlBarPosition` |
+| 屏幕比例 | 与笔记本一致 / 填充平板（本地偏好 + 宿主比例策略） | ③ `padshare.coop.setPadResolution` · `{followPc}` | — | `AspectMode` |
+| 音频输出 | 平板 / 电脑（本地偏好 + 宿主音频源） | ③ `padshare.coop.setAudioSource` · `{projectStatus:0,usePcAudio}` | — | `AudioOutput` |
+
+> 电脑管家把「镜像」放在平板设备详情页；本重写把它独立成导航页，其余「妙享桌面」仍只处理手机共享桌面。
 
 ### 10.5.7 屏幕扩展 / 键鼠共享 / 跨设备剪贴板 `CapabilitiesPage`
 
@@ -259,9 +266,10 @@ Thrift 层（TBinaryProtocol + 命名管道）
 | 分区 | 功能项 | 通道 | 通讯调用 | 事件 |
 | --- | --- | --- | --- | --- |
 | 公共 | 数据来源 | — | 读 `SmartShareSession.Mode` | `StateChanged` |
-| 公共 | 设备下拉 / 连接 / 断开 / 设为当前 / 响铃 / 置顶 | ③ Thrift | 列表 `deviceCenter.getDeviceList`（失败回落 `connection.getDeviceList`，形状同为 `{devices:[…]}`）；动作 `connection.connectDevice` / `disconnectDevice` / `switchDeviceList`（载荷键 `idhash`）、`deviceRing.startRingingDevice` / `stopRingingDevice`、`devicepin.setDevicePinned` | `smartshare.connection.event.*` |
-| 屏幕扩展 | 控制栏位置 / 屏幕排列（`ms-settings:display`） / 音频输出 | — | 只存本地 | — |
-| 屏幕扩展 | 扩展屏协同 | ③ Thrift | `padshare.share.start` / `exit` / `isRunning`、`padshare.share.setMonitorPosition` / `getMonitorPosition`、`padshare.coop.dropToPad` / `castExit` / `getCurMode` | `smartshare.padshare.event.*` |
+| 公共 | 设备下拉 | ③ Thrift | 列表 `deviceCenter.getDeviceList`（失败回落 `connection.getDeviceList`，形状同为 `{devices:[…]}`） | `smartshare.connection.event.*` |
+| 公共 | 设备管理（收进「设备管理（高级）」Expander：连接 / 断开 / 设为当前 / 响铃 / 停止响铃 / 置顶） | ③ Thrift | `connection.connectDevice` / `disconnectDevice` / `switchDeviceList`（载荷键 `idhash`）、`deviceRing.startRingingDevice` / `stopRingingDevice`、`devicepin.setDevicePinned` | `smartshare.connection.event.*` |
+| 屏幕扩展 | 控制栏位置 / 音频输出 | — | 只存本地（与「屏幕镜像」页分开） | — |
+| 屏幕扩展 | 扩展屏开始 / 停止 | ③ Thrift | `padshare.coop.dropToPad`（`projectStatus=1 Extend`）/ `castExit`；位置 `padshare.share.setMonitorPosition` / `getMonitorPosition` | `smartshare.padshare.event.*` |
 | 键鼠共享 | 键鼠共享总开关 | **在设置页**，不在本页 | `interconnect.setFeatureSetting` · `{"keyboardMouseShareEnabled":true/false}` | — |
 | 键鼠共享 | 屏幕边缘快捷连接 / 跨屏布局 | — | 只存本地 | — |
 | 键鼠共享 | 确认键鼠接管 / 开始 / 退出 | ③ Thrift | `padshare.mouseTrigger.confirmShare`、`padshare.share.start` / `exit` | `smartshare.padshare.event.*` |

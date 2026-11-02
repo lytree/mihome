@@ -125,11 +125,11 @@ src/MiHome.HyperConnect/          net8.0-windows10.0.19041.0，WinUI3 非打包�
 | **设备互联**（`ConnectPage`） | 优先局域网互联、互联节能模式、应用接续、跨设备低电量通知、自动连接汽车网络（本地持久化） |
 | **小米互传**（`TransfersPage`） | 接收范围（仅同账号 / 附近所有设备）、文件保存位置（本地 + 原生 `fileTransferSaveDirectory`）、目标设备下拉、传输状态与进度、收件确认、取消、多选发送与拖拽发送 |
 | **妙享桌面**（`ScreenPage`） | 任务栏展示入口、自动隐藏标题栏和虚拟导航键、三个快捷键（默认 Alt+B / Alt+H / Alt+R，可恢复默认）+ 共享桌面打开 / 激活 / 断开与投屏画面宿主区 |
-| **屏幕镜像**（`MirrorPage`） | 控制栏在平板上的位置（隐藏 / 左侧 / 右侧）、屏幕比例（与笔记本一致 / 填充平板）、音频输出（平板 / 电脑）+ 镜像启动控制 |
-| **屏幕扩展**（`CapabilitiesPage` §extension） | 控制栏位置、屏幕排列（跳转 `ms-settings:display`）、音频输出 + 平板协同的屏幕位置 / 协同模式 / 开始 / 退出 / 投屏到平板 |
+| **屏幕镜像**（`MirrorPage`） | 独立 `MirrorViewModel`：按平板能力位筛选设备，走电脑管家 `padshare.coop.dropToPad(Clone)` 开始镜像、`castExit` 停止；控制栏位置（隐藏 / 左 / 右）、屏幕比例（与笔记本一致 / 填充平板）、音频输出（平板 / 电脑）同步给宿主；会话状态由 `padshare` 事件回写 |
+| **屏幕扩展**（`CapabilitiesPage` §extension） | 控制栏位置、屏幕排列（跳转 `ms-settings:display`）、音频输出 + 平板协同的屏幕位置 / 开始扩展 / 停止扩展（固定 `projectStatus=Extend`） |
 | **键鼠共享**（`CapabilitiesPage` §keyboard） | 屏幕边缘快捷连接、跨屏布局（左 / 右 / 上 / 下）+ `padshare.mouseTrigger.confirmShare` 确认接管、开始 / 退出协同 |
 | **跨设备剪贴板**（`CapabilitiesPage` §clipboard） | 跨设备剪贴板开关（电脑管家 `relayBox.clipboardSync.setSwitch`）、显示托盘图标、打开剪贴板快捷键、打开面板与 `relayBox.event.clipboardSync.*` 事件回显 |
-| **设置** | 账号（登录 / 退出 / 隐私授权）、四个功能开关（文件互传 / 共享桌面 / 剪贴板 / 键鼠共享）、接收目录、数据来源（原生 / Mock）、原生宿主探测、投屏嵌入、环境自检、系统通知（手机通知同步 / 测试通知）、检查更新；平台 / 私有网络 / 定位授权三项诊断的 ViewModel 已实现，**页面入口尚未接** |
+| **设置** | 账号（登录 / 退出 / 隐私授权）、四个功能开关（文件互传 / 共享桌面 / 剪贴板 / 键鼠共享）、接收目录、外观（跟随系统 / 浅色 / 深色）、系统通知（手机通知同步 / 测试通知）；数据来源（原生 / Mock，两套）、原生宿主探测、投屏嵌入、环境自检、平台 / 私有网络 / 定位授权诊断、检查更新统一收进「高级设置」`Expander` |
 
 > 每个页面里**每个控件实际调用哪条通讯、载荷字段与事件回写**，见
 > [10-comm-and-ui-spec.md](10-comm-and-ui-spec.md) §10.5（逐页矩阵）。

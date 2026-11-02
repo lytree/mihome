@@ -3,12 +3,16 @@
     x:Class="MiHome.Desktop.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MiHome.Desktop.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
     <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
-        <Frame x:Name="RootFrame" />
+        <!-- 界面缩放：整个窗口内容按倍数重排，布局尺寸同步换算 -->
+        <controls:ScaleHost x:Name="RootScale">
+            <Frame x:Name="RootFrame" />
+        </controls:ScaleHost>
 
         <!-- 全局提示条：设备写操作失败、定时执行结果都走这里 -->
         <InfoBar

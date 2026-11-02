@@ -12,15 +12,16 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 标题行：标题 + 搜索 + 房间筛选 + 刷新 -->
+        <!-- 标题行：标题 + 搜索 + 刷新 -->
         <Grid Grid.Row="0" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
@@ -39,14 +40,7 @@
                 QueryIcon="Find"
                 TextChanged="OnSearchTextChanged" />
 
-            <ComboBox
-                x:Name="RoomBox"
-                Grid.Column="2"
-                MinWidth="150"
-                ItemsSource="{x:Bind ViewModel.Rooms, Mode=OneWay}"
-                SelectedItem="{x:Bind ViewModel.SelectedRoom, Mode=TwoWay}" />
-
-            <Button Grid.Column="3" Click="OnRefreshClick">
+            <Button Grid.Column="2" Click="OnRefreshClick">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon FontSize="14" Glyph="&#xE72C;" />
                     <TextBlock Text="刷新" />
@@ -54,8 +48,112 @@
             </Button>
         </Grid>
 
+        <!-- 房间标签：可点击切换，拖拽调整顺序（顺序存本地） -->
+        <Grid
+            Grid.Row="1"
+            ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ToggleButton
+                VerticalAlignment="Center"
+                IsChecked="{x:Bind ViewModel.IsAllRoomsSelected, Mode=OneWay}"
+                Click="OnAllRoomsClick"
+                Content="全部房间" />
+
+            <ListView
+                x:Name="RoomTagList"
+                Grid.Column="1"
+                AllowDrop="True"
+                CanReorderItems="True"
+                DragItemsCompleted="OnRoomTagsReordered"
+                ItemsSource="{x:Bind ViewModel.RoomTags, Mode=OneWay}"
+                SelectionMode="None"
+                ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                ScrollViewer.VerticalScrollBarVisibility="Hidden">
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsStackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ListView.ItemsPanel>
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="MinWidth" Value="0" />
+                        <Setter Property="Padding" Value="0,0,6,0" />
+                        <Setter Property="Margin" Value="0" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RoomTagViewModel">
+                        <ToggleButton
+                            VerticalAlignment="Center"
+                            Click="OnRoomTagClick"
+                            Content="{x:Bind Name}"
+                            IsChecked="{x:Bind IsSelected, Mode=OneWay}" />
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Grid>
+
+        <!-- 环境概览：当前筛选范围内的温湿度 / 开启数 / 耗材不足 -->
+        <StackPanel
+            Grid.Row="2"
+            Orientation="Horizontal"
+            Spacing="8">
+            <Border
+                Padding="10,4"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Visibility="{x:Bind ViewModel.TemperatureVisibility, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="12" Glyph="&#xE9CA;" />
+                    <TextBlock FontSize="12" Text="{x:Bind ViewModel.TemperatureText, Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+            <Border
+                Padding="10,4"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Visibility="{x:Bind ViewModel.HumidityVisibility, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="12" Glyph="&#xE9CA;" />
+                    <TextBlock FontSize="12" Text="{x:Bind ViewModel.HumidityText, Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+            <Border
+                Padding="10,4"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Visibility="{x:Bind ViewModel.ActiveVisibility, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="12" Glyph="&#xE7E7;" />
+                    <TextBlock FontSize="12" Text="{x:Bind ViewModel.ActiveText, Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+            <Border
+                Padding="10,4"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Visibility="{x:Bind ViewModel.ConsumableVisibility, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="12" Glyph="&#xEA3A;" />
+                    <TextBlock FontSize="12" Text="{x:Bind ViewModel.ConsumableText, Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
         <!-- 状态行：条数 / 刷新时间 / 加载中 -->
-        <Grid Grid.Row="1" ColumnSpacing="10">
+        <Grid Grid.Row="3" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -74,7 +172,7 @@
                 Text="{x:Bind ViewModel.Status, Mode=OneWay}" />
         </Grid>
 
-        <ScrollViewer Grid.Row="2" Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="4" Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
             <StackPanel>
                 <ItemsControl ItemsSource="{x:Bind ViewModel.Groups, Mode=OneWay}">
                     <ItemsControl.ItemTemplate>

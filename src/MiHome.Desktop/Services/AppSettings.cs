@@ -72,6 +72,39 @@ public sealed class AppSettings
     /// <summary>上次停留的房间标签。</summary>
     public string? LastRoom { get; set; }
 
+    /// <summary>启动后默认打开的房间（空表示沿用上次停留的房间）。</summary>
+    public string? DefaultRoom { get; set; }
+
+    /// <summary>房间标签的自定义顺序；没列出的房间按名称排在后面。</summary>
+    public List<string> RoomOrder { get; set; } = new();
+
+    /// <summary>是否在左侧导航里显示「场景」入口。</summary>
+    public bool ShowScenesEntry { get; set; } = true;
+
+    /// <summary>界面缩放百分比（50–200，叠加在系统缩放之上）。</summary>
+    public int UiScale { get; set; } = 100;
+
+    /// <summary>强调色（<c>#RRGGBB</c>）；空表示跟随系统。</summary>
+    public string? AccentColor { get; set; }
+
+    /// <summary>启动时检查 GitHub Releases 新版本。</summary>
+    public bool CheckUpdatesOnStartup { get; set; } = true;
+
+    /// <summary>关闭窗口时最小化到托盘而不是退出。</summary>
+    public bool MinimizeToTray { get; set; } = true;
+
+    /// <summary>启用桌面挂件（随应用启动自动显示）。</summary>
+    public bool BoardEnabled { get; set; }
+
+    /// <summary>挂件不透明度（20–100）。</summary>
+    public int BoardOpacity { get; set; } = 90;
+
+    /// <summary>挂件是否置顶。</summary>
+    public bool BoardTopMost { get; set; } = true;
+
+    /// <summary>挂件上显示的设备 id（空表示自动取前 12 台可控设备）。</summary>
+    public List<string> BoardDeviceIds { get; set; } = new();
+
     /// <summary>窗口宽度。</summary>
     public double WindowWidth { get; set; } = 1180;
 

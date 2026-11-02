@@ -44,7 +44,7 @@ public sealed class CapabilitiesViewModel : ObservableObject
 
     private int _earphoneNoiseMode;
     private int _padSharePosition = 1;
-    private int _padCooperationMode = 2;
+    private int _padCooperationMode = 1;
     private int _miracastMode;
     private string _miracastVerifyCode = string.Empty;
 
