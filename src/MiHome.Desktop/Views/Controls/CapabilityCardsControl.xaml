@@ -128,5 +128,75 @@
                 </Grid>
             </Grid>
         </Border>
+
+        <!-- 功能项：能力位逐项如实展示（可用 / 对方未开放 / 原生未实现） -->
+        <Border
+            Padding="20,16"
+            Style="{StaticResource ShellCardStyle}"
+            Visibility="{Binding HasFeatures, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Spacing="10">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="功能项" />
+                        <TextBlock
+                            Style="{StaticResource ShellDescriptionStyle}"
+                            Text="{Binding FeatureSummaryText}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+
+                <ItemsControl ItemsSource="{Binding Features}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Padding="0,5" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <FontIcon
+                                    VerticalAlignment="Center"
+                                    FontSize="14"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="{Binding Glyph}" />
+
+                                <StackPanel Grid.Column="1" Spacing="1">
+                                    <TextBlock Style="{StaticResource ShellBodyStyle}" Text="{Binding Name}" />
+                                    <TextBlock
+                                        Style="{StaticResource ShellCaptionStyle}"
+                                        Text="{Binding Description}"
+                                        TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <TextBlock
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource ShellStatusOnlineBrush}"
+                                    Text="可用"
+                                    Visibility="{Binding IsAvailable, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                    Text="{Binding StatusText}"
+                                    Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock
+                    Style="{StaticResource ShellCaptionStyle}"
+                    Text="「对方未开放」= 设备能力位为 false；「原生未实现」= 本版本 HyperConnect 没有对应方法"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
     </StackPanel>
 </UserControl>

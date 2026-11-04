@@ -9,6 +9,10 @@
             <StackPanel Spacing="8">
                 <TextBlock Style="{StaticResource CaptionStyle}" Text="HyperConnect 原生互联服务" />
                 <TextBlock Text="{x:Bind ViewModel.HostStatusText, Mode=OneWay}" TextWrapping="Wrap" />
+                <TextBlock
+                    Style="{StaticResource CaptionStyle}"
+                    Text="{x:Bind ViewModel.LinkHealthText, Mode=OneWay}"
+                    TextWrapping="Wrap" />
                 <TextBlock Style="{StaticResource CaptionStyle}" Text="宿主位置" />
                 <TextBlock
                     IsTextSelectionEnabled="True"

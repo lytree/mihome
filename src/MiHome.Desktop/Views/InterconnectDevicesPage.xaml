@@ -80,7 +80,13 @@
             </Grid.ColumnDefinitions>
 
             <controls:DevicePanelControl Grid.Column="0" />
-            <controls:CapabilityCardsControl Grid.Column="1" />
+            <!-- 右栏卡片会随功能项增多而变长，套一层滚动，避免底部被裁掉 -->
+            <ScrollViewer
+                Grid.Column="1"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+                <controls:CapabilityCardsControl />
+            </ScrollViewer>
         </Grid>
     </Grid>
 </Page>

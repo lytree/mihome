@@ -14,6 +14,8 @@ public sealed partial class InterconnectSettingsControl : UserControl
     {
         InitializeComponent();
         ViewModel = new InterconnectSettingsViewModel();
+        Loaded += (_, _) => ViewModel.Attach();
+        Unloaded += (_, _) => ViewModel.Detach();
     }
 
     public InterconnectSettingsViewModel ViewModel { get; }

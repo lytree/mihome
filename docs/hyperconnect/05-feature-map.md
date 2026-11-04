@@ -13,7 +13,8 @@
 | 切换当前设备 | `interconnect:switchDevice` | 设备卡片"设为当前" |
 | 移除设备（历史） | `interconnect:removeDevice` / `removeCachedDevice` | 设备卡片菜单 |
 | 扫码添加设备（二维码 + 扫码/确认/成功状态流） | `requestAddDeviceQr`、`cancelAddDeviceQr`、`addDeviceQrStatusChanged` | **互联设备页**内联扫码卡片：`requestAddDeviceQr` 只回 `{sessionId,expiresAt}`（2026-11-04 实测 **不含二维码**），二维码由随后 `addDeviceQrStatusChanged{status:"waiting",qr:{kind,value}}` 下发；随后按 `scanned → confirming → success/cancelled/expired/failed` 更新状态，成功后重拉列表并选中新设备 |
-| 响铃找设备 | `interconnect:ringDevice` / `stopRing` / `ringStatusChanged` | 设备卡片"响铃"按钮 |
+| 响铃找设备 | `interconnect:ringDevice` / `stopRing` / `ringStatusChanged` | **不提供**：`ringDevice`/`stopRing` 不在宿主自报的 31 个方法里（16 个 `-32601` 之一），界面不放入口，功能项里如实标「原生未实现」 |
+| 功能项清单（能力位三态） | `listDevices[].capabilities`（9 位：`fileTransfer`/`sharedDesktop`/`screenMirroring`/`recentApps`/`clipboard`/`keyboardMouseShare`/`ring`/`hotspot`/`networkCollaboration`/`distributedCamera`/`padExtension`） | **互联页右栏「功能项」卡**（`DeviceFeatureCatalog`）：能力位为 true → 可用；false → 「对方未开放」；宿主无对应方法（响铃/键鼠/热点/网络协同/相机/平板扩展）→ 「原生未实现」。换设备或列表刷新时重算 |
 | 环境自检（Wi-Fi/蓝牙/账号/互联开关） | `interconnect.checkEnv` + `checkEnv` IPC | **设置页「设备互联」› 诊断 › 一键体检**（真实结果：`accountLoggedIn` / `wifiEnabled` / `bluetoothEnabled` / `interconnectEnabled` / `allReady` / `fixedItems`），同时读 `getNetworkStatus` 显示网络类型、局域网与热点状态 |
 
 ## 5.2 文件互传（MiDrop）

@@ -32,7 +32,47 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         _privacyText = _settings.PrivacyConsentAccepted
             ? "本机记录：已同意互联隐私协议"
             : "本机记录：未同意互联隐私协议";
+    }
+
+    /// <summary>
+    /// 控件 Loaded 时订阅会话事件。会话是单例，控件每次导航都会重建，
+    /// 不在这里配对解绑就会一直累积处理器。
+    /// </summary>
+    public void Attach()
+    {
+        AppServices.Interconnect.StateChanged -= OnInterconnectStateChanged;
         AppServices.Interconnect.StateChanged += OnInterconnectStateChanged;
+        AppServices.Interconnect.LinkHealthChanged -= OnLinkHealthChanged;
+        AppServices.Interconnect.LinkHealthChanged += OnLinkHealthChanged;
+        RaiseAll();
+    }
+
+    /// <summary>控件 Unloaded 时解绑。</summary>
+    public void Detach()
+    {
+        AppServices.Interconnect.StateChanged -= OnInterconnectStateChanged;
+        AppServices.Interconnect.LinkHealthChanged -= OnLinkHealthChanged;
+    }
+
+    /// <summary>
+    /// 链路健康度一行（ping 心跳）。握手成功只代表"当时连上了"，
+    /// 对面崩溃 / 被单实例挤掉时这里才会变成「链路无响应」。
+    /// </summary>
+    public string LinkHealthText
+    {
+        get
+        {
+            var snapshot = AppServices.Interconnect.LinkHealth;
+            if (snapshot.Health == LinkHealth.Unknown)
+            {
+                return AppServices.Interconnect.IsConnected ? "链路心跳：等待首次探测" : "链路心跳：未连接";
+            }
+
+            var last = snapshot.LastSuccessAt is { } at
+                ? $"，最近成功 {at:HH:mm:ss}"
+                : string.Empty;
+            return $"链路心跳：{snapshot.StatusText}{last}";
+        }
     }
 
     /// <summary>页头一行：HC 会话状态（连接 / 未连接 + 原因）。</summary>
@@ -311,11 +351,15 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
     private void OnInterconnectStateChanged() => AppServices.Post(RaiseAll);
 
+    private void OnLinkHealthChanged(LinkHealthSnapshot snapshot)
+        => AppServices.Post(() => OnPropertyChanged(nameof(LinkHealthText)));
+
     private void RaiseAll()
     {
         OnPropertyChanged(nameof(HostStatusText));
         OnPropertyChanged(nameof(HostLocationText));
         OnPropertyChanged(nameof(MiServiceText));
+        OnPropertyChanged(nameof(LinkHealthText));
         OnPropertyChanged(nameof(IsAvailable));
         OnPropertyChanged(nameof(HostConnected));
     }

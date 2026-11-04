@@ -125,6 +125,24 @@ public sealed class InterconnectClient
             await CallAsync(InterconnectMethods.GetAccountStatus, null, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
+    /// 链路探活：HC <c>interconnect.ping</c>（宿主原样回传 <c>clientTs</c>，并带自己的 <c>ts</c>）。
+    /// 心跳循环见 <see cref="InterconnectHeartbeat"/>。
+    /// </summary>
+    public async Task<PingResult> PingAsync(CancellationToken cancellationToken = default)
+    {
+        var clientTs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        var result = await CallAsync(
+            InterconnectMethods.Ping,
+            new JsonObject { ["clientTs"] = clientTs },
+            cancellationToken).ConfigureAwait(false);
+
+        var elapsedMs = (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return PingResult.FromJson(result, clientTs, elapsedMs);
+    }
+
+    /// <summary>
     /// 同意互联隐私协议。HC 自己的载荷是 <c>{reason,source,requestedAt}</c>，
     /// 只在明确拒绝时回 <c>accepted:false</c>。
     /// </summary>

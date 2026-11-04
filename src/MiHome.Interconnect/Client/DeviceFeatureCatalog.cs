@@ -1,0 +1,120 @@
+namespace MiHome.Interconnect.Client;
+
+/// <summary>一个功能项对当前设备的可用性。</summary>
+public enum DeviceFeatureStatus
+{
+    /// <summary>设备能力位为 true，可以直接用。</summary>
+    Available,
+
+    /// <summary>设备能力位为 false：对方没开放（未登录 / 未开启对应开关 / 机型不支持）。</summary>
+    PeerDisabled,
+
+    /// <summary>HC 2.0.3.566 原生宿主没有对应方法：与设备无关，现版本就是做不到。</summary>
+    HostUnimplemented,
+}
+
+/// <summary>功能项（展示用）：名称、说明、图标与三态可用性。</summary>
+public sealed record DeviceFeature(
+    string Key,
+    string Name,
+    string Description,
+    string Glyph,
+    DeviceFeatureStatus Status)
+{
+    public bool IsAvailable => Status == DeviceFeatureStatus.Available;
+
+    /// <summary>非"可用"（对方未开放 / 原生未实现），界面据此灰显。</summary>
+    public bool IsUnavailable => !IsAvailable;
+
+    public bool IsPeerDisabled => Status == DeviceFeatureStatus.PeerDisabled;
+
+    public bool IsHostUnimplemented => Status == DeviceFeatureStatus.HostUnimplemented;
+
+    public string StatusText => Status switch
+    {
+        DeviceFeatureStatus.Available => "可用",
+        DeviceFeatureStatus.PeerDisabled => "对方未开放",
+        _ => "原生未实现",
+    };
+}
+
+/// <summary>
+/// 把设备上报的能力位翻译成"功能项清单"。
+/// <para>
+/// 存在的意义：能力位为 false 时界面过去直接隐藏入口，用户只会看到"功能没了"，
+/// 分不清是对方没开、还是宿主根本没实现。这里三态分开，且**不改写**宿主事实。
+/// </para>
+/// </summary>
+public static class DeviceFeatureCatalog
+{
+    // Segoe Fluent Icons
+    private const string SendGlyph = "\uE724";
+    private const string ScreenGlyph = "\uE7F4";
+    private const string RecentGlyph = "\uE81C";
+    private const string ClipboardGlyph = "\uE8C8";
+    private const string MirrorGlyph = "\uE7B3";
+    private const string KeyboardGlyph = "\uE765";
+    private const string RingGlyph = "\uE7ED";
+    private const string HotspotGlyph = "\uE701";
+    private const string NetworkGlyph = "\uE774";
+    private const string CameraGlyph = "\uE722";
+    private const string PadGlyph = "\uE7F8";
+
+    /// <summary>按固定顺序给出当前设备的功能项（含未实现项，便于如实展示）。</summary>
+    public static IReadOnlyList<DeviceFeature> Describe(InterconnectDevice? device)
+    {
+        if (device is null)
+        {
+            return [];
+        }
+
+        var capabilities = device.Capabilities;
+
+        return
+        [
+            Build("fileTransfer", "小米互传", "发送 / 接收文件", SendGlyph, capabilities.FileTransfer, hostImplemented: true),
+            Build("sharedDesktop", "妙享桌面", "在电脑上操作手机", ScreenGlyph, capabilities.SharedDesktop, hostImplemented: true),
+            Build("recentApps", "最近应用", "在电脑上打开手机应用", RecentGlyph, capabilities.RecentApps, hostImplemented: true),
+            Build("clipboard", "跨设备剪贴板", "复制粘贴跨设备", ClipboardGlyph, capabilities.Clipboard, hostImplemented: true),
+            Build("screenMirroring", "屏幕镜像", "仅镜像画面", MirrorGlyph, capabilities.ScreenMirroring, hostImplemented: true),
+            Build("keyboardMouseShare", "键鼠共享", "一套键鼠控制两台设备", KeyboardGlyph, capabilities.KeyboardMouseShare, hostImplemented: false),
+            Build("ring", "响铃查找", "让手机响铃定位", RingGlyph, capabilities.Ring, hostImplemented: false),
+            Build("hotspot", "热点直连", "无网络时点对点传输", HotspotGlyph, capabilities.Hotspot, hostImplemented: false),
+            Build("networkCollaboration", "网络协同", "共享两端网络", NetworkGlyph, capabilities.NetworkCollaboration, hostImplemented: false),
+            Build("distributedCamera", "分布式相机", "把手机相机当摄像头", CameraGlyph, capabilities.DistributedCamera, hostImplemented: false),
+            Build("padExtension", "平板扩展", "把平板当副屏", PadGlyph, capabilities.PadExtension, hostImplemented: false),
+        ];
+    }
+
+    /// <summary>一行摘要：「对方开放 1 项」/「宿主实现了 5 项」这类。</summary>
+    public static string Summarize(IReadOnlyList<DeviceFeature> features)
+    {
+        if (features.Count == 0)
+        {
+            return "未选择设备";
+        }
+
+        var available = features.Count(f => f.IsAvailable);
+        return available == 0
+            ? "对方未开放任何功能项"
+            : $"对方开放了 {available} 项";
+    }
+
+    private static DeviceFeature Build(
+        string key,
+        string name,
+        string description,
+        string glyph,
+        bool peerEnabled,
+        bool hostImplemented)
+    {
+        // 宿主没实现的方法优先说明——否则"对方没开"会把现版本的缺口掩盖掉。
+        var status = !hostImplemented
+            ? DeviceFeatureStatus.HostUnimplemented
+            : peerEnabled
+                ? DeviceFeatureStatus.Available
+                : DeviceFeatureStatus.PeerDisabled;
+
+        return new DeviceFeature(key, name, description, glyph, status);
+    }
+}

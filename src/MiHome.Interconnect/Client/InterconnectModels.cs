@@ -4,7 +4,16 @@ using System.Text.Json.Nodes;
 
 namespace MiHome.Interconnect.Client;
 
-/// <summary>设备能力位（HC <c>capabilities</c>）。</summary>
+/// <summary>
+/// 设备能力位（HC <c>capabilities</c>）。
+/// <para>
+/// 实测 HC 2.0.3.566 的 <c>listDevices</c> 每个设备回 9 个位：
+/// <c>clipboard / distributedCamera / fileTransfer / hotspot / keyboardMouseShare /
+/// networkCollaboration / padExtension / recentApps / sharedDesktop</c>。
+/// 早期这里只解析了 7 个，<c>hotspot</c>、<c>networkCollaboration</c>、
+/// <c>distributedCamera</c>、<c>padExtension</c> 会被静默丢掉，界面上表现为"功能项缺一块"。
+/// </para>
+/// </summary>
 public sealed record InterconnectCapabilities
 {
     public bool FileTransfer { get; init; }
@@ -21,8 +30,39 @@ public sealed record InterconnectCapabilities
 
     public bool RecentApps { get; init; }
 
+    /// <summary>热点直连（<c>hotspot</c>）。</summary>
+    public bool Hotspot { get; init; }
+
+    /// <summary>网络协同（<c>networkCollaboration</c>）。</summary>
+    public bool NetworkCollaboration { get; init; }
+
+    /// <summary>分布式相机（<c>distributedCamera</c>）。</summary>
+    public bool DistributedCamera { get; init; }
+
+    /// <summary>平板扩展（<c>padExtension</c>）。</summary>
+    public bool PadExtension { get; init; }
+
     public bool Any => FileTransfer || SharedDesktop || ScreenMirroring || KeyboardMouseShare ||
-        Clipboard || Ring || RecentApps;
+        Clipboard || Ring || RecentApps || Hotspot || NetworkCollaboration || DistributedCamera ||
+        PadExtension;
+
+    /// <summary>上报为 true 的能力位数量（用于"对方开放了 N 项"这类文案）。</summary>
+    public int AvailableCount
+    {
+        get
+        {
+            var count = 0;
+            foreach (var value in Flags())
+            {
+                if (value)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
 
     public static InterconnectCapabilities FromJson(JsonNode? node)
     {
@@ -40,7 +80,26 @@ public sealed record InterconnectCapabilities
             Clipboard = JsonHelpers.Bool(obj["clipboard"] ?? obj["crossDeviceClipboard"]),
             Ring = JsonHelpers.Bool(obj["ring"]),
             RecentApps = JsonHelpers.Bool(obj["recentApps"]),
+            Hotspot = JsonHelpers.Bool(obj["hotspot"]),
+            NetworkCollaboration = JsonHelpers.Bool(obj["networkCollaboration"]),
+            DistributedCamera = JsonHelpers.Bool(obj["distributedCamera"]),
+            PadExtension = JsonHelpers.Bool(obj["padExtension"]),
         };
+    }
+
+    private IEnumerable<bool> Flags()
+    {
+        yield return FileTransfer;
+        yield return SharedDesktop;
+        yield return ScreenMirroring;
+        yield return KeyboardMouseShare;
+        yield return Clipboard;
+        yield return Ring;
+        yield return RecentApps;
+        yield return Hotspot;
+        yield return NetworkCollaboration;
+        yield return DistributedCamera;
+        yield return PadExtension;
     }
 }
 
@@ -131,6 +190,31 @@ public sealed class InterconnectDevice
             if (Capabilities.Ring)
             {
                 parts.Add("响铃");
+            }
+
+            if (Capabilities.RecentApps)
+            {
+                parts.Add("最近应用");
+            }
+
+            if (Capabilities.Hotspot)
+            {
+                parts.Add("热点");
+            }
+
+            if (Capabilities.NetworkCollaboration)
+            {
+                parts.Add("网络协同");
+            }
+
+            if (Capabilities.DistributedCamera)
+            {
+                parts.Add("相机");
+            }
+
+            if (Capabilities.PadExtension)
+            {
+                parts.Add("平板扩展");
             }
 
             return parts.Count > 0 ? string.Join(" · ", parts) : "—";

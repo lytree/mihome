@@ -72,6 +72,10 @@ WinUI3 (MiHome.HyperConnect)
   `InterconnectException(NATIVE_HOST_NOT_READY)`。
 - **反向调用**：`CallAsync(method, params)` → `JsonRpcServerHost.CallAsync(method, params, clientId)`；
   无会话时直接抛 `NATIVE_HOST_NOT_READY`。
+- **链路心跳**：握手成功后 `InterconnectSession` 起 `InterconnectHeartbeat`，每 15 s 调一次
+  `interconnect.ping`（单次 5 s 超时），连续 3 次失败判 `Lost`（`链路无响应，需要重新连接`），
+  成功即回到 `Healthy`。设置页「设备互联」显示这一行；心跳失败也会写 `[WRN]` 日志。
+  用途是把「对端崩溃 / 被单实例挤掉 / 网络模块挂了」从一堆零散 RPC timeout 收敛成一个明确状态。
 - **事件转发**：`JsonRpcServerHost.OnEvent("*")` → `Notification` 事件 → `InterconnectClient` → `InterconnectSession.EventReceived` → 页面。
 - **服务端方法**（原生宿主反向调用主进程时用）：`Hello`（`{protocolVersion, hostVersion, platform:"win32", capabilities}`）、
   `Ping`（回显 `clientTs` + 本机 `ts`）、`Login` / `Logout`（`{accepted:true, message}`）。

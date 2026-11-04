@@ -17,6 +17,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     private readonly SettingsService _settings;
     private readonly SemaphoreSlim _initGate = new(1, 1);
     private NativeInterconnectHost? _host;
+    private InterconnectHeartbeat? _heartbeat;
     private bool _disposed;
 
     public InterconnectSession(SettingsService settings)
@@ -54,6 +55,12 @@ public sealed class InterconnectSession : IAsyncDisposable
     public event Action<AddDeviceQrStatus>? AddDeviceQrStatusChanged;
 
     public event Action<string, System.Text.Json.Nodes.JsonNode?>? UnhandledEvent;
+
+    /// <summary>链路健康度变化（ping 心跳，阈值 3 次失败判死）。</summary>
+    public event Action<LinkHealthSnapshot>? LinkHealthChanged;
+
+    /// <summary>最近一次心跳快照；未连接时为 Unknown。</summary>
+    public LinkHealthSnapshot LinkHealth => _heartbeat?.State ?? LinkHealthSnapshot.Unknown;
 
     /// <summary>初始化（幂等）：已连接直接返回；失败只记录原因，不抛给界面。</summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -137,6 +144,7 @@ public sealed class InterconnectSession : IAsyncDisposable
 
         StatusText = $"已连接 HyperConnect 原生宿主（{host.Location?.Source ?? "未知来源"}）";
         LastError = null;
+        StartHeartbeat(client);
         StateChanged?.Invoke();
     }
 
@@ -189,6 +197,13 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     private async Task DisposeHostAsync()
     {
+        var heartbeat = _heartbeat;
+        _heartbeat = null;
+        if (heartbeat is not null)
+        {
+            await heartbeat.DisposeAsync().ConfigureAwait(false);
+        }
+
         var host = _host;
         _host = null;
         Client = null;
@@ -196,5 +211,37 @@ public sealed class InterconnectSession : IAsyncDisposable
         {
             await host.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// 握手后开心跳：15s 一次 ping，连续 3 次失败判「链路无响应」。
+    /// 对端崩溃 / 被单实例挤掉时，RPC 只会各自超时，靠心跳才能收敛成一个明确状态。
+    /// </summary>
+    private void StartHeartbeat(InterconnectClient client)
+    {
+        var heartbeat = new InterconnectHeartbeat(
+            async cancellationToken => await client.PingAsync(cancellationToken).ConfigureAwait(false),
+            TimeSpan.FromMilliseconds(InterconnectProtocol.HeartbeatIntervalMs),
+            TimeSpan.FromMilliseconds(InterconnectProtocol.PingTimeoutMs));
+
+        heartbeat.Changed += snapshot =>
+        {
+            if (snapshot.IsLost)
+            {
+                StatusText = $"互联链路无响应：{snapshot.LastError ?? "心跳超时"}";
+                LastError = StatusText;
+                AppLog.Warn($"HC 心跳连续失败 {snapshot.ConsecutiveFailures} 次：{snapshot.LastError}");
+            }
+            else if (snapshot.IsHealthy)
+            {
+                AppLog.Write("HC 心跳恢复正常");
+            }
+
+            LinkHealthChanged?.Invoke(snapshot);
+            StateChanged?.Invoke();
+        };
+
+        _heartbeat = heartbeat;
+        heartbeat.Start();
     }
 }

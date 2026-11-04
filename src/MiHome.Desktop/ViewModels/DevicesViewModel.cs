@@ -43,6 +43,7 @@ public sealed class DevicesViewModel : ObservableObject
     public DevicesViewModel()
     {
         Devices = [];
+        Features = [];
         _hc.DevicesChanged += OnDevicesChanged;
         _hc.StateChanged += OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged += OnAddDeviceQrStatus;
@@ -56,6 +57,16 @@ public sealed class DevicesViewModel : ObservableObject
     }
 
     public ObservableCollection<InterconnectDevice> Devices { get; }
+
+    /// <summary>当前设备的功能项清单（能力位 + 宿主实现状态，三态如实展示）。</summary>
+    public ObservableCollection<DeviceFeature> Features { get; }
+
+    public bool HasFeatures => Features.Count > 0;
+
+    /// <summary>「对方开放了 N 项」；未选设备时给出提示。</summary>
+    public string FeatureSummaryText => SelectedDevice is null
+        ? "先选择一台设备"
+        : DeviceFeatureCatalog.Summarize(Features);
 
     public string DeviceCountText => Devices.Count == 0 ? "暂无设备" : $"{Devices.Count} 台设备";
 
@@ -152,6 +163,7 @@ public sealed class DevicesViewModel : ObservableObject
                 OnPropertyChanged(nameof(ShowPadHero));
                 OnPropertyChanged(nameof(ShowEmptyState));
                 OnPropertyChanged(nameof(CanSendFiles));
+                RefreshFeatures();
                 // 传输状态是「按设备」的，换设备后不沿用上一台的结果
                 TransferStatusText = string.Empty;
                 TransferPercent = 0;
@@ -562,6 +574,24 @@ public sealed class DevicesViewModel : ObservableObject
         {
             SelectedDevice = Devices.FirstOrDefault(d => d.Id == SelectedDevice.Id);
         }
+
+        RefreshFeatures();
+    }
+
+    /// <summary>
+    /// 重建功能项清单：能力位决定"可用 / 对方未开放"，宿主有没有对应方法决定"原生未实现"。
+    /// 换设备、设备列表刷新后都要重算（能力位会随对方开关变化）。
+    /// </summary>
+    private void RefreshFeatures()
+    {
+        Features.Clear();
+        foreach (var feature in DeviceFeatureCatalog.Describe(SelectedDevice))
+        {
+            Features.Add(feature);
+        }
+
+        OnPropertyChanged(nameof(HasFeatures));
+        OnPropertyChanged(nameof(FeatureSummaryText));
     }
 
     /// <summary>
