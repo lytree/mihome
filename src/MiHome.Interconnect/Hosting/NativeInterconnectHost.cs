@@ -117,10 +117,60 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
         }
         catch (InterconnectException ex)
         {
-            LastError = ex.Message;
+            // 握手超时基本都是宿主侧状态问题，把可能的原因写进错误里，别只报"20 秒没握手"
+            var hint = DescribeHandshakeFailure();
+            LastError = ex.Message + hint;
+            _options.Log?.Invoke($"握手失败诊断：{hint}");
             KillProcess();
-            throw;
+            if (hint.Length == 0)
+            {
+                throw;
+            }
+
+            throw new InterconnectException(ex.Code, ex.Message + hint);
         }
+    }
+
+    /// <summary>
+    /// 原生宿主是单实例的：已有一个 <c>MiPcContinuity.exe</c> 在跑时，新拉起的那个会立刻退出；
+    /// 上一会话异常结束（强杀 / 崩溃）后，宿主还可能启动成功但不再连回本机管道。
+    /// 这两种都不属于"没装 HyperConnect"，要单独说明，否则用户只会看到握手超时。
+    /// </summary>
+    private string DescribeHandshakeFailure()
+    {
+        if (!_options.AutoLaunch)
+        {
+            return string.Empty;
+        }
+
+        var launched = _process;
+        var exited = launched is { HasExited: true };
+        var others = 0;
+        foreach (var candidate in Process.GetProcessesByName("MiPcContinuity"))
+        {
+            using (candidate)
+            {
+                if (candidate.Id != launched?.Id)
+                {
+                    others++;
+                }
+            }
+        }
+
+        if (exited)
+        {
+            return "（原生宿主启动后立即退出：系统里已有另一个 MiPcContinuity 实例在运行，" +
+                   "结束它或重启 MiPcContinuityService 后重试）";
+        }
+
+        if (others > 0)
+        {
+            return "（检测到其它 MiPcContinuity 进程在运行，原生宿主是单实例的，" +
+                   "请结束那些进程后重试）";
+        }
+
+        return "（宿主已启动但没有连回本机管道；上一会话可能异常结束，" +
+               "请重启 MiPcContinuityService 或重启系统后重试）";
     }
 
     public Task<JsonNode?> CallAsync(
