@@ -15,6 +15,7 @@ namespace MiHome.Desktop.Services;
 public sealed class InterconnectSession : IAsyncDisposable
 {
     private readonly SettingsService _settings;
+    private readonly SemaphoreSlim _initGate = new(1, 1);
     private NativeInterconnectHost? _host;
     private bool _disposed;
 
@@ -62,6 +63,26 @@ public sealed class InterconnectSession : IAsyncDisposable
             return;
         }
 
+        // 原生宿主是全局单实例：并发初始化会各拉起一条，互相把对方挤掉（表现为多条
+        // "已拉起原生宿主" 日志 + 全部握手超时），这里串行化。
+        await _initGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (IsConnected || _disposed)
+            {
+                return;
+            }
+
+            await InitializeCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _initGate.Release();
+        }
+    }
+
+    private async Task InitializeCoreAsync(CancellationToken cancellationToken)
+    {
         AppLog.Write("HC 互联会话初始化开始（拉起 MiPcContinuity.exe → 等 system.handshake）");
         await DisposeHostAsync().ConfigureAwait(false);
 
@@ -80,9 +101,14 @@ public sealed class InterconnectSession : IAsyncDisposable
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException or OperationCanceledException)
         {
             LastError = ex.Message;
-            StatusText = ex is InterconnectException { Code: InterconnectErrors.NativeHostNotFound }
-                ? "未找到 HyperConnect 原生宿主（MiPcContinuity.exe），互联能力不可用"
-                : $"HyperConnect 原生宿主不可用：{ex.Message}";
+            StatusText = ex switch
+            {
+                InterconnectException { Code: InterconnectErrors.NativeHostNotFound } =>
+                    "未找到 HyperConnect 原生宿主（MiPcContinuity.exe），互联能力不可用",
+                InterconnectException { Code: InterconnectErrors.NativeHostBusy } =>
+                    $"互联暂不可用：{ex.Message}",
+                _ => $"HyperConnect 原生宿主不可用：{ex.Message}",
+            };
             AppLog.Error("连接 HC 原生宿主失败", ex);
 
             // 半连接状态一并收掉，避免界面拿着失效 client 调用。

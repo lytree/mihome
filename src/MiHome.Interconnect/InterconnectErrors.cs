@@ -8,6 +8,9 @@ public static class InterconnectErrors
 {
     public const string NativeHostNotFound = "NATIVE_HOST_NOT_FOUND";
     public const string NativeHostNotReady = "NATIVE_HOST_NOT_READY";
+
+    /// <summary>宿主槽位被占：原生宿主是全局单实例，官方客户端在跑时拉不起第二个。</summary>
+    public const string NativeHostBusy = "NATIVE_HOST_BUSY";
     public const string NativeRpcTimeout = "NATIVE_RPC_TIMEOUT";
     public const string NativeRpcDisconnected = "NATIVE_RPC_DISCONNECTED";
     public const string UnsupportedPlatform = "UNSUPPORTED_PLATFORM";

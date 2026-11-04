@@ -78,6 +78,25 @@ WinUI3 (MiHome.HyperConnect)
 - `EmitAsync(topic, payload)` 可主动向原生宿主推送事件（对齐逆向的 `server.emit`）。
 - 释放：默认结束自己拉起的子进程（`KeepNativeHostRunning = false`）；`StopNativeHost(reason)` 供"重启原生宿主"用。
 
+### 3.1 单实例占用：为什么不能和官方客户端同时连
+
+实测 2.0.3.566：`MiPcContinuity.exe` 是**进程级全局单实例**，只要系统里已有一条在跑，
+新拉起的那个约 70 ms 就 `exit 0` 静默退出（换成别的 `--socket` 名字也一样）。
+官方 `hyperConnect.exe` 运行时必然自带一条宿主，而且它自己就是同名管道的 JSON-RPC 服务端，
+因此 MiHome 与官方客户端的互联能力**互斥**。
+
+`NativeHostGuard` 把这个坑显式化，避免表现成"拉起成功 → 20 秒后说没握手"：
+
+| 场景 | 行为 |
+| --- | --- |
+| 官方客户端在跑（或宿主路径含 `\HyperConnect\`） | 拉起前直接 `NATIVE_HOST_BUSY`，文案让用户退出官方客户端 |
+| 上一会话残留的同目录宿主 | 先等 3 s 让它自然退出，仍存活才报 `NATIVE_HOST_BUSY` |
+| 已拉起但秒退（exit 0） | 握手与进程退出赛跑，退出即失败并附冲突原因 |
+| 槽位空着 | 正常握手（实测冷启动约 275 ms） |
+
+另外 `InterconnectSession.InitializeAsync` 用信号量串行化：并发初始化会各拉起一条宿主，
+互相把对方挤出单实例槽位，日志上表现为连续多条"已拉起原生宿主"却全部握手超时。
+
 ## 4. 投屏画面嵌入（`MirrorWindowHost` + `WindowInterop`）
 
 | 组件 | 职责 |

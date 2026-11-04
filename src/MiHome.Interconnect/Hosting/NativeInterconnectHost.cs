@@ -103,17 +103,23 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
             }
 
             _options.Log?.Invoke($"定位原生宿主：{Location.Path}（{Location.Source}）");
+
+            // 宿主是全局单实例：先确认槽位空着，否则拉起的那个会 exit 0，再等 20s 只会误报「没握手」。
+            await EnsureHostSlotFreeAsync(cancellationToken).ConfigureAwait(false);
+
             _process = NativeHostLauncher.Start(Location.Path, PipeName, _options.Log);
         }
 
         try
         {
-            Session = await _server.WaitForHandshakeAsync(
-                InterconnectProtocol.DefaultClientId,
-                _options.StartTimeout,
-                cancellationToken).ConfigureAwait(false);
+            Session = await WaitForHandshakeAsync(cancellationToken).ConfigureAwait(false);
             LastError = null;
             _options.Log?.Invoke($"原生宿主已握手：{Session.ClientId} ({Session.ClientVersion})");
+        }
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.NativeHostBusy)
+        {
+            KillProcess();
+            throw;
         }
         catch (InterconnectException ex)
         {
@@ -132,6 +138,128 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
     }
 
     /// <summary>
+    /// 拉起前检查宿主槽位：原生宿主是全局单实例，已被占用时**不要**再去拉起，
+    /// 直接把「谁占着、怎么解」写进异常。
+    /// </summary>
+    private async Task EnsureHostSlotFreeAsync(CancellationToken cancellationToken)
+    {
+        var running = NativeHostGuard.RunningHosts();
+        var officialClientRunning = NativeHostGuard.IsOfficialClientRunning();
+        if (running.Count == 0 && !officialClientRunning)
+        {
+            return;
+        }
+
+        // 上一会话自己拉起的残留（Dispose 里已请求结束）：给它一点时间自然退出，
+        // 不要一上来就判死刑——刚点「重新连接」时最容易撞上这个窗口。
+        if (!officialClientRunning &&
+            running.All(host => NativeHostGuard.IsSameExecutable(host.ExecutablePath, Location?.Path)))
+        {
+            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3);
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(150, cancellationToken).ConfigureAwait(false);
+                running = NativeHostGuard.RunningHosts();
+                if (running.Count == 0)
+                {
+                    return;
+                }
+            }
+        }
+
+        var message = NativeHostGuard.DescribeConflict(
+                          Location?.Path ?? string.Empty,
+                          running,
+                          officialClientRunning)
+                      ?? "原生宿主 MiPcContinuity.exe 已在运行（全局单实例），无法再拉起一个实例";
+
+        LastError = message;
+        _options.Log?.Invoke($"原生宿主被占用：{message}");
+        throw new InterconnectException(InterconnectErrors.NativeHostBusy, message);
+    }
+
+    /// <summary>
+    /// 等握手，同时盯着拉起的宿主是否秒退：单实例被占时原生就是 exit 0 静默退出，
+    /// 两条路赛跑能立刻拿到真实原因，又不必为了探测多等一段固定时间。
+    /// </summary>
+    private async Task<JsonRpcSessionInfo> WaitForHandshakeAsync(CancellationToken cancellationToken)
+    {
+        var handshake = _server.WaitForHandshakeAsync(
+            InterconnectProtocol.DefaultClientId,
+            _options.StartTimeout,
+            cancellationToken);
+
+        var process = _process;
+        if (process is null)
+        {
+            return await handshake.ConfigureAwait(false);
+        }
+
+        using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var exitSignal = CreateExitSignal(process, exitCts.Token);
+        var completed = await Task.WhenAny(handshake, exitSignal).ConfigureAwait(false);
+        if (completed == exitSignal)
+        {
+            throw BuildLaunchedProcessExitedException(process);
+        }
+
+        return await handshake.ConfigureAwait(false);
+    }
+
+    /// <summary>进程退出时完成的信号；取消（非真实退出）时保持未完成，交给调用方丢弃。</summary>
+    private static Task CreateExitSignal(Process process, CancellationToken cancellationToken)
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                    tcs.TrySetResult();
+                }
+                catch
+                {
+                    // 取消或进程对象已释放：不算退出。
+                }
+            },
+            CancellationToken.None);
+        return tcs.Task;
+    }
+
+    private InterconnectException BuildLaunchedProcessExitedException(Process process)
+    {
+        var exitCode = TryReadExitCode(process);
+        var running = NativeHostGuard.RunningHosts(process.Id);
+        var conflict = NativeHostGuard.DescribeConflict(
+            Location?.Path ?? string.Empty,
+            running,
+            NativeHostGuard.IsOfficialClientRunning());
+
+        var message = conflict
+            ?? $"原生宿主启动后立即退出（exit code {exitCode}），没有留在运行状态；" +
+               "通常是缺少同目录依赖、被杀软拦截，或上一次会话异常结束，重启 MiPcContinuityService 后重试。";
+
+        LastError = message;
+        _options.Log?.Invoke($"原生宿主秒退：{message}");
+        return new InterconnectException(
+            conflict is null ? InterconnectErrors.NativeHostNotReady : InterconnectErrors.NativeHostBusy,
+            message);
+    }
+
+    private static int? TryReadExitCode(Process process)
+    {
+        try
+        {
+            return process.ExitCode;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// 原生宿主是单实例的：已有一个 <c>MiPcContinuity.exe</c> 在跑时，新拉起的那个会立刻退出；
     /// 上一会话异常结束（强杀 / 崩溃）后，宿主还可能启动成功但不再连回本机管道。
     /// 这两种都不属于"没装 HyperConnect"，要单独说明，否则用户只会看到握手超时。
@@ -145,15 +273,17 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
 
         var launched = _process;
         var exited = launched is { HasExited: true };
-        var others = 0;
-        foreach (var candidate in Process.GetProcessesByName("MiPcContinuity"))
+        var others = NativeHostGuard.RunningHosts(launched?.Id);
+
+        if (others.Count > 0)
         {
-            using (candidate)
+            var conflict = NativeHostGuard.DescribeConflict(
+                Location?.Path ?? string.Empty,
+                others,
+                NativeHostGuard.IsOfficialClientRunning());
+            if (conflict is not null)
             {
-                if (candidate.Id != launched?.Id)
-                {
-                    others++;
-                }
+                return $"（{conflict}）";
             }
         }
 
@@ -161,12 +291,6 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
         {
             return "（原生宿主启动后立即退出：系统里已有另一个 MiPcContinuity 实例在运行，" +
                    "结束它或重启 MiPcContinuityService 后重试）";
-        }
-
-        if (others > 0)
-        {
-            return "（检测到其它 MiPcContinuity 进程在运行，原生宿主是单实例的，" +
-                   "请结束那些进程后重试）";
         }
 
         return "（宿主已启动但没有连回本机管道；上一会话可能异常结束，" +
