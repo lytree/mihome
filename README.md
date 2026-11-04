@@ -323,8 +323,11 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 # 与 CI / Release 同一条命令（会校验 App.xbf / 页面 xbf 是否进了发布清单）
 dotnet run build/build.cs -- --target=PublishDesktop
 
-# 本地完整运行包：CLI + 桌面端 + 启动脚本，输出目录与 zip
+# 本地运行包：桌面端 + 启动脚本，输出目录与 zip（2026-11-04 起不再随包 CLI）
 dotnet run build/build.cs -- --target=PublishWindows
+
+# 根启动器 + bin/ 布局（dnSpy 式：根目录只留 mihome-desktop.exe，运行时进 bin/，apphost 内嵌路径已改写）
+dotnet run build/build.cs -- --target=PublishBin
 ```
 
 > 发布产物**默认随包 HyperConnect 原生运行时**（`native-interconnect/win32/`，来自仓库 `runtime/native-interconnect/`，
@@ -424,7 +427,7 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | 页面 | 内容 |
 | --- | --- |
 | **首页** | 本机名 + 小米互传 / 妙享桌面两张卡片（纯跳转，无通讯） |
-| **互联概览** | 设备面板：下拉切换（在线/能力位）、刷新、移除、扫码添加（二维码 + 等待/已扫/确认/成功状态）、设为常用；右侧能力卡片（小米互传 / 妙享桌面） |
+| **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（下拉切换在线/能力位、刷新、移除、扫码添加、设为常用）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转） |
 | **设备互联** | 只读的能力清单（设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板）+ HC 会话状态。~~五个本地开关~~ 已于 2026-11-04 移除：HC 侧没有对应 `setFeatureSetting` 键，拨了不起作用 |
 | **小米互传** | 接收范围、保存位置、目标设备、传输列表与进度（真实 `count/transfers` 形状：文件名/文件数/体积/失败原因）、**发送（文件选择器或窗口拖拽）**、取消传输、收件接受/拒绝/取消接收、到达与完成弹系统通知 |
 | **妙享桌面** | 任务栏入口、自动隐藏标题栏、三个快捷键（`Alt+B/H/R` 可恢复默认）、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口）、**最近应用**（`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
@@ -747,9 +750,13 @@ git push origin v0.1.0
   `mihome-desktop-<版本>-win-x64.zip`（桌面端，框架依赖），
   以及 `MiHome.Core.<版本>.nupkg` / `MiHome.Ble.<版本>.nupkg` 和 `SHA256SUMS.txt`。
 - 桌面端与 CLI 在**同一个 GitHub Release** 发布，但各自独立打包（GitHub 上不合并成完整运行包）；
-  本地需要完整运行包时用 `PublishWindows`，输出：
-  `artifacts/publish/windows/mihome-windows-<版本>-x64/`（`cli/`、`desktop/`、`LICENSE`、
-  `README-WINDOWS.txt`、`mihome.cmd`、`Start-MiHomeDesktop.cmd`）以及同名 `.zip`。
+  本地需要运行包时有两个发布类型（**2026-11-04 起都不再随包 CLI**）：
+  - `PublishWindows`：`artifacts/publish/windows/mihome-windows-<版本>-x64/`（`desktop/`、`LICENSE`、
+    `README-WINDOWS.txt`、`Start-MiHomeDesktop.cmd`）以及同名 `.zip`；
+  - `PublishBin`：`artifacts/publish/bin/mihome-windows-<版本>-x64-bin/`，根目录只留
+    `mihome-desktop.exe` + WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`），
+    其余 dll 与 `native-interconnect/` 进 `bin/`；启动器内嵌路径由 `build/AppHostPatcher.cs`
+    改写成 `bin\mihome-desktop.dll`，构建时会校验改写结果和根目录条目。
 - 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
   互联 / 投屏需要另行安装**小米互联服务（HyperConnect）**；缺失时**不回退进程内 Mock**，
   界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。

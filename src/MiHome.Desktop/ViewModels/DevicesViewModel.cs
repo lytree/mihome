@@ -35,12 +35,18 @@ public sealed class DevicesViewModel : ObservableObject
     /// <summary>扫码会话建立前到达的状态事件（事件可能早于 <c>requestAddDeviceQr</c> 的返回）。</summary>
     private AddDeviceQrStatus? _pendingQrStatus;
 
+    private string _transferStatusText = string.Empty;
+    private double _transferPercent;
+    private bool _hasActiveTransfer;
+    private bool _isSending;
+
     public DevicesViewModel()
     {
         Devices = [];
         _hc.DevicesChanged += OnDevicesChanged;
         _hc.StateChanged += OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged += OnAddDeviceQrStatus;
+        _hc.TransferProgressReceived += OnTransferProgress;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         SwitchCommand = TrackAsync(PinAsync, () => HasSelectedDevice && !IsBusy, ShowError);
@@ -82,10 +88,51 @@ public sealed class DevicesViewModel : ObservableObject
     public string FileTransferHint => SelectedDevice is null
         ? "先选择一台设备，再发送文件"
         : SelectedDevice.Capabilities.FileTransfer
-            ? "小米互传已就绪，点击卡片即可发送文件"
+            ? "把文件拖到这张卡片上，或点「选择文件」发送"
             : "当前设备不支持小米互传";
 
     public bool HasSelectedDevice => SelectedDevice is not null;
+
+    // ---------------------------------------------------------------- 互传（能力卡片内）
+
+    /// <summary>当前设备能否直接接收文件（在线 + 有 <c>fileTransfer</c> 能力位 + 宿主已连接）。</summary>
+    public bool CanSendFiles => _hc.IsConnected &&
+        SelectedDevice is { IsOnline: true } device &&
+        device.Capabilities.FileTransfer;
+
+    /// <summary>最近一次发送的状态文案（卡片内联显示）。</summary>
+    public string TransferStatusText
+    {
+        get => _transferStatusText;
+        private set
+        {
+            if (SetProperty(ref _transferStatusText, value))
+            {
+                OnPropertyChanged(nameof(HasTransferStatus));
+            }
+        }
+    }
+
+    /// <summary>当前传输进度（0-100，HC 模型的 Percent 是 0-1）。</summary>
+    public double TransferPercent
+    {
+        get => _transferPercent;
+        private set => SetProperty(ref _transferPercent, value);
+    }
+
+    public bool HasActiveTransfer
+    {
+        get => _hasActiveTransfer;
+        private set => SetProperty(ref _hasActiveTransfer, value);
+    }
+
+    public bool HasTransferStatus => !string.IsNullOrWhiteSpace(TransferStatusText);
+
+    public bool IsSending
+    {
+        get => _isSending;
+        private set => SetProperty(ref _isSending, value);
+    }
 
     public InterconnectDevice? SelectedDevice
     {
@@ -104,6 +151,11 @@ public sealed class DevicesViewModel : ObservableObject
                 OnPropertyChanged(nameof(ShowPhoneHero));
                 OnPropertyChanged(nameof(ShowPadHero));
                 OnPropertyChanged(nameof(ShowEmptyState));
+                OnPropertyChanged(nameof(CanSendFiles));
+                // 传输状态是「按设备」的，换设备后不沿用上一台的结果
+                TransferStatusText = string.Empty;
+                TransferPercent = 0;
+                HasActiveTransfer = false;
             }
         }
     }
@@ -158,12 +210,15 @@ public sealed class DevicesViewModel : ObservableObject
         _hc.DevicesChanged -= OnDevicesChanged;
         _hc.StateChanged -= OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged -= OnAddDeviceQrStatus;
+        _hc.TransferProgressReceived -= OnTransferProgress;
     }
 
     private void OnSessionStateChanged()
     {
         AppServices.Post(() =>
         {
+            OnPropertyChanged(nameof(CanSendFiles));
+
             if (!_hc.IsConnected)
             {
                 StatusMessage = _hc.LastError ?? _hc.StatusText;
@@ -508,6 +563,105 @@ public sealed class DevicesViewModel : ObservableObject
             SelectedDevice = Devices.FirstOrDefault(d => d.Id == SelectedDevice.Id);
         }
     }
+
+    /// <summary>
+    /// 能力卡片内的发送入口（文件选择器 / 拖放共用）：目标固定为当前选中设备。
+    /// 校验统一走 <see cref="TransferDropPolicy"/>，与「文件互传」页同一条规则。
+    /// </summary>
+    public async Task SendFilesAsync(IReadOnlyList<string> filePaths)
+    {
+        var client = _hc.Client;
+        var device = SelectedDevice;
+
+        var plan = TransferDropPolicy.Evaluate(filePaths, new TransferDropContext
+        {
+            IsConnected = _hc.IsConnected,
+            IsSending = IsSending,
+            HasTargetDevice = device is not null,
+            TargetExists = device is not null,
+            TargetOnline = device?.IsOnline ?? false,
+            SupportsFileTransfer = device?.Capabilities.FileTransfer ?? false,
+            TargetName = device?.DisplayName,
+        });
+
+        if (!plan.Accepted)
+        {
+            TransferStatusText = plan.Message;
+            return;
+        }
+
+        if (client is null || device is null)
+        {
+            TransferStatusText = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
+            return;
+        }
+
+        IsSending = true;
+        try
+        {
+            var receipt = await client.SendFileTransferAsync(device.Id, plan.Paths).ConfigureAwait(true);
+            if (!receipt.Accepted)
+            {
+                TransferStatusText = $"未发送：{DescribeTransferReject(receipt.Reason)}";
+                return;
+            }
+
+            HasActiveTransfer = true;
+            TransferPercent = 0;
+            TransferStatusText = $"已开始发送 {plan.Paths.Count} 个文件到 {device.DisplayName}";
+            AppLog.Write(
+                $"HC 能力卡片发送文件：device={device.Id}，{plan.Paths.Count} 个，operation={receipt.OperationId ?? "无"}");
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            TransferStatusText = $"发送失败：{ex.Message}";
+            AppLog.Error("HC 能力卡片发送文件失败", ex);
+        }
+        finally
+        {
+            IsSending = false;
+        }
+    }
+
+    private void OnTransferProgress(TransferProgress progress)
+        => AppServices.Post(() =>
+        {
+            var device = SelectedDevice;
+            if (device is null || !DeviceIdCodec.AreEquivalent(progress.DeviceId, device.Id))
+            {
+                return;
+            }
+
+            TransferPercent = Math.Clamp(progress.Percent * 100d, 0d, 100d);
+            HasActiveTransfer = progress.IsActive;
+            TransferStatusText = progress.IsActive
+                ? string.IsNullOrWhiteSpace(progress.SizeText)
+                    ? progress.TitleText
+                    : $"{progress.TitleText} · {progress.SizeText}"
+                : $"{progress.TitleText}（{TransferStatusWord(progress.Status)}）";
+        });
+
+    private static string TransferStatusWord(string? status) => status?.ToLowerInvariant() switch
+    {
+        "completed" or "done" or "success" => "已完成",
+        "failed" => "失败",
+        "rejected" => "已拒绝",
+        "cancelled" or "canceled" => "已取消",
+        "timeout" => "超时",
+        "waiting" or "pending" => "等待确认",
+        _ => "已结束",
+    };
+
+    private static string DescribeTransferReject(string? reason) => reason switch
+    {
+        "FILE_TRANSFER_DEVICE_BUSY" => "对方正在传输，稍后再试",
+        "INVALID_PARAMS" => "文件或参数不合法",
+        null or "" => "原生未受理",
+        _ => reason,
+    };
+
+    /// <summary>给页面 code-behind 用的错误上报（文件选择器 / 拖放异常）。</summary>
+    public void ReportError(Exception ex) => StatusMessage = ex.Message;
 
     private void ShowError(Exception ex) => StatusMessage = ex.Message;
 }

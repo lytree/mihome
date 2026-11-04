@@ -11,6 +11,7 @@
 //   dotnet run build/build.cs -- --target=BuildDesktop
 //   dotnet run build/build.cs -- --target=PublishDesktop --app-version=1.2.3
 //   dotnet run build/build.cs -- --target=PublishWindows --app-version=1.2.3  # 本地完整运行包：CLI + 桌面端
+//   dotnet run build/build.cs -- --target=PublishBin --app-version=1.2.3      # 根启动器 + bin/ 布局（dnSpy 式）
 //   dotnet run build/build.cs -- --target=PublishCli --runtime=linux-x64 --app-version=1.2.3
 //   dotnet run build/build.cs -- --description      # 列出全部 target
 //
@@ -57,9 +58,7 @@ string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new
     $"MiHome.NET Windows 完整运行包 {version}",
     "",
     "目录说明：",
-    "- cli/                    命令行 mihome（自包含单文件，win-x64）",
     "- desktop/                桌面端 mihome-desktop（WinUI 3）",
-    "- mihome.cmd              命令行启动脚本（参数原样透传）",
     "- Start-MiHomeDesktop.cmd 桌面端启动脚本",
     "",
     "运行要求：",
@@ -70,6 +69,32 @@ string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new
     "设备互联 / 妙享桌面：",
     "- 唯一依赖是「小米互联服务 HyperConnect」原生宿主 MiPcContinuity.exe：应用启动后自动探测并握手，",
     "  小米互传、妙享桌面、设备互联、跨设备剪贴板都走它的 JSON-RPC；",
+    "- 找不到原生宿主时界面保持未连接并显示原因，不回退进程内演示数据。",
+});
+
+string BinReadmeText(string version) => string.Join(Environment.NewLine, new[]
+{
+    $"MiHome.NET Windows 运行包（根启动器 + bin/ 布局）{version}",
+    "",
+    "目录说明：",
+    "- mihome-desktop.exe      桌面端启动器（WinUI 3）；运行时 dll 全在 bin/ 下，",
+    "                          它的内嵌应用路径已改写成 bin\\mihome-desktop.dll，",
+    "                          所以 bin/ 不能改名、不能只拷 exe。",
+    "- App.xbf / MainWindow.xbf / Views / Controls / Themes / Assets",
+    "                          界面资源。WinUI 的 ms-appx:/// 以 exe 所在目录为基准解析，",
+    "                          这些必须和 exe 放在一起，不能挪进 bin/。",
+    "- bin/                    桌面端运行时：dll / deps.json / runtimeconfig.json /",
+    "                          native-interconnect（互联原生运行时）",
+    "- Start-MiHomeDesktop.cmd 桌面端启动脚本",
+    "",
+    "运行要求：",
+    "- Windows 10 1809 或更高版本（x64）",
+    "- .NET 10 桌面运行时",
+    "- Windows App Runtime 2.6",
+    "",
+    "设备互联 / 妙享桌面：",
+    "- 唯一依赖是「小米互联服务 HyperConnect」原生宿主 MiPcContinuity.exe：应用启动后自动探测并握手，",
+    "  随包那份在 bin/native-interconnect/win32/ 下，优先于本机安装的 HyperConnect；",
     "- 找不到原生宿主时界面保持未连接并显示原因，不回退进程内演示数据。",
 });
 
@@ -221,15 +246,14 @@ Task("PublishDesktop")
     });
 
 Task("PublishWindows")
-    .Description("本地完整运行包：CLI + 桌面端 + 启动脚本，输出目录与 zip")
+    .Description("本地运行包：桌面端 + 启动脚本，输出目录与 zip（2026-11-04 起不再随包 CLI）")
     .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
-    .IsDependentOn("PublishCli")
     .IsDependentOn("PublishDesktop")
     .Does(() =>
     {
         if (runtime != "win-x64")
         {
-            throw new CakeException($"PublishWindows 固定使用 win-x64 CLI，当前 --runtime={runtime}");
+            throw new CakeException($"PublishWindows 固定使用 win-x64，当前 --runtime={runtime}");
         }
 
         var displayVersion = string.IsNullOrWhiteSpace(appVersion) ? "local" : appVersion;
@@ -241,7 +265,6 @@ Task("PublishWindows")
         CleanDirectory(parent);
         CreateDirectory(output);
 
-        CopyDirectory($"{artifacts}/publish/cli", $"{output}/cli");
         CopyDirectory($"{artifacts}/publish/desktop", $"{output}/desktop");
         CopyFile("LICENSE", $"{output}/LICENSE");
         System.IO.File.WriteAllText(
@@ -251,17 +274,141 @@ Task("PublishWindows")
         System.IO.File.WriteAllText(
             System.IO.Path.Combine(output, "Start-MiHomeDesktop.cmd"),
             "@echo off\r\nstart \"\" \"%~dp0desktop\\mihome-desktop.exe\"\r\n");
-        System.IO.File.WriteAllText(
-            System.IO.Path.Combine(output, "mihome.cmd"),
-            "@echo off\r\n\"%~dp0cli\\mihome.exe\" %*\r\n");
 
-        Information($"Windows 完整运行包目录：{output}");
+        Information($"Windows 运行包目录：{output}");
         System.IO.Compression.ZipFile.CreateFromDirectory(
             output,
             archive,
             System.IO.Compression.CompressionLevel.Fastest,
             includeBaseDirectory: true);
         Information($"Windows 完整运行包压缩文件：{archive}");
+    });
+
+// ------------------------------------------------------------ 根启动器 + bin/ 布局
+
+// apphost 内嵌的是「与自身同目录的 <name>.dll」；把运行时挪进 bin/ 后必须改写，
+// 否则双击启动会找不到 mihome-desktop.dll（0x80008083）。
+void PatchAppHost(string launcherPath, string subDirectory)
+{
+    var exitCode = StartProcess("dotnet", new ProcessSettings
+    {
+        Arguments = new ProcessArgumentBuilder()
+            .Append("run")
+            .AppendQuoted("build/AppHostPatcher.cs")
+            .Append("--")
+            .AppendQuoted(launcherPath)
+            .Append("-d")
+            .AppendQuoted(subDirectory),
+        WorkingDirectory = System.Environment.CurrentDirectory,
+    });
+
+    if (exitCode != 0)
+    {
+        throw new CakeException($"AppHostPatcher 失败（退出码 {exitCode}）：{launcherPath}");
+    }
+}
+
+void AssertAppHostPatched(string launcherPath, string relativeDll)
+{
+    var bytes = System.IO.File.ReadAllBytes(launcherPath);
+    var needle = System.Text.Encoding.UTF8.GetBytes(relativeDll);
+    if (bytes.AsSpan().IndexOf(needle) < 0)
+    {
+        throw new CakeException(
+            $"apphost 内嵌路径未改写成功：{launcherPath} 里找不到 '{relativeDll}'");
+    }
+}
+
+Task("PublishBin")
+    .Description("发布 Windows「根启动器 + bin/」布局（dnSpy 式：根目录只留启动器，运行时全在 bin/）")
+    .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
+    .IsDependentOn("PublishDesktop")
+    .Does(() =>
+    {
+        if (runtime != "win-x64")
+        {
+            throw new CakeException($"PublishBin 固定使用 win-x64，当前 --runtime={runtime}");
+        }
+
+        var displayVersion = string.IsNullOrWhiteSpace(appVersion) ? "local" : appVersion;
+        var packageName = $"mihome-windows-{displayVersion}-x64-bin";
+        var parent = $"{artifacts}/publish/bin";
+        var output = $"{parent}/{packageName}";
+        var archive = $"{parent}/{packageName}.zip";
+
+        CleanDirectory(parent);
+        CreateDirectory(output);
+
+        // 1) 桌面端整份产物进 bin/
+        var binDir = System.IO.Path.Combine(output, "bin");
+        CopyDirectory($"{artifacts}/publish/desktop", binDir);
+
+        // 2) WinUI 的 XAML 资源必须留在启动器旁边：ms-appx:/// 的解析基准是 exe 所在目录，
+        //    不是 AppContext.BaseDirectory。xbf / Assets 留在根目录，其余（dll、deps.json、
+        //    runtimeconfig.json、native-interconnect）都在 bin/ 里由 apphost 改写后的路径加载。
+        foreach (var resource in System.IO.Directory
+                     .GetFiles(binDir, "*.*", SearchOption.AllDirectories)
+                     .Where(f => f.EndsWith(".xbf", StringComparison.OrdinalIgnoreCase) ||
+                                 f.EndsWith(".pri", StringComparison.OrdinalIgnoreCase)))
+        {
+            var relative = System.IO.Path.GetRelativePath(binDir, resource);
+            var target = System.IO.Path.Combine(output, relative);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
+            System.IO.File.Move(resource, target);
+        }
+
+        var assetsInBin = System.IO.Path.Combine(binDir, "Assets");
+        if (System.IO.Directory.Exists(assetsInBin))
+        {
+            System.IO.Directory.Move(assetsInBin, System.IO.Path.Combine(output, "Assets"));
+        }
+
+        // 3) 启动器提到根目录，并把内嵌应用路径改写成 bin\<name>.dll
+        const string launcher = "mihome-desktop.exe";
+        var launcherInBin = System.IO.Path.Combine(binDir, launcher);
+        if (!FileExists(launcherInBin))
+        {
+            throw new CakeException($"桌面端发布产物缺少启动器：{launcherInBin}");
+        }
+
+        var launcherPath = System.IO.Path.Combine(output, launcher);
+        System.IO.File.Move(launcherInBin, launcherPath);
+        PatchAppHost(launcherPath, "bin");
+        AssertAppHostPatched(launcherPath, @"bin\mihome-desktop.dll");
+
+        // 4) 脚本与说明
+        CopyFile("LICENSE", System.IO.Path.Combine(output, "LICENSE"));
+        System.IO.File.WriteAllText(
+            System.IO.Path.Combine(output, "README-WINDOWS.txt"),
+            BinReadmeText(displayVersion));
+        System.IO.File.WriteAllText(
+            System.IO.Path.Combine(output, "Start-MiHomeDesktop.cmd"),
+            "@echo off\r\nstart \"\" \"%~dp0mihome-desktop.exe\"\r\n");
+
+        // 5) 根目录只允许启动器 + XAML 资源 + 脚本 + bin/，多一个都说明布局没整理干净
+        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "bin", launcher,
+            "Start-MiHomeDesktop.cmd", "README-WINDOWS.txt", "LICENSE",
+            // WinUI 资源（必须与 exe 同目录）
+            "App.xbf", "MainWindow.xbf", "Views", "Controls", "Themes", "Assets",
+        };
+        var unexpected = System.IO.Directory.GetFileSystemEntries(output)
+            .Select(System.IO.Path.GetFileName)
+            .Where(name => name is not null && !expected.Contains(name))
+            .ToArray();
+        if (unexpected.Length > 0)
+        {
+            throw new CakeException($"根目录出现预期外的条目：{string.Join(", ", unexpected)}");
+        }
+
+        Information($"bin 布局运行包目录：{output}");
+        System.IO.Compression.ZipFile.CreateFromDirectory(
+            output,
+            archive,
+            System.IO.Compression.CompressionLevel.Fastest,
+            includeBaseDirectory: true);
+        Information($"bin 布局运行包压缩文件：{archive}");
     });
 
 Task("Pack")

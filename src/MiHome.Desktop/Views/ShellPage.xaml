@@ -47,11 +47,6 @@
                         <FontIcon Glyph="&#xE71B;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="互联设备" Tag="idevices">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8EA;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
                 <NavigationViewItem Content="文件互传" Tag="itransfers">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE8DE;" />

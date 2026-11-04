@@ -20,7 +20,7 @@
 
 | 能力 | 逆向来源 | 落点 |
 | --- | --- | --- |
-| 发送文件（拖拽/选择，多文件） | `interconnect:sendFileTransfer`、`fileTransferSend:*` | **传输页** 拖放区 + `TransfersViewModel`（原生 `DragDrop` + 文件选择器） |
+| 发送文件（拖拽/选择，多文件） | `interconnect:sendFileTransfer`、`fileTransferSend:*` | 两处入口，共用 `TransferDropPolicy` 校验：**传输页**拖放区 + `TransfersViewModel`；**互联设备页右侧「小米互传」能力卡片**直接拖放或「选择文件」发到当前设备（`DevicesViewModel.SendFilesAsync`，卡片内显示进度） |
 | 发送前文件列表确认 | `sendFileListConfirmed` / `interconnect:sendFileListConfirmed` | 发送确认对话框 |
 | 接收确认（接受/拒绝） | `respondToTransfer` / `transferArrived` | 到达通知 + 传输列表操作 |
 | 进度（发送/接收，B/KB/MB/GB） | `transferProgress` / `interconnect:transferProgress` | 进度条与吞吐文本 |

@@ -131,24 +131,21 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 
 | 层级 | 标签 | `Tag` | 页面 | 说明 |
 | --- | --- | --- | --- | --- |
-| 一级 | 首页 | `home` | `HomePage` | 本机名 + 两张功能卡片（纯跳转，无通讯） |
-| 一级 | 互联 | `dashboard` | `DevicesPage` | 设备面板（列表/切换/移除/响铃/扫码）+ 两张能力卡片（屏幕扩展卡片 2026-11-04 移出） |
-| 二级 | 设备互联 | `devices` | `ConnectPage` | 五个只存本地的开关 |
-| 二级 | 小米互传 | `transfers` | `TransfersPage` | 文件互传 |
-| 二级 | 妙享桌面 | `screen` | `ScreenPage` | 共享桌面 + 投屏画面宿主区 |
-| 二级 | 跨设备剪贴板 | `clipboard` | `CapabilitiesPage` | 剪贴板开关与状态回读 |
-| 二级 | 设置 | `settings` | `SettingsPage` | 账号 / 功能开关 / 外观 / 通知；高级 Expander：数据来源 / 宿主 / 诊断 / 更新 |
+| 一级 | 设备 | `devices` | `DevicesPage` | 米家设备（与互联无关） |
+| 一级 | 场景 | `scenes` | `ScenesPage` | 米家场景 |
+| 一级 | 自动化 | `automation` | `AutomationPage` | 米家自动化 |
+| 二级 | 概览 | `ihome` | `InterconnectDevicesPage` | **2026-11-04 合并**：设备面板 + 能力卡片（原「互联设备」页并入概览，导航不再单列） |
+| 二级 | 设备互联 | `iconnect` | `ConnectPage` | 已接入能力清单 + HC 会话状态（五个本地开关已删除） |
+| 二级 | 文件互传 | `itransfers` | `TransfersPage` | 文件互传全量页（列表 / 接收确认 / 取消） |
+| 二级 | 妙享桌面 | `iscreen` | `ScreenPage` | 共享桌面 + 投屏画面宿主区 + 最近应用 |
+| 二级 | 跨设备剪贴板 | `ikeyboard` | `CapabilitiesPage` | 剪贴板开关与状态回读 |
+| — | 设置 | `settings` | `SettingsPage` | 账号 / 外观 / 通知；「设备互联」区块：宿主、账号通道、隐私协议、一键体检、检查更新 |
 
-### 10.5.1 首页 `HomePage`
+### 10.5.1 概览（原「互联设备」）`InterconnectDevicesPage`
 
-| 功能项 | 界面格式 | 通讯调用 | 事件回写 | 代码 |
-| --- | --- | --- | --- | --- |
-| 本机标题 | `"{Environment.MachineName} 的电脑"`（静态） | 无 | — | `Views/HomePage.xaml.cs` |
-| 小米互传卡片 | 整卡可点 → `SelectNav("transfers")` | 无 | — | 同上 |
-| 妙享桌面卡片 | 整卡可点 → `SelectNav("screen")` | 无 | — | 同上 |
-| 关于 | 跳设置页 | 无 | — | 同上 |
-
-> 首页刻意不带数据：所有需要连服务的数字都在对应页取，避免首屏在原生宿主没起来时显示错误值。
+> **2026-11-04 合并**：原首页（本机名 + 小米互传 / 妙享桌面两张纯跳转卡片）已删除，
+> 「互联设备」页并入概览并去掉独立导航项；页面结构见 §10.5.3。
+> `Tag` 仍是 `ihome`；旧标签 `idevices` 保留映射到同一页，避免残留配置落到米家设备页。
 
 ### 10.5.2 设备互联 `ConnectPage`
 
@@ -157,7 +154,7 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 | 已接入能力清单 | 只读列表：设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板 | 无 | **2026-11-04 移除 5 个假开关**（优先局域网 / 节能 / 应用接续 / 低电量 / 汽车网络）：HC 侧没有对应 `setFeatureSetting` 键，拨了不影响任何行为 |
 | 数据来源提示 | 只读文本："本机原生互联服务" / "尚未连接原生宿主（不回退 Mock）" | 读 `InterconnectSession.StatusText` | — |
 
-### 10.5.3 设备总览 `DevicesPage`
+### 10.5.3 概览 › 设备面板与能力卡片 `InterconnectDevicesPage`
 
 页面由左「设备面板」(`DevicePanelControl`) + 右「能力卡片」(`CapabilityCardsControl`) 组成。
 
@@ -171,7 +168,8 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 | 设置为常用 | 胶囊按钮（`ShellPillActionButtonStyle`） | `interconnect.switchDevice` · `{deviceId}`；成功后写 `settings.RememberedDeviceId` | 重拉列表 | `SwitchAsync` |
 | 响铃查找 | **无入口**：宿主未实现 `ringDevice` / `stopRing`（2026-11-04 实测 `-32601`），界面不提供按钮 | 无 | `interconnect.ringStatusChanged`（未建模） | — |
 | 设备互联设置 | 胶囊按钮 → `SelectNav("connect")` | 无 | — | `DevicePanelControl.OnConnectSettingsClick` |
-| 能力卡片 | 两张：小米互传（提示随 `Capabilities.FileTransfer` 变化）/ 妙享桌面（屏幕扩展卡片 2026-11-04 移出范围）；整卡点击跳转 | 无（读当前设备能力位） | — | `CapabilityCardsControl` + `DevicesViewModel.FileTransferHint` |
+| 能力卡片 › 小米互传 | **卡片本身就是发送入口**：拖文件到卡片（`AllowDrop` + 高亮）或点「选择文件」→ 发到当前选中设备；卡片内含进度条与状态行；「查看全部传输记录 ›」才跳互传页 | `interconnect.sendFileTransfer` · `{deviceId,filePaths[]}`（校验走 `TransferDropPolicy`，与互传页同一条规则） | `interconnect.transferProgress`（按 `deviceId` 过滤到当前设备；`Percent` 0-1 → 进度条 0-100） | `CapabilityCardsControl` + `DevicesViewModel.SendFilesAsync` |
+| 能力卡片 › 妙享桌面 | 整卡点击跳「妙享桌面」页 | 无（读当前设备能力位） | — | `CapabilityCardsControl` |
 
 ### 10.5.4 小米互传 `TransfersPage`
 
@@ -200,7 +198,8 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 | 功能项 | 界面格式 | 通讯调用 | 事件回写 | 代码 |
 | --- | --- | --- | --- | --- |
 | 可协同设备 | 下拉，只列能力位 `SharedDesktop` 或 `ScreenMirroring` 为真的设备 | `interconnect.listDevices` | `deviceListChanged` | `ScreenViewModel.RefreshAsync` |
-| 共享桌面状态 | 页头 + 状态文案映射 `closed/opening/open/active/interrupted/failed` | `interconnect.getSharedDesktopStatus` · 无参 → `{status,reason?}`；`getSharedDesktopFocus` → `{focused}` | `interconnect.sharedDesktopStatus` | `GetSharedDesktopStatusAsync` |
+| 共享桌面状态 | 页头 + 状态文案映射 `closed/opening/open/active/interrupted/failed`；**reason 码翻成中文**（`command-accepted` / `mirror-connecting` / `mirror-connected` / `main-window-closed` / `mirror-closed` / `command-closed`），原始码只进日志 | `interconnect.getSharedDesktopStatus` · 无参 → `{status,reason?}`；`getSharedDesktopFocus` → `{focused}` | `interconnect.sharedDesktopStatus` · `{deviceId,status,reason,operationId}` | `GetSharedDesktopStatusAsync` / `DescribeSharedDesktopStatus` |
+| 打开后的超时提示 | 打开请求 15 秒还停在 `opening`（手机未解锁 / 未在弹窗点允许）时，状态行提示「请解锁亮屏后重试」并写日志；手机一旦响应即取消监控 | 无（本地计时器） | — | `ScreenViewModel.StartOpenWatchdog` |
 | 任务栏入口 / 自动隐藏标题栏 | 两个 `ToggleSwitch`（本地偏好） | 无 | — | `settings.SharedDesktopTaskbarEntry` / `AutoHide*` |
 | 快捷键（返回上级/回到桌面/最近任务） | 三个文本框，默认 `Alt+B/H/R`，"恢复默认" | 无（只存本地） | — | `settings.SharedDesktopShortcut*` |
 | 刷新 / 打开 / 激活 / 断开 | 四个按钮；断开带原因 `"user"` | `openSharedDesktop{deviceId}` / `activateSharedDesktop` / `disconnectSharedDesktop{reason}` | `sharedDesktopStatus` | `OpenAsync` / `ActivateAsync` / `DisconnectAsync` |

@@ -1,4 +1,5 @@
 using MiHome.Cloud.Models;
+using MiHome.Desktop.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -11,9 +12,15 @@ public sealed partial class ShellPage : Page
     public ShellPage()
     {
         InitializeComponent();
+        // 页面构造抛异常时 Frame 只会静默停下（点导航项像"没反应"），这里落一条日志
+        ContentFrame.NavigationFailed += OnNavigationFailed;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
+
+    private static void OnNavigationFailed(object sender, Microsoft.UI.Xaml.Navigation.NavigationFailedEventArgs e)
+        => AppLog.Write(
+            $"导航失败：{e.SourcePageType?.Name} — {e.Exception.GetType().Name}: {e.Exception.Message}");
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -112,8 +119,10 @@ public sealed partial class ShellPage : Page
             "scenes" => typeof(ScenesPage),
             "automation" => typeof(AutomationPage),
             "settings" => typeof(SettingsPage),
-            "ihome" => typeof(InterconnectHomePage),
+            // 概览就是「互联设备」页：设备面板 + 能力卡片（2026-11-04 合并，导航里不再单列）
+            "ihome" => typeof(InterconnectDevicesPage),
             "iconnect" => typeof(ConnectPage),
+            // 旧标签保留映射，避免老配置或残留调用落到 MiHome 设备页
             "idevices" => typeof(InterconnectDevicesPage),
             "itransfers" => typeof(TransfersPage),
             "iscreen" => typeof(ScreenPage),

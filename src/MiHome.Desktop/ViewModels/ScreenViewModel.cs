@@ -30,6 +30,7 @@ public sealed class ScreenViewModel : ObservableObject
     private string? _recentAppsDeviceId;
     private int _recentAppsSeq;
     private bool _suppressRecentAppsReload;
+    private CancellationTokenSource? _openWatchdog;
 
     public ScreenViewModel()
     {
@@ -339,6 +340,7 @@ public sealed class ScreenViewModel : ObservableObject
         _hc.DevicesChanged -= OnDevicesChanged;
         _hc.SharedDesktopStatusChanged -= OnSharedDesktopStatus;
         _hc.RecentAppsChanged -= OnRecentAppsChanged;
+        CancelOpenWatchdog();
     }
 
     public async Task RefreshAsync()
@@ -373,6 +375,7 @@ public sealed class ScreenViewModel : ObservableObject
             StatusMessage = Devices.Count == 0
                 ? "未发现可共享桌面的设备"
                 : $"已加载 {Devices.Count} 台可共享桌面的设备";
+            AppLog.Write($"HC 妙享桌面页刷新：可共享设备 {Devices.Count} 台，状态 {DesktopStatus}");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -406,8 +409,9 @@ public sealed class ScreenViewModel : ObservableObject
             }
 
             DesktopStatus = "opening";
-            StatusMessage = $"已请求与 {device.DisplayName} 打开共享桌面";
-            AppLog.Write($"HC 打开共享桌面：{device.DisplayName}（{device.Id}）");
+            StatusMessage = $"已请求与 {device.DisplayName} 打开共享桌面，请在手机上确认（保持解锁、亮屏）";
+            AppLog.Write($"HC 打开共享桌面：{device.DisplayName}（{device.Id}），等待手机确认");
+            StartOpenWatchdog(device);
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -459,6 +463,7 @@ public sealed class ScreenViewModel : ObservableObject
         try
         {
             var receipt = await client.DisconnectSharedDesktopAsync("user").ConfigureAwait(true);
+            CancelOpenWatchdog();
             DesktopStatus = "closed";
             StatusMessage = receipt.Accepted ? "已断开共享桌面" : $"断开未受理：{receipt.Reason ?? "未知"}";
             AppLog.Write("HC 断开共享桌面");
@@ -657,9 +662,92 @@ public sealed class ScreenViewModel : ObservableObject
             _ => status.Status!.ToLowerInvariant(),
         };
 
-        if (!string.IsNullOrWhiteSpace(status.Reason))
+        // 状态一旦离开 opening，就不再需要超时看门狗
+        if (DesktopStatus != "opening")
         {
-            StatusMessage = status.Reason;
+            CancelOpenWatchdog();
+        }
+
+        var code = status.Reason;
+        var text = DescribeSharedDesktopStatus(DesktopStatus, code);
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            StatusMessage = text;
+        }
+
+        // 原生 reason 是英文内部码（mirror-closed / main-window-closed …）：界面显示中文，
+        // 原始码只进日志，出问题时能直接对照 AIoT 日志定位。
+        AppLog.Write($"HC 共享桌面状态：{status.Status}（reason={code ?? "-"}）");
+    }
+
+    /// <summary>把原生的状态 / reason 码翻成用户能看懂的一句话。</summary>
+    private static string? DescribeSharedDesktopStatus(string status, string? reason) => reason switch
+    {
+        "command-accepted" => "已向手机发起共享桌面请求，请保持手机解锁亮屏并在弹窗中允许",
+        "mirror-connecting" => "正在与手机建立投屏通道…",
+        "mirror-connected" => "已开始共享桌面",
+        "command-closed" => "已断开共享桌面",
+        "already-closed" => "共享桌面已经关闭",
+        // 手机锁屏 / 息屏 / 切到安全界面时，手机侧会报告主屏不可见，原生随即终止投屏
+        "main-window-closed" => "投屏已结束：手机主屏不再可见（锁屏、息屏或停在了安全界面）",
+        "mirror-closed" => "投屏通道已断开（手机锁屏、切换应用或网络中断），可点「打开共享桌面」重试",
+        _ => status switch
+        {
+            "open" => "共享中",
+            "interrupted" => "投屏已中断，可点「打开共享桌面」重试",
+            "failed" => string.IsNullOrWhiteSpace(reason) ? "打开失败" : $"打开失败：{reason}",
+            _ => null,
+        },
+    };
+
+    /// <summary>
+    /// 打开请求的超时看门狗：原生在手机未解锁时只回 <c>command-accepted</c>，
+    /// 之后不再有任何事件，界面会一直停在「正在连接…」。15 秒还没有进展就如实提示。
+    /// </summary>
+    private void StartOpenWatchdog(InterconnectDevice device)
+    {
+        CancelOpenWatchdog();
+
+        var cts = new CancellationTokenSource();
+        _openWatchdog = cts;
+        AppLog.Write("HC 共享桌面：等待手机响应（15 秒超时监控已启动）");
+        _ = WatchOpenAsync(device, cts.Token);
+    }
+
+    private async Task WatchOpenAsync(InterconnectDevice device, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            AppLog.Write("HC 共享桌面：手机已响应，超时监控取消");
+            return;
+        }
+
+        AppServices.Post(() =>
+        {
+            if (cancellationToken.IsCancellationRequested || DesktopStatus != "opening")
+            {
+                return;
+            }
+
+            StatusMessage =
+                $"手机没有响应共享桌面请求：请确认「{device.DisplayName}」已解锁并亮屏，" +
+                "在手机弹窗里点允许，然后重试";
+            AppLog.Write($"HC 共享桌面 15 秒仍在 opening（{device.DisplayName} / {device.Id}），提示用户重试");
+        });
+    }
+
+    private void CancelOpenWatchdog()
+    {
+        var cts = _openWatchdog;
+        _openWatchdog = null;
+        if (cts is not null)
+        {
+            cts.Cancel();
+            cts.Dispose();
         }
     }
 

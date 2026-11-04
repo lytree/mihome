@@ -122,6 +122,7 @@ dotnet test --filter <表达式>    # 定向跑某个测试类 / 方法
 dotnet run build/build.cs                       # Clean → Build → Test
 dotnet run build/build.cs -- --target=Ci        # CI 作业：构建 → 前端语法 → 测试
 dotnet run build/build.cs -- --target=BuildDesktop       # 桌面端（仅 Windows）
+dotnet run build/build.cs -- --target=PublishBin          # 桌面端「根启动器 + bin/」运行包（仅 Windows）
 dotnet run build/build.cs -- --description      # 列出全部 target
 ```
 

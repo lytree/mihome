@@ -7,40 +7,69 @@
     mc:Ignorable="d">
 
     <StackPanel VerticalAlignment="Top" Spacing="12">
+        <!-- 小米互传：卡片本身就是发送入口（拖放 / 选择文件），不再只是跳转 -->
         <Border
+            x:Name="TransferCard"
             Padding="20,16"
-            Style="{StaticResource ShellCardStyle}"
-            Tapped="OnFileTransferTapped">
-            <StackPanel Spacing="12">
-                <StackPanel Spacing="4">
-                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="小米互传" />
-                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="发送文件到附近设备" />
-                </StackPanel>
-                <StackPanel HorizontalAlignment="Center" Spacing="8">
-                    <Grid
-                        Width="32"
-                        Height="32"
-                        HorizontalAlignment="Center">
-                        <Border
-                            Background="{ThemeResource ShellWarningBrush}"
-                            CornerRadius="16"
-                            Opacity="0.14" />
-                        <TextBlock
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            FontSize="16"
-                            FontWeight="SemiBold"
-                            Foreground="{ThemeResource ShellWarningBrush}"
-                            Text="!" />
+            AllowDrop="True"
+            DragLeave="OnFileTransferDragLeave"
+            DragOver="OnFileTransferDragOver"
+            Drop="OnFileTransferDrop"
+            Style="{StaticResource ShellCardStyle}">
+            <Grid>
+                <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="小米互传" />
+                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="发送文件到附近设备" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Top"
+                            Click="OnPickFilesClick"
+                            Content="选择文件"
+                            IsEnabled="{Binding CanSendFiles}"
+                            Style="{ThemeResource AccentButtonStyle}" />
                     </Grid>
+
                     <TextBlock
-                        MaxWidth="300"
-                        HorizontalAlignment="Center"
+                        MaxWidth="320"
+                        HorizontalAlignment="Left"
                         Style="{StaticResource ShellCaptionStyle}"
                         Text="{Binding FileTransferHint}"
-                        TextAlignment="Center" />
+                        TextWrapping="Wrap" />
+
+                    <ProgressBar
+                        Height="4"
+                        Maximum="100"
+                        Value="{Binding TransferPercent, Mode=OneWay}"
+                        Visibility="{Binding HasActiveTransfer, Converter={StaticResource BoolToVisibility}}" />
+
+                    <TextBlock
+                        Style="{StaticResource ShellCaptionStyle}"
+                        Text="{Binding TransferStatusText, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        Visibility="{Binding HasTransferStatus, Converter={StaticResource BoolToVisibility}}" />
+
+                    <TextBlock
+                        Style="{StaticResource ShellCaptionStyle}"
+                        Tapped="OnOpenTransfersTapped"
+                        Text="查看全部传输记录 ›" />
                 </StackPanel>
-            </StackPanel>
+
+                <Border
+                    x:Name="DropHighlight"
+                    Margin="-8"
+                    IsHitTestVisible="False"
+                    BorderBrush="{ThemeResource ShellAccentBrush}"
+                    BorderThickness="2"
+                    CornerRadius="10"
+                    Visibility="Collapsed" />
+            </Grid>
         </Border>
 
         <Border
