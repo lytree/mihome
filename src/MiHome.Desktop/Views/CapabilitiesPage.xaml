@@ -48,7 +48,7 @@
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="12" Padding="0,0,12,0">
-                <!-- 设备选择（屏幕扩展 / 键鼠共享共用） -->
+                <!-- 设备选择（键鼠共享） -->
                 <Border
                     Padding="18,14"
                     Style="{StaticResource ShellCardStyle}"
@@ -84,175 +84,6 @@
                         </Expander>
                     </StackPanel>
                 </Border>
-
-                <!-- 屏幕扩展：控制栏位置 / 屏幕排列 / 音频输出 + 协同控制 -->
-                <StackPanel
-                    Spacing="12"
-                    Visibility="{x:Bind ViewModel.ShowExtensionSection, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                    <Border Padding="20,14" Style="{StaticResource ShellCardStyle}">
-                        <StackPanel Spacing="12">
-                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="控制栏在平板上的显示位置" />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <RadioButton GroupName="ExtensionBar" IsChecked="{x:Bind ViewModel.ExtensionBarHidden, Mode=TwoWay}">
-                                    <StackPanel Spacing="6">
-                                        <Border
-                                            Width="150"
-                                            Height="92"
-                                            Background="{ThemeResource ShellIllustrationFillBrush}"
-                                            BorderBrush="{ThemeResource ShellIllustrationStrokeBrush}"
-                                            BorderThickness="1.5"
-                                            CornerRadius="8" />
-                                        <TextBlock HorizontalAlignment="Center" Text="隐藏控制栏" />
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton GroupName="ExtensionBar" IsChecked="{x:Bind ViewModel.ExtensionBarLeft, Mode=TwoWay}">
-                                    <StackPanel Spacing="6">
-                                        <Border
-                                            Width="150"
-                                            Height="92"
-                                            Background="{ThemeResource ShellIllustrationFillBrush}"
-                                            BorderBrush="{ThemeResource ShellAccentBrush}"
-                                            BorderThickness="2"
-                                            CornerRadius="8">
-                                            <Border
-                                                Width="12"
-                                                Height="56"
-                                                Margin="8,0,0,0"
-                                                HorizontalAlignment="Left"
-                                                VerticalAlignment="Center"
-                                                Background="{ThemeResource ShellAccentBrush}"
-                                                CornerRadius="6" />
-                                        </Border>
-                                        <TextBlock HorizontalAlignment="Center" Text="在平板左侧显示" />
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton GroupName="ExtensionBar" IsChecked="{x:Bind ViewModel.ExtensionBarRight, Mode=TwoWay}">
-                                    <StackPanel Spacing="6">
-                                        <Border
-                                            Width="150"
-                                            Height="92"
-                                            Background="{ThemeResource ShellIllustrationFillBrush}"
-                                            BorderBrush="{ThemeResource ShellIllustrationStrokeBrush}"
-                                            BorderThickness="1.5"
-                                            CornerRadius="8">
-                                            <Border
-                                                Width="12"
-                                                Height="56"
-                                                Margin="0,0,8,0"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center"
-                                                Background="{ThemeResource ShellIllustrationStrokeBrush}"
-                                                CornerRadius="6" />
-                                        </Border>
-                                        <TextBlock HorizontalAlignment="Center" Text="在平板右侧显示" />
-                                    </StackPanel>
-                                </RadioButton>
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Padding="20,14" Style="{StaticResource ShellCardStyle}">
-                        <StackPanel Spacing="12">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="屏幕排列" />
-                                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="选择本机屏幕与扩展屏的排列关系" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <Button
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    Command="{x:Bind ViewModel.OpenDisplaySettingsCommand}"
-                                    Content="更改" />
-                            </Grid>
-
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="260" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="音频输出设备" />
-                                    <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="镜像到平板时，选择笔记本或平板作为音频输出设备" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" VerticalAlignment="Center" SelectedIndex="{x:Bind ViewModel.ExtensionAudioOutput, Mode=TwoWay}">
-                                    <ComboBoxItem Content="平板" />
-                                    <ComboBoxItem Content="电脑" />
-                                </ComboBox>
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Padding="20,14" Style="{StaticResource ShellCardStyle}">
-                        <StackPanel Spacing="10">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="显示规格" />
-                                <TextBlock
-                                    VerticalAlignment="Center"
-                                    Opacity="0.7"
-                                    Text="{x:Bind ViewModel.DisplaySettingsText, Mode=OneWay}" />
-                                <Button Content="打开显示设置" Command="{x:Bind ViewModel.OpenDisplaySettingsCommand}" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <ComboBox
-                                    Width="200"
-                                    Header="分辨率"
-                                    ItemsSource="{x:Bind ViewModel.DisplayResolutions}"
-                                    SelectedIndex="{x:Bind ViewModel.SelectedResolutionIndex, Mode=TwoWay}">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="smart:DisplayResolution">
-                                            <TextBlock Text="{x:Bind DisplayText}" />
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                                <ComboBox
-                                    Width="120"
-                                    Header="缩放（%）"
-                                    ItemsSource="{x:Bind ViewModel.DisplayScaleOptions}"
-                                    SelectedIndex="{x:Bind ViewModel.SelectedScaleIndex, Mode=TwoWay}" />
-                                <Button
-                                    VerticalAlignment="Bottom"
-                                    Command="{x:Bind ViewModel.ApplyResolutionCommand}"
-                                    Content="应用分辨率" />
-                                <Button
-                                    VerticalAlignment="Bottom"
-                                    Command="{x:Bind ViewModel.ApplyScaleCommand}"
-                                    Content="应用缩放" />
-                            </StackPanel>
-                            <TextBlock
-                                Style="{StaticResource ShellDescriptionStyle}"
-                                Text="若当前宿主未提供分辨率 / 缩放档位，可直接打开 Windows 显示设置调整。"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Padding="20,14" Style="{StaticResource ShellCardStyle}">
-                        <StackPanel Spacing="10">
-                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="扩展屏协同" />
-                            <TextBlock Opacity="0.7" Text="{x:Bind ViewModel.PadShareRunningText, Mode=OneWay}" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <ComboBox Width="140" Header="屏幕位置" SelectedIndex="{x:Bind ViewModel.PadSharePosition, Mode=TwoWay}">
-                                    <ComboBoxItem Content="上方" />
-                                    <ComboBoxItem Content="下方" />
-                                    <ComboBoxItem Content="左上" />
-                                    <ComboBoxItem Content="左侧" />
-                                    <ComboBoxItem Content="左下" />
-                                    <ComboBoxItem Content="右上" />
-                                    <ComboBoxItem Content="右侧" />
-                                    <ComboBoxItem Content="右下" />
-                                </ComboBox>
-                                <Button Content="保存位置" Command="{x:Bind ViewModel.SavePadPositionCommand}" VerticalAlignment="Bottom" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="开始扩展" Command="{x:Bind ViewModel.StartPadCooperationCommand}" Style="{ThemeResource AccentButtonStyle}" />
-                                <Button Content="停止扩展" Command="{x:Bind ViewModel.StopPadCooperationCommand}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
 
                 <!-- 键鼠共享：边缘快捷连接 / 跨屏布局 + 接管控制 -->
                 <StackPanel
@@ -341,6 +172,11 @@
                         <StackPanel Spacing="10">
                             <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="键鼠接管" />
                             <TextBlock Opacity="0.7" Text="{x:Bind ViewModel.PadShareRunningText, Mode=OneWay}" />
+                            <TextBlock
+                                Style="{StaticResource ShellDescriptionStyle}"
+                                Text="{x:Bind ViewModel.PadShareUnavailableText, Mode=OneWay}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ViewModel.IsPadShareUnavailable, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="确认键鼠共享" Command="{x:Bind ViewModel.ConfirmPadMouseCommand}" Style="{ThemeResource AccentButtonStyle}" />
                                 <Button Content="开始协同" Command="{x:Bind ViewModel.StartPadShareCommand}" />
@@ -368,6 +204,11 @@
                                 <StackPanel Spacing="4">
                                     <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="跨设备剪贴板" />
                                     <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="在电脑与手机 / 平板之间同步剪贴板内容" TextWrapping="Wrap" />
+                                    <!-- 未生效原因（离线 / 能力位缺失 / 回读不一致）直接显示在这里，不把开关画成已开启 -->
+                                    <TextBlock
+                                        Style="{StaticResource ShellCaptionStyle}"
+                                        Text="{x:Bind ViewModel.ClipboardSyncStatusText, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ToggleSwitch
                                     Grid.Column="1"
@@ -405,6 +246,27 @@
                                 <TextBlock VerticalAlignment="Center" Text="打开剪贴板快捷键" />
                                 <TextBox Grid.Column="1" Text="{x:Bind ViewModel.ClipboardShortcut, Mode=TwoWay}" />
                             </Grid>
+
+                            <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                            <!-- 同步开关全局热键：本机 RegisterHotKey 注册，与上面的「打开剪贴板」原生快捷键互不替代 -->
+                            <Grid Margin="18,14,18,14" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="220" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Spacing="4">
+                                    <TextBlock Text="同步开关快捷键" />
+                                    <TextBlock
+                                        Style="{StaticResource ShellCaptionStyle}"
+                                        Text="{x:Bind ViewModel.ClipboardHotkeyStatusText, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBox
+                                    Grid.Column="1"
+                                    PlaceholderText="Ctrl+Alt+V"
+                                    Text="{x:Bind ViewModel.ClipboardToggleShortcut, Mode=TwoWay}" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -419,6 +281,14 @@
                                 <Button Content="显示原生列表" Command="{x:Bind ViewModel.ShowClipboardListCommand}" />
                                 <Button Content="取消粘贴" Command="{x:Bind ViewModel.CancelClipboardPasteCommand}" />
                             </StackPanel>
+                            <!--
+                                条目只来自原生推送（电脑管家 clipboardSync 的 thumbnailDataList），本层不维护本地剪贴板历史；
+                                HyperConnect RPC 面也没有「读历史条目」的接口，所以跨 HC 的条目粘贴链「原生未暴露，本层不做」。
+                            -->
+                            <TextBlock
+                                Style="{StaticResource ShellCaptionStyle}"
+                                Text="条目来自原生推送（clipboardSync）；HyperConnect 未暴露历史条目读取，本层不维护本地剪贴板历史"
+                                TextWrapping="Wrap" />
                             <ListView
                                 Height="200"
                                 ItemsSource="{x:Bind ViewModel.ClipboardItems}"

@@ -1,9 +1,14 @@
 <!--
-  MiSmartShare 运行时文件清单（发布桌面端时直接复制进产物）
+  MiSmartShare 运行时文件清单（发布桌面端时的可选随包资产）
 
   用途：小米互传 / 设备互联的原生宿主（MiSmartShareHost.exe，Thrift 服务端
   xpm2_mi_smart_share_host_thrift_v1）与它的本地依赖。装了小米电脑管家时用系统的，
   没装时用随包的，互联能力照样能跑。
+
+  2026-11-04 产品决定：HyperConnect 原生宿主已成为主路径，发布包**默认不再随包**
+  这份清单（MiHomeBundleSmartShare 默认 false）；需要手动恢复时给 build/build.cs 的
+  PublishWindows 传 bundle-smartshare=true，或直接 MSBuild：
+  -p:MiHomeBundleSmartShare=true -p:MiHomeSmartShareSourceDir=目录
 
   清单是生成物：由本脚本按 PE import 闭包算出，勿手改。
   重新生成的命令见 docs/PROJECT-SUMMARY.md「MiSmartShare 随包文件」一节。
@@ -16,6 +21,10 @@
     可用 MSBuild 属性 MiHomeSmartShareSourceDir 覆盖；目录不存在时整段跳过。
 -->
 <Project>
+  <PropertyGroup>
+    <!-- 默认不随包：HC 主路径可独立运行。置 true 才把清单复制进产物的 smartshare/。 -->
+    <MiHomeBundleSmartShare Condition="'$(MiHomeBundleSmartShare)' == ''">false</MiHomeBundleSmartShare>
+  </PropertyGroup>
   <ItemGroup>
     <SmartShareAsset Include="Assets/LockScreenLogo.scale-200.png" />
     <SmartShareAsset Include="Assets/distfile/doc.ico" />

@@ -22,6 +22,12 @@ public sealed class SmartShareClientOptions
     /// <summary>单次调用超时覆盖（毫秒）；为空时按 <see cref="SmartShareProtocol.TimeoutOf"/> 分级取值。</summary>
     public int? CallTimeoutOverrideMs { get; init; }
 
+    /// <summary>
+    /// 管道连接超时覆盖（毫秒）；为空时用 <see cref="SmartShareProtocol.Timeouts.Connect"/>（30 s）。
+    /// 探活 / 快速降级场景传 <see cref="SmartShareProtocol.Timeouts.ProbeConnect"/>。
+    /// </summary>
+    public int? ConnectTimeoutOverrideMs { get; init; }
+
     public ThriftCodecOptions Codec { get; init; } = new();
 }
 
@@ -42,7 +48,12 @@ public sealed class SmartShareRpcClient : IAsyncDisposable
     public SmartShareRpcClient(SmartShareClientOptions? options = null)
     {
         _options = options ?? new SmartShareClientOptions();
-        _pool = new ThriftConnectionPool(_options.PipeName, _options.TransportFactory, _options.PoolSize, _options.Codec);
+        _pool = new ThriftConnectionPool(
+            _options.PipeName,
+            _options.TransportFactory,
+            _options.PoolSize,
+            _options.Codec,
+            _options.ConnectTimeoutOverrideMs ?? SmartShareProtocol.Timeouts.Connect);
     }
 
     public string PipeName => _pool.PipeName;

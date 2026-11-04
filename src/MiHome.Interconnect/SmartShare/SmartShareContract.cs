@@ -82,6 +82,12 @@ public static class SmartShareProtocol
         /// <summary>管道连接超时 30 s（传输层）。</summary>
         public const int Connect = 30_000;
 
+        /// <summary>
+        /// 探活用的管道连接超时 3 s：宿主没运行时 <see cref="Connect"/> 会把「连接未就绪」的诊断
+        /// 拖成 30 s，探活阶段用这个更短的上限，保证降级提示在数秒内出现。
+        /// </summary>
+        public const int ProbeConnect = 3_000;
+
         /// <summary>UiService 超时 3 s（帧上限 64 KB）。</summary>
         public const int UiService = 3_000;
 
@@ -184,12 +190,10 @@ public static class SmartShareMethods
     public const string DesktopGetTaskbarSwitch = "smartshare.desktop.getTaskbarSwitch";
     public const string DesktopSetTaskbarSwitch = "smartshare.desktop.setTaskbarSwitch";
 
-    // padshare（平板协同 / 扩展屏，电脑管家独有）
+    // padshare（平板协同 / 键鼠共享，电脑管家独有）
     public const string PadShareStart = "smartshare.padshare.share.start";
     public const string PadShareExit = "smartshare.padshare.share.exit";
     public const string PadShareIsRunning = "smartshare.padshare.share.isRunning";
-    public const string PadShareSetMonitorPosition = "smartshare.padshare.share.setMonitorPosition";
-    public const string PadShareGetMonitorPosition = "smartshare.padshare.share.getMonitorPosition";
     public const string PadShareConfirmMouse = "smartshare.padshare.mouseTrigger.confirmShare";
     public const string PadShareMouseTriggerGetSettings = "smartshare.padshare.mouseTrigger.getSettings";
     public const string PadShareMouseTriggerSetSettings = "smartshare.padshare.mouseTrigger.setSettings";
@@ -332,7 +336,7 @@ public static class SmartShareMethods
     public const string DesktopShowEnterTaskbar = "smartshare.desktop.showEnterTaskbar";
     public const string DesktopUpdateShortcutKey = "smartshare.desktop.updateShortcutKey";
 
-    // padshare（扩展屏 / 键鼠协同细节）
+    // padshare（键鼠协同 / 镜像细节）
     public const string PadCoopDeviceChange = "smartshare.padshare.coop.deviceChange";
     public const string PadCoopDisplayChange = "smartshare.padshare.coop.displayChange";
     public const string PadCoopGetAudioSource = "smartshare.padshare.coop.getAudioSource";
@@ -513,6 +517,12 @@ public static class SmartShareErrors
     /// <summary>Thrift 传输层异常。</summary>
     public const string TransportFailed = "SMARTSHARE_TRANSPORT_FAILED";
 
+    /// <summary>
+    /// 扫码添加设备需要的 AI 搜索组件（<c>Search\XiaomiAISearch.exe</c>）不存在。
+    /// 宿主在 <c>shareSearch.open</c> 里按自身目录查找该组件，随包宿主不包含它。
+    /// </summary>
+    public const string AiSearchNotFound = "AI_SEARCH_NOT_FOUND";
+
     /// <summary>回调注册 3 次重试后失败。</summary>
     public const string CallbackRegistrationFailed = "SMARTSHARE_CALLBACK_REGISTRATION_FAILED";
 }
@@ -597,7 +607,10 @@ public static class SmartShareEnvelope
     public static JsonNode? ExtractResult(JsonObject response)
         => response["result"] ?? response;
 
-    /// <summary>从失败响应里取错误消息（<c>error.message</c> → <c>message</c> → 原文）。</summary>
+    /// <summary>
+    /// 从失败响应里取错误消息（<c>error.message</c> → 顶层 <c>message</c> →
+    /// <c>result.message</c> → <c>result.data.errorCode</c> → 原文）。
+    /// </summary>
     public static string ExtractErrorMessage(JsonObject response)
     {
         if (response["error"] is JsonObject error && error["message"] is JsonValue m)
@@ -610,10 +623,29 @@ public static class SmartShareEnvelope
             return top.ToString();
         }
 
+        // 宿主把业务错误放在 result 里（如 shareSearch.open 的
+        // {"result":{"code":-1,"message":"AI_SEARCH_NOT_FOUND","data":{"errorCode":"AI_SEARCH_NOT_FOUND"}}}）
+        if (response["result"] is JsonObject result)
+        {
+            if (result["message"] is JsonValue inner && !string.IsNullOrWhiteSpace(inner.ToString()))
+            {
+                return inner.ToString();
+            }
+
+            if (result["data"] is JsonObject data && data["errorCode"] is JsonValue code
+                && !string.IsNullOrWhiteSpace(code.ToString()))
+            {
+                return code.ToString();
+            }
+        }
+
         return "SmartShare operation failed";
     }
 
-    /// <summary>把失败响应映射成统一错误码（优先 <c>error.code</c>，其次顶层 <c>code</c>，最后 <c>ok:false</c>）。</summary>
+    /// <summary>
+    /// 把失败响应映射成统一错误码：优先 JSON-RPC <c>error.code</c>，其次宿主业务码
+    /// （<c>result.data.errorCode</c> / <c>result.data.code</c>），再退到顶层 / <c>result</c> 的 <c>code</c>。
+    /// </summary>
     public static string ExtractErrorCode(JsonObject response)
     {
         if (response["error"] is JsonObject error && error["code"] is not null)
@@ -621,9 +653,27 @@ public static class SmartShareEnvelope
             return FormatCode(error);
         }
 
+        if (response["result"] is JsonObject result && result["data"] is JsonObject data)
+        {
+            if (data["errorCode"] is JsonValue errorCode && !string.IsNullOrWhiteSpace(errorCode.ToString()))
+            {
+                return errorCode.ToString();
+            }
+
+            if (data["code"] is JsonValue code && !string.IsNullOrWhiteSpace(code.ToString()))
+            {
+                return code.ToString();
+            }
+        }
+
         if (response["code"] is not null)
         {
             return FormatCode(response);
+        }
+
+        if (response["result"] is JsonObject nested && nested["code"] is not null)
+        {
+            return FormatCode(nested);
         }
 
         return SmartShareErrors.CommandFailed;

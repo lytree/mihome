@@ -135,16 +135,22 @@ public sealed class SmartShareBackend : IAsyncDisposable
                 return true;
             }
 
-            if (Client.IsInBackoff)
+            // 单次探活本身可能吃掉整个预算（管道连接要等超时），剩下的等待必须夹到剩余预算里，
+            // 否则 5 s 的探活会被 30 s 退避拖长成几十秒，降级提示迟迟不出现。
+            var remaining = deadline - Environment.TickCount64;
+            if (remaining <= 0)
             {
-                // 退避期内不再压管道，等退避结束
-                await Task.Delay(SmartShareProtocol.Timeouts.ConnectionFailureBackoff / 4, cancellationToken).ConfigureAwait(false);
-                continue;
+                break;
             }
+
+            var delay = Client.IsInBackoff
+                // 退避期内不再压管道，等退避结束（但不越过剩余预算）
+                ? Math.Min(SmartShareProtocol.Timeouts.ConnectionFailureBackoff / 4, remaining)
+                : Math.Min(SmartShareProtocol.Timeouts.ProbeInterval, remaining);
 
             try
             {
-                await Task.Delay(SmartShareProtocol.Timeouts.ProbeInterval, cancellationToken).ConfigureAwait(false);
+                await Task.Delay((int)delay, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

@@ -36,6 +36,9 @@ public sealed class MirrorViewModel : ObservableObject
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         StartCommand = TrackAsync(StartAsync, () => CanStart, ShowError);
         StopCommand = TrackAsync(StopAsync, () => CanStop, ShowError);
+
+        // 进页面时先按当前补充通道状态定文案：没有 padshare 通道就明确显示「不可用」
+        UpdateSessionStatus();
     }
 
     /// <summary>可镜像的平板（<c>padMirror</c> 能力位；宿主没给能力位时退回全部平板）。</summary>
@@ -228,7 +231,8 @@ public sealed class MirrorViewModel : ObservableObject
         var gateway = _smart.Gateway;
         if (gateway is null)
         {
-            StatusMessage = _smart.LastError ?? "电脑管家互联后端不可用";
+            // 屏幕镜像只有 padshare 一条实现：补充通道不在时明确说「不可用」，不留空白也不静默失败
+            StatusMessage = UnavailableMessage;
             UpdateSessionStatus();
             return;
         }
@@ -435,7 +439,7 @@ public sealed class MirrorViewModel : ObservableObject
             case "coop.extendModeOn":
                 _connecting = false;
                 IsMirroring = false;
-                StatusMessage = "平板已切换到扩展模式";
+                StatusMessage = "平板已切换到其它协同模式";
                 break;
 
             case "coop.castExit":
@@ -457,7 +461,7 @@ public sealed class MirrorViewModel : ObservableObject
                 StatusMessage = mode switch
                 {
                     PadCooperationMode.Clone => "镜像已开始",
-                    PadCooperationMode.Extend => "平板已切换到扩展模式",
+                    PadCooperationMode.Extend => "平板已切换到其它协同模式",
                     _ => "镜像已结束",
                 };
                 break;
@@ -498,8 +502,16 @@ public sealed class MirrorViewModel : ObservableObject
             return;
         }
 
-        SessionStatus = _smart.IsReady ? "未开始镜像" : _smart.StatusText;
+        SessionStatus = _smart.IsReady ? "未开始镜像" : UnavailableMessage;
     }
+
+    /// <summary>
+    /// 补充通道（MiSmartShareHost / padshare）不在时的提示：屏幕镜像只走这一条实现，
+    /// 发布包默认不再随包宿主，这里给出明确的「不可用」而不是空白。
+    /// </summary>
+    private static string UnavailableMessage
+        => "屏幕镜像当前不可用：需要小米互传补充通道（MiSmartShareHost，默认发布包不随包；"
+            + "装了小米电脑管家或手动打开 MiHomeBundleSmartShare 后可用）";
 
     private void ShowError(Exception ex) => StatusMessage = ex.Message;
 }

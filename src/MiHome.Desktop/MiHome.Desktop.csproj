@@ -45,6 +45,9 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" />
     <!-- 扫码登录：只用来算二维码点阵，渲染交给 WinUI 自己画 -->
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <!-- 运行日志：按天滚动落盘（AppLog 门面统一接入） -->
+    <PackageReference Include="Serilog" Version="4.4.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -74,10 +77,12 @@
   </Target>
 
   <!--
-    MiSmartShare 原生宿主随包：设备互联（小米互传 / 妙享桌面 / 跨设备剪贴板 / 应用接续）
+    MiSmartShare 原生宿主随包（可选）：设备互联（小米互传 / 妙享桌面 / 跨设备剪贴板 / 应用接续）
     跑在 MiSmartShareHost.exe 上（Thrift 命名管道 xpm2_mi_smart_share_host_thrift_v1）。
-    这里按 build/smartshare-assets.proj 清单把宿主与它的本地依赖直接复制到产物的
-    smartshare/ 子目录：装了小米电脑管家时用系统的，没装时用随包的。
+
+    2026-11-04 产品决定：HyperConnect 原生宿主已成为主路径，发布包**默认不再随包**这份资产；
+    只有显式 -p:MiHomeBundleSmartShare=true 时才按 build/smartshare-assets.proj 清单复制到产物的
+    smartshare/ 子目录（装了电脑管家的机器仍可在运行时走 LaunchHosts）。
 
     源目录默认 <仓库>/_re/XiaomiPCManager/6.0.0.39/MiSmartShare（本地逆向资料，不入库），
     可用 -p:MiHomeSmartShareSourceDir=<目录> 覆盖；目录不存在时整段跳过。
@@ -95,23 +100,35 @@
     <PropertyGroup>
       <SmartSharePublishDir>$([MSBuild]::EnsureTrailingSlash('$(PublishDir)'))smartshare\</SmartSharePublishDir>
     </PropertyGroup>
-    <!-- 源目录不在：把上次发布残留的随包文件清掉，别让产物里留着上个版本的宿主 -->
-    <RemoveDir Directories="$(SmartSharePublishDir)" Condition="!Exists('$(MiHomeSmartShareSourceDir)')" />
-    <ItemGroup Condition="Exists('$(MiHomeSmartShareSourceDir)')">
-      <_SmartShareFile Include="$(MiHomeSmartShareSourceDir)/%(SmartShareAsset.Identity)"
-                       Condition="Exists('$(MiHomeSmartShareSourceDir)/%(SmartShareAsset.Identity)')">
+    <!-- 默认不随包：把上次发布残留的 smartshare/ 清掉，产物里不留下个版本的宿主 -->
+    <RemoveDir Directories="$(SmartSharePublishDir)" Condition="'$(MiHomeBundleSmartShare)' != 'true'" />
+    <ItemGroup Condition="'$(MiHomeBundleSmartShare)' == 'true' AND Exists('$(MiHomeSmartShareSourceDir)')">
+      <_SmartShareAssetFile Include="$(MiHomeSmartShareSourceDir)/%(SmartShareAsset.Identity)"
+                            Condition="Exists('$(MiHomeSmartShareSourceDir)/%(SmartShareAsset.Identity)')">
         <RelativePath>%(SmartShareAsset.Identity)</RelativePath>
-      </_SmartShareFile>
+      </_SmartShareAssetFile>
+      <!--
+        根目录的全部文件：宿主会按名字动态 LoadLibrary（PE import 闭包抓不到），
+        少了 log4cplus / dmsdk / lyra_* / 证书 / meta_data.xml 时进程能起来但不会建 Thrift 管道。
+      -->
+      <_SmartShareRootFile Include="$(MiHomeSmartShareSourceDir)\*.*" />
     </ItemGroup>
-    <Copy SourceFiles="@(_SmartShareFile)"
-          DestinationFiles="@(_SmartShareFile->'$(SmartSharePublishDir)%(RelativePath)')"
+    <Copy SourceFiles="@(_SmartShareAssetFile)"
+          DestinationFiles="@(_SmartShareAssetFile->'$(SmartSharePublishDir)%(RelativePath)')"
           SkipUnchangedFiles="true"
-          Condition="Exists('$(MiHomeSmartShareSourceDir)')" />
-    <Error Condition="Exists('$(MiHomeSmartShareSourceDir)') AND !Exists('$(SmartSharePublishDir)MiSmartShareHost.exe')"
+          Condition="'$(MiHomeBundleSmartShare)' == 'true' AND Exists('$(MiHomeSmartShareSourceDir)')" />
+    <Copy SourceFiles="@(_SmartShareRootFile)"
+          DestinationFiles="@(_SmartShareRootFile->'$(SmartSharePublishDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'$(MiHomeBundleSmartShare)' == 'true' AND Exists('$(MiHomeSmartShareSourceDir)')" />
+    <Error Condition="'$(MiHomeBundleSmartShare)' == 'true' AND Exists('$(MiHomeSmartShareSourceDir)') AND !Exists('$(SmartSharePublishDir)MiSmartShareHost.exe')"
            Text="MiSmartShare 宿主复制失败：产物 $(SmartSharePublishDir) 下没有 MiSmartShareHost.exe（源目录 $(MiHomeSmartShareSourceDir)）。" />
-    <Message Importance="high" Text="MiSmartShare 原生文件已随包：$(SmartSharePublishDir)" Condition="Exists('$(MiHomeSmartShareSourceDir)')" />
+    <Message Importance="high" Text="MiSmartShare 原生文件已随包：$(SmartSharePublishDir)"
+             Condition="'$(MiHomeBundleSmartShare)' == 'true' AND Exists('$(MiHomeSmartShareSourceDir)')" />
+    <Message Importance="high" Text="MiSmartShare 不随包（MiHomeBundleSmartShare=false，HC 主路径独立运行）；需要时加 -p:MiHomeBundleSmartShare=true。"
+             Condition="'$(MiHomeBundleSmartShare)' != 'true'" />
     <Warning Text="MiSmartShare 源目录不存在（$(MiHomeSmartShareSourceDir)）：本次发布不带随包原生宿主。"
-             Condition="!Exists('$(MiHomeSmartShareSourceDir)')" />
+             Condition="'$(MiHomeBundleSmartShare)' == 'true' AND !Exists('$(MiHomeSmartShareSourceDir)')" />
   </Target>
 
 </Project>

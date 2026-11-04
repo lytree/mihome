@@ -27,8 +27,8 @@
 - **互联服务重写**（`MiHome.Desktop` 的互联分区 + `MiHome.Interconnect`）：把小米互联服务（HyperConnect 2.0.3.566）
   的「设备互联」用 .NET 重写 —— JSON-RPC over 命名管道契约（握手/超时/错误码）、**按原生 `FileAdapter`
   实测形状做文件互传编解码**（deviceId 十六进制规范化、`count/transfers` 状态、`accept` 确认、
-  事件新字段与热点事件合成）、进度归一化、设备历史、原生宿主拉起，外加同一窗口内的 WinUI 3 互联分区与
-  进程内 Mock 宿主（没装原生服务也能把界面点完整）
+  事件新字段与热点事件合成）、进度归一化、设备历史、原生宿主拉起，外加同一窗口内的 WinUI 3 互联分区；
+  进程内 Mock 宿主**仅用于单元测试**，运行期不启用（找不到原生宿主时界面保持未连接并显示原因）
 
 ```
 MiHome.sln
@@ -327,11 +327,12 @@ dotnet run build/build.cs -- --target=PublishDesktop
 dotnet run build/build.cs -- --target=PublishWindows
 ```
 
-> 发布产物里会多一个 `smartshare/` 目录：小米互传的原生宿主 `MiSmartShareHost.exe`
-> 及其本地依赖（按 `build/smartshare-assets.proj` 清单直接复制，约 122 MB）。
-> 源目录默认 `_re/XiaomiPCManager/6.0.0.39/MiSmartShare`（本地逆向资料，不入库），
-> 可用 `--smartshare-source <目录>` 指定；源目录不存在时整段跳过，桌面端回退到
-> 已安装的小米电脑管家或进程内服务。
+> 发布产物**默认不再携带** `smartshare/`（2026-11-04 产品决定，HC 主路径已可独立运行）。
+> 需要随包小米互传原生宿主 `MiSmartShareHost.exe` 及其本地依赖（按 `build/smartshare-assets.proj`
+> 清单复制，约 122 MB）时，加 `-- --bundle-smartshare=true`；源目录默认
+> `_re/XiaomiPCManager/6.0.0.39/MiSmartShare`（本地逆向资料，不入库），可用 `--smartshare-source <目录>`
+> 指定；不随包时桌面端仍优先用已安装的小米电脑管家，两者都没有时屏幕镜像 / 键鼠共享等 padshare 能力
+> 显示「不可用」（**不回退进程内 Mock**，Mock 宿主只用于单元测试）。
 
 > **不要**用 `-p:WindowsAppSDKSelfContained=true` 出「绿色包」：只装 dotnet SDK 的机器上
 > 缺 VS 的 MRT/PRI 工具链（`EnableCoreMrtTooling` 只能关掉），产物拿不到本应用的 `resources.pri`，
@@ -396,10 +397,10 @@ dotnet run build/build.cs -- --target=PublishWindows
 | 文件 | 内容 |
 | --- | --- |
 | `settings.json` | 主题、强调色、界面缩放、托盘 / 挂件、场景入口、房间顺序与默认房间、过滤开关、刷新间隔、自定义设备名、卡片外显值、定时规则、上次房间、窗口尺寸 |
-| `app.log` | 启动关键路径与未处理异常（超过 2 MB 滚一次到 `app.log.1`） |
+| `logs\desktop-YYYYMMDD.log` | Serilog 运行日志：启动关键路径、互联宿主拉起 / 连接、传输操作与未处理异常（按天滚动，保留 7 天，单文件超过 10 MB 再切） |
 
-> 界面相关的问题先看 `app.log`：桌面程序崩在 XAML/WinRT 里时控制台什么都留不下，
-> 启动到哪一步、抛了什么异常，只有这个文件里有。
+> 界面相关的问题先看 `logs\desktop-*.log`：桌面程序崩在 XAML/WinRT 里时控制台什么都留不下，
+> 启动到哪一步、抛了什么异常、MiSmartShareHost 是否拉起并连上，只有这个文件里有。
 
 ### 1.5 小米互联服务重写（WinUI 3）
 
@@ -414,12 +415,13 @@ dotnet run build/build.cs -- --target=PublishWindows
 > 原生栈为 `MiSmartShare\`，互联协议是 **Thrift over 命名管道**）。两者的逐层差异（二进制、
 > 协议、功能能力矩阵）见 [`docs/xiaomipcmanager/05-diff-vs-hyperconnect.md`](docs/xiaomipcmanager/05-diff-vs-hyperconnect.md)，
 > 整体整理见 [`docs/xiaomipcmanager/`](docs/xiaomipcmanager/README.md)。它对本项目的主要价值是
-> **保留了 HyperConnect 已裁掉的互联能力**（耳机/通话协作、NFC、分布式相机、平板协同、SMB 远程文件管理），
-> 可作为 `MiHome.Interconnect` 后续扩展的方法名与语义参考。
+> 提供 HyperConnect 已裁掉互联能力的**方法名与语义参考**（耳机/通话协作、NFC、分布式相机、平板协同、
+> SMB 远程文件管理等）；这些能力自 **2026-11-03 起明确不做**，只保留协议层的逆向证据，不再作为扩展范围。
 >
-> 这条 Thrift 线现在**不依赖电脑管家也能跑**：发布产物里的 `smartshare/` 带着原生宿主
-> `MiSmartShareHost.exe`，桌面端连不上电脑管家的服务管道时，就自己拉起随包宿主，
-> 再连同一个 Thrift 管道 `xpm2_mi_smart_share_host_thrift_v1`。定位与拉起见
+> 这条 Thrift 线现在**不依赖电脑管家也能跑**：随包构建（`--bundle-smartshare=true`）会把原生宿主
+> `MiSmartShareHost.exe` 放进产物的 `smartshare/`，桌面端连不上电脑管家的服务管道时就自己拉起随包宿主，
+> 再连同一个 Thrift 管道 `xpm2_mi_smart_share_host_thrift_v1`；默认发布包不带这份资产，
+> 缺少时相关 padshare 能力显示「不可用」。定位与拉起见
 > `SmartShareHostLocator` / `SmartShareHostLauncher`，随包文件清单见
 > [`docs/PROJECT-SUMMARY.md` §6.5](docs/PROJECT-SUMMARY.md)。
 
@@ -434,17 +436,19 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | 页面 | 内容 |
 | --- | --- |
 | **首页** | 本机名 + 小米互传 / 妙享桌面两张卡片（纯跳转，无通讯） |
-| **互联概览** | 设备面板：下拉切换（在线/能力位）、刷新、移除、扫码添加（二维码 + 等待/已扫/确认/成功状态）、设为常用、响铃查找；右侧三张能力卡片（小米互传 / 妙享桌面 / 屏幕扩展） |
-| **设备互联** | 五个开关：优先局域网互联、互联节能模式、应用接续、跨设备低电量通知、自动连接汽车网络（只存本地，不下发原生） |
+| **互联概览** | 设备面板：下拉切换（在线/能力位）、刷新、移除、扫码添加（二维码 + 等待/已扫/确认/成功状态）、设为常用、响铃查找；右侧能力卡片（小米互传 / 妙享桌面；屏幕扩展已移出范围，2026-11-04） |
+| **设备互联** | 五个开关：优先局域网互联、互联节能模式、应用接续、跨设备低电量通知、自动连接汽车网络（只存本地，不下发原生）；其中**应用接续 / 跨设备低电量通知自 2026-11-03 起明确不做**，开关仅保留为既有界面事实 |
 | **小米互传** | 接收范围、保存位置、目标设备、传输列表与进度（真实 `count/transfers` 形状：文件名/文件数/体积/失败原因）、**发送（文件选择器或窗口拖拽）**、取消传输、收件接受/拒绝/取消接收、到达与完成弹系统通知 |
 | **妙享桌面** | 任务栏入口、自动隐藏标题栏、三个快捷键（`Alt+B/H/R` 可恢复默认）、打开/激活/断开、**投屏返回键**（`sendNavigationCommand`）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口） |
 | **屏幕镜像** | 独立 `MirrorViewModel`：只列可镜像平板，走 `padshare.coop.dropToPad(Clone)` 开始镜像、`castExit` 停止；控制栏位置（隐藏/左/右）、屏幕比例、音频输出同步给宿主，状态由 `padshare` 事件回写 |
-| **屏幕扩展 / 键鼠共享 / 跨设备剪贴板** | 同一页三分区（电脑管家 Thrift 管道）：设备下拉、设备管理（高级 Expander：连接/断开/切换/响铃/停止响铃/置顶）、屏幕扩展（位置/开始/停止）、键鼠边缘快捷连接与接管确认、跨设备剪贴板开关/托盘图标/快捷键/事件流 |
-| **设置** | 账号登录/退出/隐私授权、四个功能开关（互传/共享桌面/剪贴板/键鼠）、接收目录、外观（跟随系统/浅色/深色）、**系统通知（同步手机通知 / 测试通知）**；高级 Expander 收口数据来源（原生/Mock，两套）、原生宿主探测、投屏嵌入、环境自检、平台/私有网络/定位诊断、检查更新 |
+| **键鼠共享 / 跨设备剪贴板** | 同一页两分区（电脑管家 Thrift 管道）：设备下拉、设备管理（高级 Expander：连接/断开/切换/响铃/停止响铃/置顶）、键鼠边缘快捷连接与接管确认、跨设备剪贴板开关/托盘图标/快捷键/事件流；**屏幕扩展已移出范围（2026-11-04，驱动层崩溃风险）** |
+| **设置** | 账号登录/退出/隐私授权、四个功能开关（互传/共享桌面/剪贴板/键鼠）、接收目录、外观（跟随系统/浅色/深色）、**系统通知（同步手机通知 / 测试通知）**；高级 Expander 收口数据来源（不提供 Mock 开关，找不到宿主时保持未连接并显示原因）、原生宿主探测、投屏嵌入、环境自检、平台/私有网络/定位诊断、检查更新 |
 
 > 投屏接收（Miracast）、耳机、通话协作、分布式相机、NFC、热点、应用接续、远程文件管理等电脑管家能力
-> 只在 `SmartShareGateway` 保留协议实现，**当前不提供界面入口**；页面上有入口的项，
-> 逐控件对应的通讯方法与载荷见 [`docs/hyperconnect/10-comm-and-ui-spec.md`](docs/hyperconnect/10-comm-and-ui-spec.md)。
+> 只在 `SmartShareGateway` 保留协议实现，**当前不提供界面入口**；其中耳机/通话协作、NFC、分布式相机、
+> 应用接续、远程文件管理与平板协同、通知镜像、跨设备低电量提醒同属**明确不做（2026-11-03 收敛）**，
+> 屏幕扩展自 **2026-11-04 移出范围**（驱动层崩溃风险，暂不考虑），仅作逆向证据保留。页面上有入口的项，逐控件对应的通讯方法与载荷见
+> [`docs/hyperconnect/10-comm-and-ui-spec.md`](docs/hyperconnect/10-comm-and-ui-spec.md)。
 > 平台 / 私有网络 / 定位授权三项诊断已接到设置页「高级设置」。
 >
 > **方法面覆盖（2026-11-02）**：电脑管家 261 个可调用 `smartshare.*` 方法中，仓库已登记 **248 个（95%）**；
@@ -474,11 +478,10 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 外层 `InvokeJson(method, requestJson)`、内层 `{jsonrpc, method, params, id}`。`SmartShareGateway` 按反编译
 `SmartShareService.cs` 的实测载荷封装了设备连接、平板协同、Miracast、耳机、通话、NFC、分布式相机、
 剪贴板同步、应用接续、远程文件管理；「互联能力」页用原生控件驱动，宿主没在跑时先用
-`mi_pc_ui_service_thrift` 的 `LaunchHosts` 拉起，仍连不上就回退进程内 `MockSmartShareHost`。
+`mi_pc_ui_service_thrift` 的 `LaunchHosts` 拉起；找不到原生宿主时保持未连接并显示原因，不再回退进程内 Mock。
 
-**没装原生服务也能跑**：契约层自带一个进程内 Mock 宿主（`MockInterconnectServer`），
-走的是真实的 4 字节大端帧 + JSON-RPC 握手，挂着两条假设备（含扫码添加的完整状态流与十步传输进度）。
-原生服务连不上时（`AllowMockFallback`，默认开）自动回退 Mock，所以界面可以完整点一遍。
+**没有原生宿主时不回退 Mock**：`MockSmartShareHost` 只用于单元测试（同样走真实的 Thrift 编解码与
+`InvokeJson` 信封）。桌面端找不到 `MiSmartShareHost.exe` / 电脑管家时保持未连接，界面显示失败原因。
 
 **协议层的几个硬点**（细节见文档）：
 
@@ -502,7 +505,7 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | 原生编解码 | `micontinuity_sdk.dll` / `libmirror.dll` | 不重写：互联走真实原生宿主（C# 作 RPC 服务端），投屏画面用 HWND 嵌入原生 `MiScreenShare.exe` 窗口 |
 | 文件互传形状 | JS 按契约文档做归一化 | 按 `FileAdapter` 1.2.0.34 **实测形状**编解码（`count/transfers`、`accept`、`fileType`），旧形状仅作兼容读取 |
 | Agent 平台 | `packages/engine*`（≈900 个模块） | 不做（端侧 AI Agent 与互联无关） |
-| Mock | JS 版测试替身 | 进程内 JSON-RPC 宿主（复用同一套帧 / 握手 / 分发代码） |
+| Mock | JS 版测试替身 | 进程内 JSON-RPC 宿主（复用同一套帧 / 握手 / 分发代码；**仅单元测试**，运行期不启用） |
 
 > `MiHome.Desktop`（设备控制 + 设备互联）**不进 `MiHome.sln`**（WinUI 3 只能在 Windows 构建），
 > CI 里单独有一个 `desktop` 作业；契约层 `MiHome.Interconnect` 在 sln 里，Linux 也能构建与跑测试。
@@ -725,7 +728,7 @@ dotnet test
   `{kind,payload}` 信封解码、方法与超时映射、管道名 md5、错误码可重试判定
 - `InterconnectHostingTests`：进度归一化（发送代次过期、原生 taskId 重映射到 operationId、热点 id 双向映射、
   `Percent` / `SizeText`）、设备历史（合并 / 单选 / 20 台裁剪 / 4320 小时过期 / `uniDid` 迁移 / 版本守卫）、
-  **进程内 Mock 宿主端到端**（握手、设备列表、切换广播、扫码事件序列）、客户端本地规则（空列表 / 非法文件名 /
+  **进程内 Mock 宿主端到端（仅单元测试）**（握手、设备列表、切换广播、扫码事件序列）、客户端本地规则（空列表 / 非法文件名 /
   设备忙时返回 `FILE_TRANSFER_DEVICE_BUSY` / 未登记方法透出 `-32601`）
 - `FileTransferCodecTests`：deviceId 十六进制规范化 / 等价判定、真实 `{count,transfers}` 与旧形状解码、
   同设备忙判定、`taskId → operationId` 回退、`message → error`、`transferArrived` 的 `files` 三种形状、
@@ -787,7 +790,7 @@ git push origin v0.1.0
   `artifacts/publish/windows/mihome-windows-<版本>-x64/`（`cli/`、`desktop/`、`LICENSE`、
   `README-WINDOWS.txt`、`mihome.cmd`、`Start-MiHomeDesktop.cmd`）以及同名 `.zip`。
 - 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
-  互联 / 投屏需要另行安装小米互联服务或电脑管家，缺失时回退到进程内服务。
+  互联 / 投屏需要另行安装小米互联服务或电脑管家；缺失时**不回退进程内 Mock**，界面保持未连接并显示原因。
   `README-WINDOWS.txt` 写明了这两条。
 - 流水线会用 `mihome --version` 自检产物版本是否等于 tag，避免「发出去的包还是上个版本」。
 - 想发布到 nuget.org：在仓库 Secrets 里加 `NUGET_API_KEY`；没配就只把 nupkg 附在 Release 上。

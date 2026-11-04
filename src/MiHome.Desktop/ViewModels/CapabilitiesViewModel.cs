@@ -3,6 +3,7 @@ using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
+using MiHome.Interconnect.Client;
 using MiHome.Interconnect.SmartShare;
 
 namespace MiHome.Desktop.ViewModels;
@@ -11,14 +12,20 @@ namespace MiHome.Desktop.ViewModels;
 /// 「互联能力」页：把电脑管家独有的互联能力（平板协同 / 投屏接收 / 耳机 / 通话协作 /
 /// 分布式相机 / NFC / 剪贴板同步 / 接续 / 远程文件管理）用 WinUI3 原生控件呈现。
 /// <para>
-/// 所有操作都走 <see cref="SmartShareGateway"/>（Thrift over 命名管道），未安装电脑管家时
-/// 自动回退进程内服务；热点的「请求/断开」走电脑管家的网络协同（netcollab）。
+/// 主口径是 HyperConnect：剪贴板开关 = <c>setFeatureSetting{crossDeviceClipboardEnabled}</c>、
+/// 热点 = <c>requestHotspot</c> / <c>disconnectHotspot</c>，并按 <c>listDevices</c> 的能力位
+/// （<c>clipboard</c> / <c>keyboardMouseShare</c>）决定是否允许下发。
+/// 电脑管家 Thrift 仅补充 HC 未覆盖的能力（padshare 键鼠共享 / 镜像、Miracast 驱动、耳机、相机等）——
+/// 此处以 HC 协议为准，MiSmartShare 仅作补充。
 /// </para>
 /// </summary>
 public sealed class CapabilitiesViewModel : ObservableObject
 {
+    private readonly InterconnectSession _hc = AppServices.Interconnect;
     private readonly SmartShareSession _smart = AppServices.SmartShare;
     private readonly SettingsService _settings = AppServices.Settings;
+
+    private InterconnectDevice? _hcSelected;
 
     private SmartShareDevice? _selectedDevice;
     private MiracastWindowInfo? _selectedMiracastWindow;
@@ -32,7 +39,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
     private string _hotspotText = "尚未查询";
     private bool _isBusy;
 
-    private bool _clipboardSyncOn;
     private bool _handoffOn;
     private bool _remoteFileOn;
     private bool _showNotificationOn;
@@ -40,16 +46,12 @@ public sealed class CapabilitiesViewModel : ObservableObject
     private bool _telephoneSilenceOn;
 
     private int _earphoneNoiseMode;
-    private int _padSharePosition = 1;
-    private int _padCooperationMode = 1;
     private int _miracastMode;
     private string _miracastVerifyCode = string.Empty;
 
-    private string _section = "extension";
+    private string _section = "keyboard";
     private bool _keyboardMouseFeatureOn;
-    private string _displaySettingsText = "未获取显示信息";
-    private int _selectedResolutionIndex = -1;
-    private int _selectedScaleIndex = -1;
+    private bool _smartShareRefreshRunning;
 
     public CapabilitiesViewModel()
     {
@@ -58,9 +60,8 @@ public sealed class CapabilitiesViewModel : ObservableObject
         Cameras = [];
         ClipboardEvents = [];
         ClipboardItems = [];
-        DisplayResolutions = [];
-        DisplayScaleOptions = [];
         _smart.TypedEventReceived += OnSmartShareEvent;
+        AppServices.Clipboard.StateChanged += OnClipboardStateChanged;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         ConnectSmartDeviceCommand = TrackAsync(() => RunOnSelectedAsync(g => g.ConnectDeviceAsync(SelectedDevice!.IdHash), "已请求连接设备"), () => CanUseDevice, ShowError);
@@ -73,9 +74,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
         StartPadShareCommand = TrackAsync(StartPadShareAsync, () => CanUseDevice, ShowError);
         ExitPadShareCommand = TrackAsync(ExitPadShareAsync, () => CanUseDevice, ShowError);
         ConfirmPadMouseCommand = TrackAsync(ConfirmPadMouseAsync, () => CanUseDevice, ShowError);
-        SavePadPositionCommand = TrackAsync(SavePadPositionAsync, () => IsSmartShareReady, ShowError);
-        StartPadCooperationCommand = TrackAsync(StartPadCooperationAsync, () => CanUseDevice, ShowError);
-        StopPadCooperationCommand = TrackAsync(StopPadCooperationAsync, () => CanUseDevice, ShowError);
 
         RefreshMiracastCommand = TrackAsync(RefreshMiracastAsync, () => IsSmartShareReady, ShowError);
         StartMiracastCommand = TrackAsync(StartMiracastAsync, () => CanUseDevice, ShowError);
@@ -113,11 +111,8 @@ public sealed class CapabilitiesViewModel : ObservableObject
         PasteClipboardItemCommand = TrackAsync(PasteClipboardItemAsync, () => CanPasteClipboardItem, ShowError);
         DeleteClipboardItemCommand = TrackAsync(DeleteClipboardItemAsync, () => CanUseClipboardItem, ShowError);
         OpenClipboardUrlCommand = TrackAsync(OpenClipboardUrlAsync, () => CanUseClipboardItem, ShowError);
-        ApplyResolutionCommand = TrackAsync(ApplyResolutionAsync, () => SelectedResolutionIndex >= 0, ShowError);
-        ApplyScaleCommand = TrackAsync(ApplyScaleAsync, () => SelectedScaleIndex >= 0, ShowError);
         RequestHotspotCommand = TrackAsync(RequestHotspotAsync, () => CanUseDevice, ShowError);
         DisconnectHotspotCommand = TrackAsync(DisconnectHotspotAsync, () => !IsBusy, ShowError);
-        OpenDisplaySettingsCommand = TrackAsync(OpenDisplaySettingsAsync, null, ShowError);
     }
 
     public ObservableCollection<SmartShareDevice> Devices { get; }
@@ -131,46 +126,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
 
     /// <summary>跨设备剪贴板条目（<c>clipboardSync.thumbnailDataList</c> 推送的 <c>list[]</c>）。</summary>
     public ObservableCollection<ClipboardItemViewModel> ClipboardItems { get; }
-
-    /// <summary>宿主下发的可选分辨率（<c>system.display.getSettings</c> 的 <c>resolutions[]</code>）。</summary>
-    public ObservableCollection<DisplayResolution> DisplayResolutions { get; }
-
-    /// <summary>宿主下发的缩放档位（<c>scaleOptions[]</code>，单位 %）。</summary>
-    public ObservableCollection<int> DisplayScaleOptions { get; }
-
-    public int SelectedResolutionIndex
-    {
-        get => _selectedResolutionIndex;
-        set
-        {
-            if (SetProperty(ref _selectedResolutionIndex, value))
-            {
-                OnPropertyChanged(nameof(CanApplyResolution));
-            }
-        }
-    }
-
-    public int SelectedScaleIndex
-    {
-        get => _selectedScaleIndex;
-        set
-        {
-            if (SetProperty(ref _selectedScaleIndex, value))
-            {
-                OnPropertyChanged(nameof(CanApplyScale));
-            }
-        }
-    }
-
-    public bool CanApplyResolution => SelectedResolutionIndex >= 0;
-
-    public bool CanApplyScale => SelectedScaleIndex >= 0;
-
-    public string DisplaySettingsText
-    {
-        get => _displaySettingsText;
-        private set => SetProperty(ref _displaySettingsText, value);
-    }
 
     public ClipboardItemViewModel? SelectedClipboardItem
     {
@@ -198,26 +153,22 @@ public sealed class CapabilitiesViewModel : ObservableObject
         ? "暂无跨设备剪贴板条目"
         : $"{ClipboardItems.Count} 条条目（远端条目可粘贴到本机）";
 
-    /// <summary>当前功能分区：extension（屏幕扩展）/ keyboard（键鼠共享）/ clipboard（跨设备剪贴板）。</summary>
+    /// <summary>当前功能分区：keyboard（键鼠共享）/ clipboard（跨设备剪贴板）。</summary>
     public string Section => _section;
 
     public string SectionTitle => _section switch
     {
-        "keyboard" => "键鼠共享",
         "clipboard" => "跨设备剪贴板",
-        _ => "屏幕扩展",
+        _ => "键鼠共享",
     };
 
     public string SectionDescription => _section switch
     {
-        "keyboard" => "用电脑的键盘和鼠标操作平板：平板协同开始后，在平板上确认接管即可。",
         "clipboard" => "在电脑与手机 / 平板之间同步剪贴板内容，开关与事件状态来自电脑管家。",
-        _ => "把平板当作电脑的第二块屏幕，支持选择扩展位置与协同模式。",
+        _ => "用电脑的键盘和鼠标操作平板：平板协同开始后，在平板上确认接管即可。",
     };
 
     public bool ShowDevicePicker => _section != "clipboard";
-
-    public bool ShowExtensionSection => _section == "extension";
 
     public bool ShowKeyboardSection => _section == "keyboard";
 
@@ -228,9 +179,8 @@ public sealed class CapabilitiesViewModel : ObservableObject
     {
         var normalized = section switch
         {
-            "keyboard" => "keyboard",
             "clipboard" => "clipboard",
-            _ => "extension",
+            _ => "keyboard",
         };
 
         if (normalized == _section)
@@ -243,7 +193,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
         OnPropertyChanged(nameof(SectionTitle));
         OnPropertyChanged(nameof(SectionDescription));
         OnPropertyChanged(nameof(ShowDevicePicker));
-        OnPropertyChanged(nameof(ShowExtensionSection));
         OnPropertyChanged(nameof(ShowKeyboardSection));
         OnPropertyChanged(nameof(ShowClipboardSection));
     }
@@ -299,9 +248,19 @@ public sealed class CapabilitiesViewModel : ObservableObject
         }
     }
 
-    public string ScanSmartShareText => $"数据来源：{(_smart.Mode == SmartShareMode.Mock ? "内置服务（未找到电脑管家）" : "小米电脑管家")}";
+    public string ScanSmartShareText => _smart.IsReady
+        ? "数据来源：小米电脑管家"
+        : $"未连接：{_smart.LastError ?? _smart.StatusText}";
 
     public bool IsSmartShareReady => _smart.IsReady;
+
+    /// <summary>键鼠共享（padshare）不可用：补充通道不在时整块功能不可用，界面给出明确提示。</summary>
+    public bool IsPadShareUnavailable => !IsSmartShareReady;
+
+    public string PadShareUnavailableText => IsSmartShareReady
+        ? string.Empty
+        : "键鼠共享当前不可用：需要小米互传补充通道（MiSmartShareHost，默认发布包不随包；"
+            + "装了小米电脑管家后可用）。";
 
     public string StatusMessage
     {
@@ -363,101 +322,7 @@ public sealed class CapabilitiesViewModel : ObservableObject
         private set => SetProperty(ref _padShareRunningText, value);
     }
 
-    /// <summary>
-    /// 扩展屏位置，取值对齐电脑管家 <c>PadExtendPosition</c>（A 级）：
-    /// 0 上方 / 1 下方 / 2 左上 / 3 左侧 / 4 左下 / 5 右上 / 6 右侧 / 7 右下。
-    /// </summary>
-    public int PadSharePosition
-    {
-        get => _padSharePosition;
-        set => SetProperty(ref _padSharePosition, value);
-    }
-
-    /// <summary>平板协同模式：0 镜像 / 1 扩展 / 2 单屏（<see cref="PadCooperationMode"/>）。</summary>
-    public int PadCooperationMode
-    {
-        get => _padCooperationMode;
-        set => SetProperty(ref _padCooperationMode, value);
-    }
-
-    // ---------------------------------------------------------------- 屏幕扩展 / 键鼠 / 剪贴板设置（本地持久化）
-
-    /// <summary>扩展屏控制栏位置：0 隐藏 / 1 平板上左侧 / 2 平板上右侧。</summary>
-    public int ExtensionControlBarPosition
-    {
-        get => _settings.ExtensionControlBarPosition;
-        set
-        {
-            if (value == _settings.ExtensionControlBarPosition)
-            {
-                return;
-            }
-
-            _settings.ExtensionControlBarPosition = value;
-            OnPropertyChanged();
-        }
-    }
-
-    /// <summary>扩展屏音频输出：0 平板 / 1 电脑。</summary>
-    public int ExtensionAudioOutput
-    {
-        get => _settings.ExtensionAudioOutput;
-        set
-        {
-            if (value == _settings.ExtensionAudioOutput)
-            {
-                return;
-            }
-
-            _settings.ExtensionAudioOutput = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public bool ExtensionBarHidden
-    {
-        get => ExtensionControlBarPosition == 0;
-        set
-        {
-            if (value)
-            {
-                SetExtensionBar(0);
-            }
-        }
-    }
-
-    public bool ExtensionBarLeft
-    {
-        get => ExtensionControlBarPosition == 1;
-        set
-        {
-            if (value)
-            {
-                SetExtensionBar(1);
-            }
-        }
-    }
-
-    public bool ExtensionBarRight
-    {
-        get => ExtensionControlBarPosition == 2;
-        set
-        {
-            if (value)
-            {
-                SetExtensionBar(2);
-            }
-        }
-    }
-
-    private void SetExtensionBar(int position)
-    {
-        _settings.ExtensionControlBarPosition = position;
-        OnPropertyChanged(nameof(ExtensionControlBarPosition));
-        OnPropertyChanged(nameof(ExtensionBarHidden));
-        OnPropertyChanged(nameof(ExtensionBarLeft));
-        OnPropertyChanged(nameof(ExtensionBarRight));
-    }
+    // ---------------------------------------------------------------- 键鼠 / 剪贴板设置（本地持久化）
 
     /// <summary>键鼠共享：屏幕边缘快捷连接。</summary>
     public bool KeyboardEdgeQuickConnect
@@ -593,43 +458,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
         }
     }
 
-    public ICommand OpenDisplaySettingsCommand { get; }
-
-    /// <summary>
-    /// 打开显示设置：优先让电脑管家宿主打开（<c>system.openDisplaySettings</c>，A 级），
-    /// 宿主不可用/未实现时回退到系统 <c>ms-settings:display</code>。
-    /// </summary>
-    private async Task OpenDisplaySettingsAsync()
-    {
-        var gateway = _smart.Gateway;
-        if (gateway is not null)
-        {
-            try
-            {
-                await gateway.OpenDisplaySettingsAsync().ConfigureAwait(true);
-                StatusMessage = "已请求电脑管家打开显示设置";
-                return;
-            }
-            catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-            {
-                // 宿主未实现（-32601）或管道不可用：回退系统设置
-            }
-        }
-
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:display")
-            {
-                UseShellExecute = true,
-            });
-            StatusMessage = "已打开 Windows 显示设置";
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            StatusMessage = ex.Message;
-        }
-    }
-
     public int MiracastMode
     {
         get => _miracastMode;
@@ -668,18 +496,41 @@ public sealed class CapabilitiesViewModel : ObservableObject
             _ = SetKeyboardMouseFeatureAsync(value);
         }
     }
-
     public bool ClipboardSyncOn
     {
-        get => _clipboardSyncOn;
+        get => AppServices.Clipboard.IsEnabled;
         set
         {
-            if (!SetProperty(ref _clipboardSyncOn, value) || !IsSmartShareReady)
+            if (value == AppServices.Clipboard.IsEnabled)
             {
                 return;
             }
 
-            _ = RunAsync(g => g.SetClipboardSyncSwitchAsync(value), value ? "已开启跨设备剪贴板" : "已关闭跨设备剪贴板");
+            _ = SetClipboardSyncAsync(value);
+        }
+    }
+
+    /// <summary>剪贴板开关的实际状态说明（含目标设备与未生效原因）。</summary>
+    public string ClipboardSyncStatusText => AppServices.Clipboard.StatusText;
+
+    /// <summary>剪贴板同步开关全局热键的注册状态。</summary>
+    public string ClipboardHotkeyStatusText => AppServices.ClipboardHotkeys.StatusText;
+
+    /// <summary>剪贴板同步开关的全局热键（本机注册，与「打开剪贴板」的原生快捷键分开）。</summary>
+    public string ClipboardToggleShortcut
+    {
+        get => _settings.ClipboardToggleShortcut;
+        set
+        {
+            if (value == _settings.ClipboardToggleShortcut)
+            {
+                return;
+            }
+
+            _settings.ClipboardToggleShortcut = value;
+            OnPropertyChanged();
+            App.Current.ApplyClipboardHotkey();
+            OnPropertyChanged(nameof(ClipboardHotkeyStatusText));
         }
     }
 
@@ -767,12 +618,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
 
     public ICommand ConfirmPadMouseCommand { get; }
 
-    public ICommand SavePadPositionCommand { get; }
-
-    public ICommand StartPadCooperationCommand { get; }
-
-    public ICommand StopPadCooperationCommand { get; }
-
     public ICommand RefreshMiracastCommand { get; }
 
     public ICommand StartMiracastCommand { get; }
@@ -825,22 +670,80 @@ public sealed class CapabilitiesViewModel : ObservableObject
 
     public ICommand OpenClipboardUrlCommand { get; }
 
-    public ICommand ApplyResolutionCommand { get; }
-
-    public ICommand ApplyScaleCommand { get; }
-
     public ICommand RequestHotspotCommand { get; }
 
     public ICommand DisconnectHotspotCommand { get; }
 
     /// <summary>页面卸载时解绑电脑管家事件回调，避免页面重建后重复订阅。</summary>
-    public void Detach() => _smart.TypedEventReceived -= OnSmartShareEvent;
+    public void Detach()
+    {
+        _smart.TypedEventReceived -= OnSmartShareEvent;
+        AppServices.Clipboard.StateChanged -= OnClipboardStateChanged;
+    }
+
+    /// <summary>读取 HC 设备与能力位（剪贴板 / 键鼠共享），用于开关下发前的能力校验。</summary>
+    private async Task RefreshHcCapabilitiesAsync()
+    {
+        await _hc.InitializeAsync().ConfigureAwait(true);
+        var client = _hc.Client;
+        if (client is null)
+        {
+            _hcSelected = null;
+            return;
+        }
+
+        try
+        {
+            var devices = await client.ListDevicesAsync().ConfigureAwait(true);
+            _hcSelected = devices.FirstOrDefault(d =>
+                    SelectedDevice is not null &&
+                    string.Equals(d.DisplayName, SelectedDevice.DisplayName, StringComparison.OrdinalIgnoreCase))
+                ?? devices.FirstOrDefault(d => d.Selected)
+                ?? devices.FirstOrDefault(d => d.IsOnline)
+                ?? devices.FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            _hcSelected = null;
+            AppLog.Warn($"读取 HC 能力位失败（剪贴板 / 键鼠开关按补充通道处理）：{ex.Message}");
+        }
+    }
 
     private async Task SetKeyboardMouseFeatureAsync(bool enabled)
     {
+        // 此处以 HC 协议为准，MiSmartShare 仅作补充：键鼠共享是否可用取决于 HC 能力位；
+        // HC 没有独立开关方法，宿主在共享桌面打开后按能力位接管，开关只做能力位校验。
+        if (enabled && _hcSelected is { } hcDevice && !hcDevice.Capabilities.KeyboardMouseShare)
+        {
+            _keyboardMouseFeatureOn = false;
+            OnPropertyChanged(nameof(KeyboardMouseFeatureOn));
+            StatusMessage = $"{hcDevice.DisplayName} 未声明键鼠共享能力位";
+            return;
+        }
+
         await RunAsync(
             g => g.SetPadShareMouseTriggerSettingsAsync(enabled),
             enabled ? "已开启键鼠共享" : "已关闭键鼠共享").ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// 跨设备剪贴板开关：全部交给 <see cref="ClipboardSyncService"/>（HC <c>setFeatureSetting</c> → 回读 → 落盘）。
+    /// 开关本身不再回退电脑管家通道：回读不一致或原生拒绝时必须显示「未生效」，不能双后端互相遮盖。
+    /// </summary>
+    private async Task SetClipboardSyncAsync(bool enabled)
+    {
+        await AppServices.Clipboard.SetEnabledAsync(enabled).ConfigureAwait(true);
+        StatusMessage = AppServices.Clipboard.StatusText;
+        RaiseClipboardState();
+    }
+
+    private void OnClipboardStateChanged() => RaiseClipboardState();
+
+    private void RaiseClipboardState()
+    {
+        OnPropertyChanged(nameof(ClipboardSyncOn));
+        OnPropertyChanged(nameof(ClipboardSyncStatusText));
+        OnPropertyChanged(nameof(ClipboardHotkeyStatusText));
     }
 
     /// <summary>
@@ -868,13 +771,12 @@ public sealed class CapabilitiesViewModel : ObservableObject
                 ClipboardEvents.RemoveAt(ClipboardEvents.Count - 1);
             }
 
-            // 宿主侧开关变化回写界面：直接改字段，避免 setter 里再次下发 setSwitch
-            if (clipboard.Is(SmartShareEventFamily.RelayBox, SmartShareEventNames.ClipboardSwitchChanged)
-                && clipboard.Enabled is { } enabled
-                && _clipboardSyncOn != enabled)
+            // 电脑管家报告开关变化时只当作通知：以 HC getFeatureSettings 回读为准重新判定，
+            // 不再用电脑管家的值直接改界面状态（两套后端互相覆盖会让「生效」含义漂移）
+            if (clipboard.Is(SmartShareEventFamily.RelayBox, SmartShareEventNames.ClipboardSwitchChanged))
             {
-                _clipboardSyncOn = enabled;
-                OnPropertyChanged(nameof(ClipboardSyncOn));
+                AppLog.Write($"电脑管家报告剪贴板开关变化（Enabled={clipboard.Enabled}），按 HC 回读复核");
+                _ = AppServices.Clipboard.RefreshAsync();
             }
 
             // 条目列表（thumbnailDataList）：清空重填，默认选第一条远端条目（可粘贴）
@@ -971,81 +873,6 @@ public sealed class CapabilitiesViewModel : ObservableObject
         }
     }
 
-    /// <summary>读取宿主显示规格（B 级：宿主未实现时静默跳过）。</summary>
-    private async Task RefreshDisplayAsync(SmartShareGateway gateway)
-    {
-        try
-        {
-            var settings = await gateway.GetDisplaySettingsAsync().ConfigureAwait(true);
-
-            DisplayResolutions.Clear();
-            foreach (var resolution in settings.Resolutions)
-            {
-                DisplayResolutions.Add(resolution);
-            }
-
-            DisplayScaleOptions.Clear();
-            foreach (var option in settings.ScaleOptions)
-            {
-                DisplayScaleOptions.Add(option);
-            }
-
-            SelectedResolutionIndex = settings.Current is { } current
-                ? DisplayResolutions.ToList().FindIndex(r => r.Width == current.Width && r.Height == current.Height)
-                : DisplayResolutions.Count > 0 ? 0 : -1;
-
-            SelectedScaleIndex = settings.ScalePercent is { } scale
-                ? DisplayScaleOptions.ToList().IndexOf(scale)
-                : DisplayScaleOptions.Count > 0 ? 0 : -1;
-
-            DisplaySettingsText = currentText(settings);
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-        {
-            DisplaySettingsText = "宿主未提供显示信息";
-        }
-
-        static string currentText(DisplaySettings settings)
-        {
-            if (settings.Current is null && !settings.HasResolutions)
-            {
-                return "宿主未返回显示信息";
-            }
-
-            var resolution = settings.Current?.DisplayText ?? "未知分辨率";
-            var scale = settings.ScalePercent is { } percent ? $"{percent}%" : "未知缩放";
-            return $"当前 {resolution} · 缩放 {scale}";
-        }
-    }
-
-    /// <summary>应用选中的分辨率（<c>system.display.setResolution</code>）。</summary>
-    private async Task ApplyResolutionAsync()
-    {
-        if (SelectedResolutionIndex < 0 || SelectedResolutionIndex >= DisplayResolutions.Count)
-        {
-            StatusMessage = "先选择一档分辨率";
-            return;
-        }
-
-        var target = DisplayResolutions[SelectedResolutionIndex];
-        await RunAsync(
-            g => g.SetDisplayResolutionAsync(target.Width, target.Height, target.Frequency),
-            $"已切换分辨率 {target.DisplayText}").ConfigureAwait(true);
-    }
-
-    /// <summary>应用选中的缩放档位（<c>system.display.setScale</code>）。</summary>
-    private async Task ApplyScaleAsync()
-    {
-        if (SelectedScaleIndex < 0 || SelectedScaleIndex >= DisplayScaleOptions.Count)
-        {
-            StatusMessage = "先选择一档缩放";
-            return;
-        }
-
-        var target = DisplayScaleOptions[SelectedScaleIndex];
-        await RunAsync(g => g.SetDisplayScaleAsync(target), $"已切换缩放 {target}%").ConfigureAwait(true);
-    }
-
     /// <summary>把远端条目粘贴到本机剪贴板（<c>clipboardSync.startPaste</code>）。</summary>
     private async Task PasteClipboardItemAsync()
     {
@@ -1099,71 +926,110 @@ public sealed class CapabilitiesViewModel : ObservableObject
 
     public async Task RefreshAsync()
     {
-        await _smart.InitializeAsync().ConfigureAwait(true);
+        var startedAt = Environment.TickCount64;
 
+        // HC 是主路径：先拿 HC 数据并立即渲染，不等电脑管家 / 随包宿主。
+        await RefreshHcCapabilitiesAsync().ConfigureAwait(true);
+        await AppServices.Clipboard.RefreshAsync().ConfigureAwait(true);
+        RaiseClipboardState();
+        RaiseSmartShareState();
+        AppLog.Write($"能力页 HC 区块已渲染：耗时 {Environment.TickCount64 - startedAt} ms"
+            + $"（HC 已连接={_hc.IsConnected}，补充通道就绪={_smart.IsReady}）");
+
+        // 补充通道后到再补：初始化失败只影响 padshare / 条目类区块，不影响 HC 区块。
+        _ = RefreshSmartShareAsync();
+    }
+
+    /// <summary>把补充通道的当前状态同步到界面文案（不触发任何网络调用）。</summary>
+    private void RaiseSmartShareState()
+    {
         SmartShareStatusText = _smart.StatusText;
         OnPropertyChanged(nameof(IsSmartShareReady));
+        OnPropertyChanged(nameof(IsPadShareUnavailable));
+        OnPropertyChanged(nameof(PadShareUnavailableText));
         OnPropertyChanged(nameof(ScanSmartShareText));
         OnPropertyChanged(nameof(CanUseDevice));
+    }
 
-        var gateway = _smart.Gateway;
-        if (gateway is null)
+    /// <summary>后台补数据：初始化补充通道并刷新 padshare / 条目类区块，不阻塞 HC 渲染。</summary>
+    private async Task RefreshSmartShareAsync()
+    {
+        if (_smartShareRefreshRunning)
         {
-            StatusMessage = _smart.LastError ?? "电脑管家互联后端不可用";
             return;
         }
 
-        IsBusy = true;
+        _smartShareRefreshRunning = true;
+        var startedAt = Environment.TickCount64;
         try
         {
-            var previousId = SelectedDevice?.IdHash;
-            var devices = await gateway.GetDevicesAsync().ConfigureAwait(true);
-            Devices.Clear();
-            foreach (var device in devices)
+            await _smart.InitializeAsync().ConfigureAwait(true);
+            RaiseSmartShareState();
+
+            var gateway = _smart.Gateway;
+            if (gateway is null)
             {
-                Devices.Add(device);
+                StatusMessage = _smart.LastError
+                    ?? (_hc.IsConnected
+                        ? "电脑管家补充通道不可用（HC 剪贴板 / 热点仍可用）"
+                        : "互联后端不可用");
+                return;
             }
 
-            SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.IdHash == previousId))
-                ?? Devices.FirstOrDefault(d => d.Kind == SmartShareDeviceKind.Phone)
-                ?? Devices.FirstOrDefault();
-
-            _padSharePosition = await gateway.GetPadShareMonitorPositionAsync().ConfigureAwait(true);
-            OnPropertyChanged(nameof(PadSharePosition));
-            await RefreshPadShareStateAsync(gateway).ConfigureAwait(true);
-
-            _clipboardSyncOn = await gateway.GetClipboardSyncSwitchAsync().ConfigureAwait(true);
-            _handoffOn = await gateway.GetHandoffSwitchAsync().ConfigureAwait(true);
-            _remoteFileOn = await gateway.GetRemoteFileManagementAsync().ConfigureAwait(true);
-            _showNotificationOn = await gateway.GetShowNotificationAsync().ConfigureAwait(true);
-            OnPropertyChanged(nameof(ClipboardSyncOn));
-            OnPropertyChanged(nameof(HandoffOn));
-            OnPropertyChanged(nameof(RemoteFileOn));
-            OnPropertyChanged(nameof(ShowNotificationOn));
-
-            await RefreshClipboardSettingsAsync(gateway).ConfigureAwait(true);
-            await RefreshDisplayAsync(gateway).ConfigureAwait(true);
-
-            var mouseTrigger = await gateway.GetPadShareMouseTriggerSettingsAsync().ConfigureAwait(true);
-            if (mouseTrigger is not null)
+            IsBusy = true;
+            try
             {
-                _keyboardMouseFeatureOn = mouseTrigger.Value;
-                OnPropertyChanged(nameof(KeyboardMouseFeatureOn));
+                var previousId = SelectedDevice?.IdHash;
+                var devices = await gateway.GetDevicesAsync().ConfigureAwait(true);
+                Devices.Clear();
+                foreach (var device in devices)
+                {
+                    Devices.Add(device);
+                }
+
+                SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.IdHash == previousId))
+                    ?? Devices.FirstOrDefault(d => d.Kind == SmartShareDeviceKind.Phone)
+                    ?? Devices.FirstOrDefault();
+
+                await RefreshPadShareStateAsync(gateway).ConfigureAwait(true);
+
+                _handoffOn = await gateway.GetHandoffSwitchAsync().ConfigureAwait(true);
+                _remoteFileOn = await gateway.GetRemoteFileManagementAsync().ConfigureAwait(true);
+                _showNotificationOn = await gateway.GetShowNotificationAsync().ConfigureAwait(true);
+                OnPropertyChanged(nameof(HandoffOn));
+                OnPropertyChanged(nameof(RemoteFileOn));
+                OnPropertyChanged(nameof(ShowNotificationOn));
+
+                await RefreshClipboardSettingsAsync(gateway).ConfigureAwait(true);
+
+                var mouseTrigger = await gateway.GetPadShareMouseTriggerSettingsAsync().ConfigureAwait(true);
+                if (mouseTrigger is not null)
+                {
+                    _keyboardMouseFeatureOn = mouseTrigger.Value;
+                    OnPropertyChanged(nameof(KeyboardMouseFeatureOn));
+                }
+
+                await RefreshMiracastInternalAsync(gateway).ConfigureAwait(true);
+                await RefreshCamerasInternalAsync(gateway).ConfigureAwait(true);
+                await RefreshHotspotAsync().ConfigureAwait(true);
+
+                StatusMessage = Devices.Count == 0 ? "电脑管家未发现互联设备" : $"已加载 {Devices.Count} 台互联设备";
             }
-
-            await RefreshMiracastInternalAsync(gateway).ConfigureAwait(true);
-            await RefreshCamerasInternalAsync(gateway).ConfigureAwait(true);
-            await RefreshHotspotAsync().ConfigureAwait(true);
-
-            StatusMessage = Devices.Count == 0 ? "电脑管家未发现互联设备" : $"已加载 {Devices.Count} 台互联设备";
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-        {
-            StatusMessage = ex.Message;
+            catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+            {
+                StatusMessage = ex.Message;
+            }
+            finally
+            {
+                IsBusy = false;
+            }
         }
         finally
         {
-            IsBusy = false;
+            _smartShareRefreshRunning = false;
+            RaiseSmartShareState();
+            AppLog.Write($"能力页补充通道刷新结束：耗时 {Environment.TickCount64 - startedAt} ms"
+                + $"（就绪={_smart.IsReady}，设备数={Devices.Count}）");
         }
     }
 
@@ -1280,30 +1146,17 @@ public sealed class CapabilitiesViewModel : ObservableObject
     private Task StartPadShareAsync()
         => RunOnSelectedAsync(
             g => g.StartPadShareAsync(SelectedDevice!.IdHash),
-            "已请求平板协同（扩展屏）");
+            "已请求键鼠共享");
 
     private Task ExitPadShareAsync()
         => RunOnSelectedAsync(
             g => g.ExitPadShareAsync(SelectedDevice!.IdHash),
-            "已退出平板协同");
+            "已退出键鼠共享");
 
     private Task ConfirmPadMouseAsync()
         => RunOnSelectedAsync(
             g => g.ConfirmPadShareMouseAsync(SelectedDevice!.IdHash),
             "已确认键鼠共享");
-
-    private Task SavePadPositionAsync()
-        => RunAsync(g => g.SetPadShareMonitorPositionAsync(PadSharePosition), "扩展屏位置已保存");
-
-    private Task StartPadCooperationAsync()
-        => RunOnSelectedAsync(
-            g => g.StartPadCooperationAsync(SelectedDevice!.IdHash, (PadCooperationMode)PadCooperationMode),
-            "已请求投屏到平板");
-
-    private Task StopPadCooperationAsync()
-        => RunOnSelectedAsync(
-            g => g.StopPadCooperationAsync(SelectedDevice!.IdHash),
-            "已停止平板投屏");
 
     private async Task RefreshMiracastAsync()
     {
@@ -1411,9 +1264,35 @@ public sealed class CapabilitiesViewModel : ObservableObject
         }
     }
 
-    /// <summary>请求热点共享：电脑管家侧走网络协同连接（<c>netcollab.connect</c>）。</summary>
+    /// <summary>
+    /// 请求热点共享：HC 优先（<c>requestHotspot{deviceId}</c>）；
+    /// 电脑管家 <c>netcollab.connect</c> 仅作补充。
+    /// </summary>
     private async Task RequestHotspotAsync()
     {
+        var hcDevice = _hcSelected;
+        var client = _hc.Client;
+        if (client is not null && hcDevice is not null)
+        {
+            try
+            {
+                var receipt = await client.RequestHotspotAsync(hcDevice.Id).ConfigureAwait(true);
+                if (receipt is null)
+                {
+                    AppLog.Warn("HC requestHotspot 未实现，改用电脑管家补充");
+                }
+                else if (receipt.Accepted)
+                {
+                    StatusMessage = "已请求热点共享（HC）";
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+            {
+                AppLog.Warn($"HC 热点请求失败，改用电脑管家补充：{ex.Message}");
+            }
+        }
+
         var device = SelectedDevice;
         if (device is null)
         {
@@ -1426,9 +1305,31 @@ public sealed class CapabilitiesViewModel : ObservableObject
             "已请求热点共享").ConfigureAwait(true);
     }
 
-    /// <summary>断开热点共享：电脑管家侧走网络协同断开（<c>netcollab.disconnect</c>）。</summary>
+    /// <summary>
+    /// 断开热点共享：HC 优先（<c>disconnectHotspot{deviceId}</c>）；
+    /// 电脑管家 <c>netcollab.disconnect</c> 仅作补充。
+    /// </summary>
     private async Task DisconnectHotspotAsync()
     {
+        var hcDevice = _hcSelected;
+        var client = _hc.Client;
+        if (client is not null && hcDevice is not null)
+        {
+            try
+            {
+                var receipt = await client.DisconnectHotspotAsync(hcDevice.Id).ConfigureAwait(true);
+                if (receipt is { Accepted: true })
+                {
+                    StatusMessage = "已断开热点共享（HC）";
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+            {
+                AppLog.Warn($"HC 热点断开失败，改用电脑管家补充：{ex.Message}");
+            }
+        }
+
         var device = SelectedDevice;
         if (device is null)
         {

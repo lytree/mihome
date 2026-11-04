@@ -1,5 +1,6 @@
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
+using MiHome.Interconnect.Client;
 
 namespace MiHome.Desktop.ViewModels;
 
@@ -43,10 +44,21 @@ public sealed class ConnectSettingsViewModel : ObservableObject
         set => SetSetting(_settings.AutoConnectCar, value, v => _settings.AutoConnectCar = v);
     }
 
-    /// <summary>底部一行：当前连的是原生宿主，还是回退后的进程内服务。</summary>
-    public string DataSourceText => AppServices.Session.Mode == InterconnectMode.Mock
-        ? "内置服务（未找到原生宿主）"
-        : "本机原生互联服务";
+    /// <summary>底部一行：以 HC 会话状态为准，小米互传 / 电脑管家只作为补充信息。</summary>
+    public string DataSourceText
+    {
+        get
+        {
+            var hc = AppServices.Interconnect;
+            var smart = AppServices.SmartShare;
+            return BackendPriority.DescribeConnection(new BackendPriority.Snapshot(
+                HyperConnectConnected: hc.IsConnected,
+                HyperConnectStatus: hc.StatusText,
+                HyperConnectError: hc.LastError,
+                SmartShareReady: smart.IsReady,
+                SmartShareError: smart.LastError));
+        }
+    }
 
     private void SetSetting(bool current, bool value, Action<bool> apply, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
