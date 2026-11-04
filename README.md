@@ -327,10 +327,9 @@ dotnet run build/build.cs -- --target=PublishDesktop
 dotnet run build/build.cs -- --target=PublishWindows
 ```
 
-> 发布产物**不携带** `smartshare/`：电脑管家 `MiSmartShareHost.exe` 及其 Thrift 宿主依赖已于
-> 2026-11-04 整栈移除（`build/smartshare-assets.proj` 一并删除），也没有 `--bundle-smartshare` 开关。
-> 设备互联只依赖本机安装的小米互联服务（HyperConnect）；找不到原生宿主时界面保持未连接并显示原因，
-> **不回退进程内 Mock**。
+> 发布产物**默认随包 HyperConnect 原生运行时**（`native-interconnect/win32/`，来自仓库 `runtime/native-interconnect/`，
+> 该目录是第三方二进制、不进 git）：有随包就用随包，没有则退回本机安装的小米互联服务（HyperConnect）。
+> 两者都没有时界面保持未连接并显示原因，**不回退进程内 Mock**。
 
 > **不要**用 `-p:WindowsAppSDKSelfContained=true` 出「绿色包」：只装 dotnet SDK 的机器上
 > 缺 VS 的 MRT/PRI 工具链（`EnableCoreMrtTooling` 只能关掉），产物拿不到本应用的 `resources.pri`，
@@ -409,14 +408,10 @@ dotnet run build/build.cs -- --target=PublishWindows
 [`06-winui3-rewrite.md`](docs/hyperconnect/06-winui3-rewrite.md)，通讯格式与界面功能对照见
 [`10-comm-and-ui-spec.md`](docs/hyperconnect/10-comm-and-ui-spec.md)。
 
-> 小米电脑管家 6.0.0.39（`.NET 8 WPF` + WebView2，原生栈为 `MiSmartShare\`，互联协议是
-> **Thrift over 命名管道**）曾作为「另一副外壳 / 补充通道」的参考；**其 Thrift 门面与随包原生宿主
-> 已于 2026-11-04 整栈移除**（`SmartShareGateway`、`MiSmartShareHost.exe`、`build/smartshare-assets.proj`
-> 均不再存在），当前产品只依赖 HyperConnect。逆向资料仅作历史证据保留：逐层差异见
-> [`docs/xiaomipcmanager/05-diff-vs-hyperconnect.md`](docs/xiaomipcmanager/05-diff-vs-hyperconnect.md)，
-> 整体整理见 [`docs/xiaomipcmanager/`](docs/xiaomipcmanager/README.md)。它对本项目曾有的价值是提供
-> HyperConnect 已裁掉互联能力的**方法名与语义参考**（耳机/通话协作、NFC、分布式相机、平板协同、
-> SMB 远程文件管理等）；这些能力自 **2026-11-03 起明确不做**，只保留协议层的逆向证据，不再作为扩展范围。
+> 互联侧只有一套原生栈：HyperConnect 的 `MiPcContinuity.exe`（JSON-RPC over 命名管道）+ 妙享桌面的
+> `MiScreenShare.exe` 窗口。不存在第二套 Thrift 宿主，也没有随包原生依赖；旧栈已于 2026-11-04 整栈移除，
+> 相关文档一并删除。HyperConnect 早期版本曾裁掉的互联能力（耳机 / 通话协作、NFC、分布式相机、
+> 平板协同、SMB 远程文件管理等）自 **2026-11-03 起明确不做**，不再作为扩展范围。
 
 ```bash
 # 直接运行（非打包 + 自带 Windows App SDK 运行时）
@@ -432,33 +427,30 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | **互联概览** | 设备面板：下拉切换（在线/能力位）、刷新、移除、扫码添加（二维码 + 等待/已扫/确认/成功状态）、设为常用；右侧能力卡片（小米互传 / 妙享桌面） |
 | **设备互联** | 五个开关：优先局域网互联、互联节能模式、应用接续、跨设备低电量通知、自动连接汽车网络（只存本地，不下发原生）；其中**应用接续 / 跨设备低电量通知自 2026-11-03 起明确不做**，开关仅保留为既有界面事实 |
 | **小米互传** | 接收范围、保存位置、目标设备、传输列表与进度（真实 `count/transfers` 形状：文件名/文件数/体积/失败原因）、**发送（文件选择器或窗口拖拽）**、取消传输、收件接受/拒绝/取消接收、到达与完成弹系统通知 |
-| **妙享桌面** | 任务栏入口、自动隐藏标题栏、三个快捷键（`Alt+B/H/R` 可恢复默认）、打开/激活/断开、**投屏返回键**（`sendNavigationCommand`）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口） |
+| **妙享桌面** | 任务栏入口、自动隐藏标题栏、三个快捷键（`Alt+B/H/R` 可恢复默认）、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口） |
 | **跨设备剪贴板** | 精简单页：剪贴板开关 + `getFeatureSettings` 回读的生效状态、同步开关快捷键、托盘入口状态；状态以原生回读为准，不以请求值为准 |
 | **设置** | 账号登录/退出/隐私授权、外观（跟随系统/浅色/深色）、**系统通知（测试通知）**；「设备互联」区块是纯 HC 精简版：HC 连接状态与宿主位置 + 重新连接、MiService 账号通道、隐私同意、测试通知、诊断信息（平台 / 日志目录）、检查更新 |
 
 > 投屏接收（Miracast）、耳机、通话协作、分布式相机、NFC、热点、应用接续、远程文件管理，与平板协同、
 > 通知镜像、跨设备低电量提醒、屏幕扩展、屏幕镜像、键鼠共享同属**明确不做**（2026-11-03 收敛 8 项，
-> 2026-11-04 再移出屏幕扩展与屏幕镜像 / 键鼠共享）。电脑管家 `smartshare.*` 方法面覆盖统计（2026-11-02）
-> 与 `SmartShareGateway` 协议实现随整栈删除**不再适用**，逆向结论只作为历史证据保留在
-> [`docs/micontinuity/05-gap-vs-pcmanager.md`](docs/micontinuity/05-gap-vs-pcmanager.md) §5.10。
+> 2026-11-04 再移出屏幕扩展与屏幕镜像 / 键鼠共享）。旧 Thrift 栈的方法面统计与协议实现已随该栈删除，
+> 不再保留；现行范围以 [AGENTS.md](AGENTS.md) §1 与 [`docs/hyperconnect/05-feature-map.md`](docs/hyperconnect/05-feature-map.md) 为准。
 > 页面上有入口的项，逐控件对应的通讯方法与载荷见
 > [`docs/hyperconnect/10-comm-and-ui-spec.md`](docs/hyperconnect/10-comm-and-ui-spec.md)。
 > 平台 / 私有网络 / 定位授权三项诊断已接到设置页「高级设置」。
 
-> **无 WebView**：上游两条产品线都是 Web 技术栈（HyperConnect = Electron，电脑管家 = WPF + WebView2），
+> **无 WebView**：上游 HyperConnect 是 Web 技术栈（Electron + React），
 > 本重写的界面**全部是 WinUI3 原生控件**——不引用 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥。
 
 > **界面规范是 Fluent 2（Windows 11）**：外壳为 Mica 背景 + `NavigationView`（9 个功能项 + 设置页脚 +
 > 连接状态页脚），颜色 / 字号 / 圆角全部走 `App.xaml` 的主题令牌（Light / Dark / HighContrast 三套，
 > 跟随系统实时切换），不再写死深色皮肤；令牌表、页间映射与验证方式见
-> [`docs/hyperconnect/11-fluent2-ui.md`](docs/hyperconnect/11-fluent2-ui.md)，与电脑管家的实现缺口复核见
-> [`docs/micontinuity/05-gap-vs-pcmanager.md`](docs/micontinuity/05-gap-vs-pcmanager.md) §5.9。
+> [`docs/hyperconnect/11-fluent2-ui.md`](docs/hyperconnect/11-fluent2-ui.md)。
 
 **接的是真实原生宿主**：C# 侧扮演 Electron 主进程——起 JSON-RPC 服务端（`\\.\pipe\miclaw-interconnect-<md5>`）、
 拉起 `MiPcContinuity.exe`（`--socket \\.\pipe\…` + `MICLAW_INTERCONNECT_sock` 环境变量）、等它握手成
 `continuity-runtime`，再**反向调用** `interconnect.*` 并把事件转发给 UI。宿主路径按「设置显式配置 →
-App Paths 注册表 → 标准安装目录扫描」两级回落自动探测（`NativeHostLocator`，2026-11-04 去掉电脑管家
-`InstallPath` 那一级）。妙享桌面画面由原生 `MiScreenShare.exe` 渲染，
+随包目录 → App Paths 注册表 → 标准安装目录扫描」自动探测（`NativeHostLocator`），随包版本优先。妙享桌面画面由原生 `MiScreenShare.exe` 渲染，
 `libmirror.dll` 只有 C++ 修饰名导出，所以用 HWND 嵌入：轮询找到窗口 → `SetParent` 到 XAML 内容岛 →
 按页面区域换算物理像素定位，页面离开时还原。细节见
 [`08-native-host-and-mirror.md`](docs/hyperconnect/08-native-host-and-mirror.md)。
@@ -759,7 +751,7 @@ git push origin v0.1.0
   `artifacts/publish/windows/mihome-windows-<版本>-x64/`（`cli/`、`desktop/`、`LICENSE`、
   `README-WINDOWS.txt`、`mihome.cmd`、`Start-MiHomeDesktop.cmd`）以及同名 `.zip`。
 - 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
-  互联 / 投屏需要另行安装**小米互联服务（HyperConnect）**，不再依赖电脑管家；缺失时**不回退进程内 Mock**，
+  互联 / 投屏需要另行安装**小米互联服务（HyperConnect）**；缺失时**不回退进程内 Mock**，
   界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。
 - 流水线会用 `mihome --version` 自检产物版本是否等于 tag，避免「发出去的包还是上个版本」。
 - 想发布到 nuget.org：在仓库 Secrets 里加 `NUGET_API_KEY`；没配就只把 nupkg 附在 Release 上。

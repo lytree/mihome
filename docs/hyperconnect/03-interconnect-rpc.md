@@ -43,8 +43,7 @@
 - **出站**（主进程 → 原生宿主，原生适配器实现）：其余绝大多数 `interconnect.*`，由主进程
   `this.server.call(method, params)` 发出，等待原生回包（`command` 30 s、`query` 15 s）。
 
-**外部第三方客户端不能当遥控入口**（实测，工具 `_re/XiaomiPCManager/06-tools/hc_rpc_probe.cs`，
-4 次会话采样，原始 JSON 见 `_re/XiaomiPCManager/08-dynamic/v1-interactive/hc-probe-scan.json`）：
+**外部第三方客户端不能当遥控入口**（实测，4 次会话采样）：
 
 | 调用 | 结果 |
 | --- | --- |
@@ -129,10 +128,44 @@
 
 系统方法 `system.getRemoteScreenAccessStatus`（只有这一个 `system.*` 方法常量）。
 
-> 契约 50 个 ≠ 原生实现 50 个。原生 `MiPcContinuity.exe` 1.2.0.34 的
-> `getPlatformStatus.supportedMethods` 只列 **32 个**；缺的那批（`hello`、`ringDevice`、
-> `requestHotspot`、`refreshFileTransferDiscovery`、`sendFileListConfirmed`、`checkUpdate` 等）
-> 调用会得到 `-32601`。重写侧对这类方法要有"未实现"的降级路径，而不是当成错误码处理。
+> 契约 51 个 ≠ 原生实现 51 个。**2026-11-04 实机基线**（HC 2.0.3.566，`MiPcContinuity.exe` 1.2.0.34，
+> `getPlatformStatus.hostVersion = 1.0.0.100`、`protocolVersion = 1.0.0`，握手 `clientId = continuity-runtime`
+> / `clientVersion = 0.1.0`）自报 **31 个**方法：
+>
+> `ping`、`getPlatformStatus`、`getNetworkStatus`、`getFeatureSettings`、`setFeatureSetting`、
+> `acceptPrivacyConsent`、`withdrawPrivacyConsent`、`openNativePanel`、`checkEnv`、`getAccountStatus`、
+> `syncAccount`、`listDevices`、`switchDevice`、`removeDevice`、`openSharedDesktop`、`activateSharedDesktop`、
+> `disconnectSharedDesktop`、`getSharedDesktopStatus`、`getSharedDesktopFocus`、`getRecentApps`、`openRecentApp`、
+> `disconnectRecentApp`、`checkAppIsValid`、`openFileTransfer`、`sendFileTransfer`、`cancelFileTransfer`、
+> `getFileTransferStatus`、`respondToTransfer`、`cancelReceiveTransfer`、`requestAddDeviceQr`、`cancelAddDeviceQr`
+>
+> 以下 **16 个**在实机上一律回 `-32601 Method not found`：`login`、`logout`、
+> `getLocationAuthorizationStatus`、`getPrivateNetworkStatus`、`getHotspotAutoConnectEligibility`、
+> `refreshFileTransferDiscovery`、`sendFileListConfirmed`、`respondToHotspotConfirm`、`sendNavigationCommand`、
+> `requestLocationPermission`、`requestHotspot`、`disconnectHotspot`、`enableHotspotAutoConnect`、
+> `checkUpdate`、`submitFeedback`、`system.getRemoteScreenAccessStatus`。
+>
+> **代码以宿主自报为准**：`InterconnectMethods.HostSupportedBaseline` / `HostUnimplementedBaseline` 固化这份基线；
+> `InterconnectClient` 握手后从 `getPlatformStatus.supportedMethods` 取权威集合（`IsHostImplemented`），
+> 不在集合里的方法走宽容路径返回 `null`/`false`，不再靠 `-32601` 试探；遇到新的 `-32601` 会自动记进基线。
+
+**实测返回形状（2026-11-04，逐条真机调用）**：
+
+| 方法 | 返回 |
+| --- | --- |
+| `getPlatformStatus` | `{platform:"win32", nativeHostAvailable:true, availability:"available", protocolVersion:"1.0.0", hostVersion:"1.0.0.100", supportedMethods:[31 项]}` |
+| `getAccountStatus` | `{loggedIn, source:"native-host", tokenAvailable, userId?}` |
+| `getFeatureSettings` | **包一层 `settings`**：`{settings:{crossDeviceClipboardEnabled, downloadPath, fileTransferSaveDirectory, sharedDesktopAutoHideControls, userExperienceProgramEnabled}}`（实测只有这 5 项，没有 `keyboardMouseShareEnabled`） |
+| `setFeatureSetting` | `{key,value}` 形式才认；直接传 `{"crossDeviceClipboardEnabled":true}` 回 `Missing or invalid required field: key` |
+| `listDevices` | `{devices:[…]}`（空列表也是这个形状） |
+| `getFileTransferStatus` | `{count,transfers:[…]}`（平铺，不包层） |
+| `getRecentApps` | `{apps:[…]}` |
+| `checkEnv` | `{accountLoggedIn, allReady, bluetoothEnabled, interconnectEnabled, wifiEnabled, fixedItems:[]}` |
+| `openFileTransfer` | `{accepted:false, reason:"MiDropUI not available"}` |
+| `checkAppIsValid` | `{valid:false}` |
+| `syncAccount` | `{accepted:true, operationId:"sync-account-<n>"}` |
+| `openNativePanel` | `{accepted:false, operationId:"open-native-panel-<n>", reason}`；`padExtension` 实测回 `padExtension is not implemented yet` |
+| 事件 | 握手后会收到 `continuity.event.transport_restored`（不在契约里，归入未建模事件，仅记录不处理） |
 
 **服务端必须实现（原生会回调主进程）**：`interconnect.hello`（回
 `{protocolVersion:"1.0.0", hostVersion, platform, capabilities:["events","tasks","heartbeat"]}`，
@@ -149,8 +182,8 @@ TS 的 `InterconnectMethods` 没有登记，重写时按"未登记即 command（
 
 > **屏幕扩展已移出实现范围（2026-11-04），以下为逆向证据。**
 > 产品判断先行：屏幕扩展要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
-> 本项目不承担这类风险，暂不考虑；技术事实是 HC 只有 `openNativePanel{panel:"padExtension"}` 未实现桩，
-> 真实落地要由电脑管家安装驱动。本节字符串与能力位证据保留。
+> 本项目不承担这类风险，暂不考虑；技术事实是 HC 只有 `openNativePanel{panel:"padExtension"}` 未实现桩。
+> 本节字符串与能力位证据保留。
 
 `openNativePanel` 登记为 `command`，渲染层用 `Bn.openNativePanel({panel:"padExtension", deviceId})`
 发起"平板扩展"。实测（2026-11-01，A 级字符串原文 + 运行期能力位）它在本版本**不落地**：
@@ -158,15 +191,13 @@ TS 的 `InterconnectMethods` 没有登记，重写时按"未登记即 command（
 | 证据 | 内容 |
 | --- | --- |
 | 原生字符串 | `resources\native-interconnect\win32\MiSmartShareDLL.dll`（**1.2.0.34**，5,739,608 B）里 `openNativePanel` 7 处、`padExtension` 3 处，但只有"未实现"分支：`[InterconnectAdapter] <<< openNativePanel padExtension not implemented yet`、`openNativePanel unknown panel type: …`；另有 `cloudService has been removed` |
-| 同名 DLL 对照 | PC 版 `MiSmartShareDLL.dll`（8,728,664 B，无 `RT_VERSION`）含 `SetDisplayConfig`×14、`VirtualDisplayDriver`×4、`pnputil`、`devcon`；HC 版同批关键字 **0**（只有 `openNativePanel` 桩） |
 | 设备能力位 | `listFileTransferDevices` 返回的在线平板 `online:true` 但 `capabilities.padExtension === false`；渲染层 `index.js:55037` 据此把"开启屏幕扩展"按钮 `disabled`（`:55218`），强行进入时 `:34768–34770` 回退 `openSystemSettings("display")` |
 
 → 重写侧处置：`openNativePanel` 要**按 panel 类型分支**；`padExtension` 在 HC 2.0.3.566 上应返回
-"未实现/不支持"并回退系统显示设置，**不要**把它等价于 PC 的 `padshare.*`。扩展屏的真实实现（
-UMDF 2.25 + IddCx0102 驱动、`SwDeviceCreate`、`SetDisplayConfig`、安装期 `pnputil`/`devcon`）全在电脑管家侧，
-详见 [../xiaomipcmanager/08-v1-v2-execution-report.md](../xiaomipcmanager/08-v1-v2-execution-report.md) §8.2.4。
+"未实现/不支持"并回退系统显示设置。扩展屏的真实实现（UMDF 2.25 + IddCx0102 驱动、`SwDeviceCreate`、
+`SetDisplayConfig`、安装期 `pnputil`/`devcon`）需要额外的虚拟显示驱动；
 **2026-11-04 起屏幕扩展整项移出实现范围**（驱动依赖有电脑崩溃风险，暂不考虑），上述处置只作实现参考，
-本项目不实现该能力；`padshare.share.*` 现只服务键鼠共享。
+本项目不实现该能力。
 
 ## 3.5 事件表（`InterconnectEvents`）
 
@@ -381,5 +412,5 @@ RPC 层的业务错误用它包裹：`InterconnectRpcError`（`code` + `data` + 
   **没有剪贴板内容 / 历史条目的读写接口**。内容同步与推送都在原生
   （`MiSmartShareDLL.dll` 的 `ClipboardSyncServiceMgr` / `dist_clipboard.dll`）。因此 C# 侧只做
   「控制 + 观测」：不监听剪贴板、不转发内容、不维护本地历史；跨 HC 的「条目粘贴链」
-  **原生未暴露，本层不做**（已有的电脑管家推送条目只作展示与原生操作入口）。
+  **原生未暴露，本层不做**（原生推送的剪贴板条目只作展示与原生操作入口）。
 

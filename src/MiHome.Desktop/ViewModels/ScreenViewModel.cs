@@ -433,8 +433,10 @@ public sealed class ScreenViewModel : ObservableObject
 
         try
         {
-            await client.SendBackNavigationAsync().ConfigureAwait(true);
-            StatusMessage = "已发送返回键";
+            var sent = await client.SendBackNavigationAsync().ConfigureAwait(true);
+            StatusMessage = sent
+                ? "已发送返回键"
+                : "当前原生宿主未实现返回键（sendNavigationCommand 不在 supportedMethods 里）";
         }
         catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
         {

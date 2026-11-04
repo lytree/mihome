@@ -55,6 +55,19 @@
     <Content Include="Assets\mihome.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    随包原生互联宿主：仓库根 runtime/native-interconnect/win32（第三方二进制，git 忽略）。
+    存在时按 native-interconnect/win32/ 的布局复制到产物，NativeHostLocator 会优先用它；
+    不存在时整段跳过，退回探测本机安装的 HyperConnect。
+  -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\runtime\native-interconnect\win32\MiPcContinuity.exe')">
+    <NativeInterconnectFiles Include="$(MSBuildThisFileDirectory)..\..\runtime\native-interconnect\win32\**\*.*" />
+    <Content Include="@(NativeInterconnectFiles)"
+             Link="native-interconnect\win32\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\MiHome.Core\MiHome.Core.csproj" />
     <!-- 设备互联契约层（零第三方依赖、跨平台可构建），合并后桌面端同时承载两条产品线 -->

@@ -31,14 +31,18 @@ WinUI3 (MiHome.HyperConnect)
 
 ## 2. 原生宿主定位（`NativeHostLocator`）
 
-三级回落（移植自逆向的 `windows/registryLauncher.ts`），全部输入可注入以便跨平台单测：
+四级回落（前两级来自本项目，后两级移植自逆向的 `windows/registryLauncher.ts`），全部输入可注入以便跨平台单测：
 
 | 顺序 | 来源 | 说明 |
 | --- | --- | --- |
 | 1 | `configured` | 设置里的 `nativeHostPath`：支持 exe、安装目录、`native-interconnect` 目录、版本目录 |
-| 2 | `registry:app-paths` | `HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\MiPcContinuity.exe` 默认值 |
-| 3 | `registry:install-path` | `HKLM\SOFTWARE\Timi Personal Computing\Update\Clients\XiaomiPCManager` 的 `InstallPath`，向上 3 层扫 `HyperConnect\<版本>` |
-| 4 | `scan` | `%ProgramFiles%\MI`、`%ProgramFiles(x86)%\MI`、`%ProgramW6432%\MI`、`%LOCALAPPDATA%\MI`、`%LOCALAPPDATA%\Programs\MI` |
+| 2 | `bundled` | **随包**：产物目录下 `native-interconnect\win32\MiPcContinuity.exe`；开发期从产物目录向上 8 层找 `<repo>/runtime/native-interconnect/win32/` |
+| 3 | `registry:app-paths` | `HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\MiPcContinuity.exe` 默认值 |
+| 4 | `scan` | `%ProgramFiles%\MI`、`%ProgramFiles(x86)%\MI`、`%ProgramW6432%\MI`、`%LOCALAPPDATA%\MI`、`%LOCALAPPDATA%\Programs%\MI` |
+
+> 随包优先于本机安装：同一份产物在任何机器上跑的是同一个宿主版本，不受用户装的 HyperConnect 版本影响。
+> 随包目录由 `MiHome.Desktop.csproj` 从 `runtime/native-interconnect/win32/` 复制（该目录是小米的第三方二进制，
+> 在 `.gitignore` 里，不随仓库分发；`MiScreenShare.exe` 同目录，`MirrorExecutablePath` 直接可用）。
 
 - 版本目录按 `Version` 排序取**最高版本**；宿主相对路径 `resources\native-interconnect\win32\MiPcContinuity.exe`
   （实测 win32 下没有 `runtime` 子目录）。
@@ -114,7 +118,7 @@ dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Release
 ```
 
 用例覆盖：定位器的显式配置（exe / 安装目录 / `native-interconnect` 目录）与 App Paths、
-电脑管家 InstallPath、标准目录扫描（多版本取最高）、未找到返回 null、`MirrorExecutablePath`；
+标准目录扫描（多版本取最高）、未找到返回 null、`MirrorExecutablePath`；
 真实链路（`NativeInterconnectHost` + `InMemoryTransport` 模拟原生客户端）的类型化客户端反向调用、
 服务端 `Hello`/`Ping`、事件双向转发、握手前调用与握手超时的错误码；
 投屏窗口选择的标题优先 / 面积兜底 / 过滤隐藏与非法句柄 / 进程名带 `.exe`。

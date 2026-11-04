@@ -1,6 +1,6 @@
 # MiHome.Desktop × MiHome.HyperConnect 合并为单一应用 —— 设计文档
 
-> **2026-11-04 口径更新**：电脑管家 `SmartShareHost` / `SmartShareSession` 已整栈移除，本文中相关
+> **2026-11-04 口径更新**：旧互联后端（`SmartShareSession` 等）已整栈移除，本文中相关
 > 引用均为**历史记录**；当前互联分区只依赖 HyperConnect。
 
 > 状态：**已实施**（2026-11-02；设计稿保留作决策记录，实施差异见 §10）。
@@ -22,8 +22,7 @@
 ### 非目标（本次合并不碰）
 
 - 不改 `MiHome.Interconnect` 契约层（零依赖、进 sln 的约束原样保留）
-- 不合并两个 Mock（`Mock/` 与 `SmartShare/Mock/` 是两套协议的模拟器，不是重复）
-- 不实现 micontinuity 设计里的 PC 独有能力域（耳机 / 通话 / NFC / SMB 等），本合并只搬**已有**页面
+- 不实现互联 4 项之外的扩展能力域（耳机 / 通话 / NFC / SMB 等），本合并只搬**已有**页面
 - 不动 CLI / Web / MCP 三条控制台形态
 - 托盘与互联功能打通（如托盘菜单里加互传入口）留作后续可选项
 
@@ -51,13 +50,13 @@
 | `tests/MiHome.Tests/NativeHostTests.cs` | 仅字符串里的安装路径（`"HyperConnect"` 目录名），**不是项目引用，无需改** |
 | `MiHome.sln` | 本来就不含两个 UI 项目，无需改 |
 | `.github/workflows/release.yml` | 新增 `desktop` 作业：WinUI 3 桌面端与 CLI 一起发到同一个 Release |
-| `docs/` | `hyperconnect/06-winui3-rewrite.md`、`micontinuity/03-architecture.md`、`PROJECT-SUMMARY.md` 的落点描述 |
+| `docs/` | `hyperconnect/06-winui3-rewrite.md`、`PROJECT-SUMMARY.md` 的落点描述 |
 
 ### 2.3 两侧接线差异（合并的关键摩擦点）
 
 | 维度 | Desktop | HyperConnect |
 | --- | --- | --- |
-| 组合根 | `App.Current`（实例属性：Settings / Hub / Scheduler / Tray） | `AppServices`（静态：Settings / Notifications / Session / SmartShare / Dispatcher） |
+| 组合根 | `App.Current`（实例属性：Settings / Hub / Scheduler / Tray） | `AppServices`（静态：Settings / Notifications / Session / Dispatcher） |
 | 壳结构 | `MainWindow` → `RootFrameHost`(Frame) → `ShellPage`(NavigationView)，登录对话框（无凭据时在主壳上盖一层 `LoginDialog`，关掉即可只用设备互联） | `MainWindow` 自带 NavigationView，无登录门控 |
 | 页面 → 壳 | `App.Current.ShellFrame` / `App.OpenSettings()` | `App.MainWindow?.SelectNav(tag)` / `App.MainWindowHandle` |
 | 主题 | `App.ApplyTheme` + `AccentColorService` + 缩放 | `MainWindow.ApplyThemePreference` + Mica + 自绘标题栏 + Fluent2 令牌（`App.xaml` 265 行） |
@@ -71,7 +70,7 @@
 MiHome.Desktop（唯一 WinUI 3 应用，assembly: mihome-desktop，不进 sln）
 ├─ 引用：MiHome.Core + MiHome.Interconnect + QRCoder；WinAppSDK 2.6.4
 ├─ Mvvm/            ObservableObject(完整版) + RelayCommand + AsyncRelayCommand + BoolToVisibilityConverter
-├─ Services/        原有 11 个 + AppServices(互联组合根) + InterconnectSession + SmartShareSession
+├─ Services/        原有 11 个 + AppServices(互联组合根) + InterconnectSession
 │                   + MirrorWindowHost + WindowInterop + NotificationService
 ├─ ViewModels/      原有 5 个 + 互联 7 个（SettingsViewModel → InterconnectSettingsViewModel）
 ├─ Views/           原有 7 页 + 互联 6 页 + Controls/（ScaleHost + CapabilityCards + DevicePanel）
@@ -102,7 +101,7 @@ MiHome.Desktop（唯一 WinUI 3 应用，assembly: mihome-desktop，不进 sln�
 | `Mvvm/ObservableObject.cs` | `Desktop/Mvvm/ObservableObject.cs` | 直接替换 Desktop 32 行旧版；Desktop 5 个 VM 的 `Set`/`Raise` 机械改为 `SetProperty`/`OnPropertyChanged` |
 | `Mvvm/BoolToVisibilityConverter.cs` | `Desktop/Mvvm/` | 原样（命名空间改 `MiHome.Desktop.Mvvm`） |
 | `Services/AppServices.cs` | `Desktop/Services/` | 生命周期改为由 `App.OnLaunched` 显式 `Initialize(settings)`（见 §5-D2） |
-| `Services/InterconnectSession.cs` / `SmartShareSession.cs` / `MirrorWindowHost.cs` / `WindowInterop.cs` / `NotificationService.cs` | `Desktop/Services/` 同名 | 仅命名空间迁移 |
+| `Services/InterconnectSession.cs` / `MirrorWindowHost.cs` / `WindowInterop.cs` / `NotificationService.cs` | `Desktop/Services/` 同名 | 仅命名空间迁移 |
 | `Services/SettingsService.cs` | 拆解（见 §5-D3） | `SettingsData` → `AppSettings.Interconnect` 嵌套节；门面属性 API 保留 |
 | `ViewModels/CapabilitiesViewModel.cs`（1553 行）等 7 个 | `Desktop/ViewModels/` | 命名空间迁移；`SettingsViewModel` → `InterconnectSettingsViewModel` |
 | `Views/HomePage` + `HomeViewModel` | `InterconnectHomePage` + `InterconnectHomeViewModel` | 改名（避免与 Desktop 语义冲突）；`App.MainWindow?.SelectNav(x)` → `App.Current.SelectNav("i"+x)` |
@@ -122,10 +121,10 @@ MiHome.Desktop（唯一 WinUI 3 应用，assembly: mihome-desktop，不进 sln�
 ## 5. 关键设计决策
 
 ### D1 保留项目与发布身份
-合并后**保留 `MiHome.Desktop` 项目**（删除 `MiHome.HyperConnect`）：Desktop 服务面更全（托盘 / 挂件 / 更新 / 定时 / 自启 / 强调色），assembly 名 `mihome-desktop` 已是 GitHub Releases 更新检测的对账标识，保留可避免发布身份断裂。窗口标题不再沿用 HyperConnect 侧的「小米电脑管家」。
+合并后**保留 `MiHome.Desktop` 项目**（删除 `MiHome.HyperConnect`）：Desktop 服务面更全（托盘 / 挂件 / 更新 / 定时 / 自启 / 强调色），assembly 名 `mihome-desktop` 已是 GitHub Releases 更新检测的对账标识，保留可避免发布身份断裂。窗口标题不再沿用上游客户端的品牌名。
 
 ### D2 双组合根共存，边界明确
-`App.Current` 继续管设备控制域（Hub / Scheduler / Tray / Board）；`AppServices` 继续管互联域（Session / SmartShare / Notifications），但**生命周期挂到 App**：
+`App.Current` 继续管设备控制域（Hub / Scheduler / Tray / Board）；`AppServices` 继续管互联域（Session / Notifications），但**生命周期挂到 App**：
 
 - `App.OnLaunched`：`AppServices.Dispatcher = _window.DispatcherQueue; _ = AppServices.InitializeAsync();`
 - `App.ExitApplication`：`await AppServices.ShutdownAsync();`
@@ -202,7 +201,7 @@ Desktop 的 `ApplyTheme` / `AccentColorService` / `UiScale` 是超集，沿用�
 
 - `AGENTS.md` §1 判定表与 §3 约束：界面层描述改为「互联走 `MiHome.Interconnect` → `MiHome.Desktop`（互联分区）」；「不进 sln」的项目列表去掉 HyperConnect
 - `docs/hyperconnect/06-winui3-rewrite.md`：代码落点表加注「UI 已并入 `MiHome.Desktop`」
-- `docs/micontinuity/03-architecture.md`、`docs/PROJECT-SUMMARY.md`：同步单应用架构
+- `docs/PROJECT-SUMMARY.md`：同步单应用架构
 - `README.md`：桌面端章节合并、数据目录说明更新
 - 本次合并不新增任何「明确不做」项（能力范围与既有清单一致）
 
@@ -225,13 +224,13 @@ Desktop 的 `ApplyTheme` / `AccentColorService` / `UiScale` 是超集，沿用�
 | 动作 | 文件 |
 | --- | --- |
 | 新增 | `Mvvm/ObservableObject.cs`（完整版）、`Mvvm/BoolToVisibilityConverter.cs` |
-| 新增 | `Services/InterconnectSettings.cs`（31 个互联设置字段）、`Services/SettingsService.cs`（门面）、`Services/AppServices.cs`、`InterconnectSession.cs`、`SmartShareSession.cs`、`MirrorWindowHost.cs`、`WindowInterop.cs`、`NotificationService.cs` |
+| 新增 | `Services/InterconnectSettings.cs`（31 个互联设置字段）、`Services/SettingsService.cs`（门面）、`Services/AppServices.cs`、`InterconnectSession.cs`、`MirrorWindowHost.cs`、`WindowInterop.cs`、`NotificationService.cs` |
 | 新增 | `Views/InterconnectHomePage`、`InterconnectDevicesPage`、`ConnectPage`、`TransfersPage`、`ScreenPage`、`MirrorPage`、`CapabilitiesPage`、`Views/Controls/InterconnectSettingsControl` + 两个既有控件 |
 | 新增 | 7 个互联 ViewModel（含 `InterconnectSettingsViewModel`） |
 | 修改 | `App.xaml`（并入 Fluent 2 令牌与转换器）、`App.xaml.cs`（`AppServices.Initialize` / `StartAsync` / `ShutdownAsync`、`SelectNav`、`WindowHandle`、`StartOnInterconnect`）、`ShellPage.xaml(.cs)`（互联导航分组 + 参数化「更多协同」）、`SettingsPage.xaml`（嵌入互联分区）、`LoginPage.xaml(.cs)`（「暂不登录，只用设备互联」旁路）、`AppSettings.cs`（`Interconnect` 嵌套节 + 统一目录 + 迁移）、`MiHome.Desktop.csproj`（引用 `MiHome.Interconnect`） |
 | 删除 | `src/MiHome.HyperConnect`（45 个跟踪文件，含 `xc-err.txt` / `xc-out.txt` 残留）、`Infrastructure/ObservableObject.cs` |
 | 构建/CI | `build/build.cs` 删 `BuildHyperConnect`；`ci.yml` 删 `hyperconnect` 作业、desktop 缓存键加 Interconnect csproj |
-| 文档 | `AGENTS.md`、`README.md`、`docs/hyperconnect/{README,06,08,09,10,11}`、`docs/micontinuity/{README,03}`、`docs/PROJECT-SUMMARY.md` |
+| 文档 | `AGENTS.md`、`README.md`、`docs/hyperconnect/{README,06,08,09,10,11}`、`docs/PROJECT-SUMMARY.md` |
 
 ### 10.3 验证
 
@@ -239,6 +238,6 @@ Desktop 的 `ApplyTheme` / `AccentColorService` / `UiScale` 是超集，沿用�
 | --- | --- |
 | `dotnet build src/MiHome.Desktop` | ✅ 0 警告 0 错误 |
 | `dotnet build MiHome.sln` | ✅ 0 警告 0 错误 |
-| `dotnet test --filter "Interconnect\|NativeHost\|FileTransfer\|SmartShare"` | ✅ 267 通过 / 0 失败 |
+| `dotnet test --filter "Interconnect\|NativeHost\|FileTransfer"` | ✅ 267 通过 / 0 失败 |
 | GUI 启动冒烟 | ⏳ 未执行：本环境未启动桌面窗口，需在目标机 `dotnet run --project src/MiHome.Desktop` 验证互联 7 页与"找不到宿主时保持未连接并显示原因"（不回退 Mock） |
 | 迁移分支 | ⏳ 未执行：需用真实旧目录（`%LOCALAPPDATA%\MiHome.NET\desktop`、`%LOCALAPPDATA%\MiHome.HyperConnect`）跑一次首次启动验证 |

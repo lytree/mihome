@@ -91,6 +91,20 @@ public sealed class InterconnectSession : IAsyncDisposable
 
         _host = host;
         Client = client;
+
+        // 以宿主实际实现为基准：握手后拉一次平台状态，把 supportedMethods 记成能力基线
+        // （后续对未实现方法一律走宽容路径，不再靠 -32601 试探）。
+        try
+        {
+            var status = await client.GetPlatformStatusAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.Write(
+                $"HC 宿主 {status.HostVersion}（协议 {status.ProtocolVersion}）可用方法 {status.SupportedMethods.Count} 个");
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            AppLog.Write($"HC 平台状态获取失败（不影响连接）：{ex.Message}");
+        }
+
         StatusText = $"已连接 HyperConnect 原生宿主（{host.Location?.Source ?? "未知来源"}）";
         LastError = null;
         StateChanged?.Invoke();

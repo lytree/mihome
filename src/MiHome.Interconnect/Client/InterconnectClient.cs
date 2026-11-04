@@ -32,6 +32,7 @@ public sealed class InterconnectClient
     private readonly TransferProgressNormalizer _normalizer = new();
     private readonly object _gate = new();
     private PlatformStatus? _platform;
+    private HashSet<string>? _hostImplemented;
 
     public InterconnectClient(IInterconnectCaller caller)
     {
@@ -68,6 +69,33 @@ public sealed class InterconnectClient
     /// <summary>最近一次平台状态（<see cref="GetPlatformStatusAsync"/> 会缓存）。</summary>
     public PlatformStatus? Platform => _platform;
 
+    /// <summary>
+    /// 宿主自报的可用方法集（<c>getPlatformStatus.supportedMethods</c>）；未取到时为 <c>null</c>，
+    /// 表示"未知、不拦截"。
+    /// </summary>
+    public IReadOnlyCollection<string>? HostImplementedMethods
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _hostImplemented?.ToArray();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 以宿主实际实现为准：宿主自报的方法集里没有该方法时返回 <c>false</c>。
+    /// 未取到方法集（老版本宿主 / 尚未握手）时返回 <c>true</c>，避免误挡。
+    /// </summary>
+    public bool IsHostImplemented(string method)
+    {
+        lock (_gate)
+        {
+            return _hostImplemented?.Contains(method) ?? true;
+        }
+    }
+
     // ---------------------------------------------------------------- 平台 / 账号 / 设备
 
     public async Task<PlatformStatus> GetPlatformStatusAsync(CancellationToken cancellationToken = default)
@@ -77,6 +105,10 @@ public sealed class InterconnectClient
         lock (_gate)
         {
             _platform = status;
+            if (status.SupportedMethods.Count > 0)
+            {
+                _hostImplemented = new HashSet<string>(status.SupportedMethods, StringComparer.Ordinal);
+            }
         }
 
         return status;
@@ -240,8 +272,8 @@ public sealed class InterconnectClient
         return CommandReceiptAsync(InterconnectMethods.CancelReceiveTransfer, payload, cancellationToken);
     }
 
-    /// <summary>确认热点中转（规范 operationId 会自动映射回原生 id）。</summary>
-    public Task<NativeReceipt> RespondToHotspotConfirmAsync(
+    /// <summary>确认热点中转（规范 operationId 会自动映射回原生 id；宿主未实现时返回 null）。</summary>
+    public Task<NativeReceipt?> RespondToHotspotConfirmAsync(
         string operationId,
         bool accept,
         string? deviceId = null,
@@ -249,7 +281,7 @@ public sealed class InterconnectClient
     {
         var payload = FileTransferCodec.BuildRespondPayload(operationId, accept, deviceId);
         payload["operationId"] = _normalizer.ToNativeHotspotId(operationId);
-        return CommandReceiptAsync(InterconnectMethods.RespondToHotspotConfirm, payload, cancellationToken);
+        return TryCommandReceiptAsync(InterconnectMethods.RespondToHotspotConfirm, payload, cancellationToken);
     }
 
     /// <summary>刷新互传设备发现（原生未实现时返回 null，不当作错误）。</summary>
@@ -309,18 +341,35 @@ public sealed class InterconnectClient
             reason is null ? new JsonObject() : new JsonObject { ["reason"] = reason },
             cancellationToken);
 
-    /// <summary>返回键：HC 用 <c>{command:"back",down:true}</c> + <c>down:false</c> 成对下发。</summary>
-    public async Task SendBackNavigationAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// 返回键：HC 用 <c>{command:"back",down:true}</c> + <c>down:false</c> 成对下发。
+    /// <para>
+    /// 实测 HC 2.0.3.566（宿主 1.0.0.100）回 <c>-32601</c>，<c>supportedMethods</c> 里也没有该方法；
+    /// 因此返回 <c>false</c> 表示"该宿主不支持返回键"，不抛异常。
+    /// </para>
+    /// </summary>
+    public async Task<bool> SendBackNavigationAsync(CancellationToken cancellationToken = default)
     {
-        await CallAsync(
+        if (!IsHostImplemented(InterconnectMethods.SendNavigationCommand))
+        {
+            return false;
+        }
+
+        var down = await TryCallAsync(
             InterconnectMethods.SendNavigationCommand,
             new JsonObject { ["command"] = "back", ["down"] = true },
             cancellationToken).ConfigureAwait(false);
+        if (down is null)
+        {
+            return false;
+        }
 
-        await CallAsync(
+        await TryCallAsync(
             InterconnectMethods.SendNavigationCommand,
             new JsonObject { ["command"] = "back", ["down"] = false },
             cancellationToken).ConfigureAwait(false);
+
+        return true;
     }
 
     // ---------------------------------------------------------------- 设置 / 热点 / 最近应用
@@ -360,8 +409,31 @@ public sealed class InterconnectClient
     public async Task<JsonNode?> GetNetworkStatusAsync(CancellationToken cancellationToken = default)
         => await CallAsync(InterconnectMethods.GetNetworkStatus, null, cancellationToken).ConfigureAwait(false);
 
+    /// <summary>
+    /// 打开原生面板。
+    /// <para>
+    /// 实测 HC 2.0.3.566（宿主 1.0.0.100）支持该方法：未知 panel 回
+    /// <c>{accepted:false, operationId:"open-native-panel-N", reason:"Unknown panel type: X"}</c>；
+    /// <c>padExtension</c> 是"未实现"桩（屏幕扩展 2026-11-04 已移出范围）。
+    /// </para>
+    /// </summary>
+    public Task<NativeReceipt?> OpenNativePanelAsync(
+        string panel,
+        string? deviceId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = new JsonObject { ["panel"] = panel };
+        var normalized = DeviceIdCodec.Normalize(deviceId);
+        if (!string.IsNullOrWhiteSpace(normalized))
+        {
+            payload["deviceId"] = normalized;
+        }
+
+        return TryCommandReceiptAsync(InterconnectMethods.OpenNativePanel, payload, cancellationToken);
+    }
+
     public async Task<JsonNode?> GetPrivateNetworkStatusAsync(CancellationToken cancellationToken = default)
-        => await CallAsync(InterconnectMethods.GetPrivateNetworkStatus, null, cancellationToken)
+        => await TryCallAsync(InterconnectMethods.GetPrivateNetworkStatus, null, cancellationToken)
             .ConfigureAwait(false);
 
     public async Task<JsonNode?> CheckEnvAsync(CancellationToken cancellationToken = default)
@@ -369,7 +441,7 @@ public sealed class InterconnectClient
 
     public async Task<JsonNode?> GetHotspotAutoConnectEligibilityAsync(
         CancellationToken cancellationToken = default)
-        => await CallAsync(InterconnectMethods.GetHotspotAutoConnectEligibility, null, cancellationToken)
+        => await TryCallAsync(InterconnectMethods.GetHotspotAutoConnectEligibility, null, cancellationToken)
             .ConfigureAwait(false);
 
     public async Task<NativeReceipt?> RequestHotspotAsync(
@@ -511,19 +583,37 @@ public sealed class InterconnectClient
     private async Task<JsonNode?> CallAsync(string method, JsonObject? parameters, CancellationToken cancellationToken)
         => await _caller.CallAsync(method, parameters, null, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>对可缺方法（原生 -32601）宽容：返回 null 表示"该宿主未实现"。</summary>
+    /// <summary>
+    /// 对可缺方法宽容：宿主未实现（-32601）或不在自报方法集里时返回 <c>null</c>，
+    /// 由调用方翻译成"宿主未实现"，不当成错误。
+    /// </summary>
     private async Task<JsonNode?> TryCallAsync(
         string method,
         JsonObject? parameters,
         CancellationToken cancellationToken)
     {
+        if (!IsHostImplemented(method))
+        {
+            return null;
+        }
+
         try
         {
             return await _caller.CallAsync(method, parameters, null, cancellationToken).ConfigureAwait(false);
         }
         catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
         {
+            MarkUnimplemented(method);
             return null;
+        }
+    }
+
+    /// <summary>把 -32601 学进本地集合，后续同类调用不再白跑一次往返。</summary>
+    private void MarkUnimplemented(string method)
+    {
+        lock (_gate)
+        {
+            _hostImplemented?.Remove(method);
         }
     }
 

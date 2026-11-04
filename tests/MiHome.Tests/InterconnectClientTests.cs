@@ -141,6 +141,118 @@ public sealed class InterconnectClientTests
     }
 
     [Fact]
+    public async Task Navigation_Back_IsSkippedWhenHostDoesNotAdvertiseIt()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.GetPlatformStatus
+                ? new JsonObject
+                {
+                    ["hostVersion"] = "1.0.0.100",
+                    ["protocolVersion"] = "1.0.0",
+                    ["supportedMethods"] = new JsonArray(
+                        InterconnectMethods.Ping,
+                        InterconnectMethods.ListDevices,
+                        InterconnectMethods.GetFileTransferStatus),
+                }
+                : null,
+        };
+        var client = new InterconnectClient(caller);
+
+        await client.GetPlatformStatusAsync();
+        var sent = await client.SendBackNavigationAsync();
+
+        Assert.False(sent);
+        Assert.DoesNotContain(caller.Calls, c => c.Method == InterconnectMethods.SendNavigationCommand);
+    }
+
+    [Fact]
+    public async Task PlatformStatus_SupportedMethodsBecomeTheCapabilityBaseline()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.GetPlatformStatus
+                ? new JsonObject
+                {
+                    ["hostVersion"] = "1.0.0.100",
+                    ["supportedMethods"] = new JsonArray(
+                        InterconnectMethods.Ping,
+                        InterconnectMethods.OpenNativePanel,
+                        InterconnectMethods.ListDevices),
+                }
+                : null,
+        };
+        var client = new InterconnectClient(caller);
+
+        // 未取到方法集前不拦截。
+        Assert.True(client.IsHostImplemented(InterconnectMethods.RequestHotspot));
+
+        var status = await client.GetPlatformStatusAsync();
+
+        Assert.Equal("1.0.0.100", status.HostVersion);
+        Assert.Equal(3, status.SupportedMethods.Count);
+        Assert.True(client.IsHostImplemented(InterconnectMethods.OpenNativePanel));
+        Assert.False(client.IsHostImplemented(InterconnectMethods.RequestHotspot));
+        Assert.Equal(3, client.HostImplementedMethods?.Count);
+    }
+
+    [Fact]
+    public async Task MethodNotFound_IsLearnedIntoTheBaseline()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.GetPlatformStatus
+                ? new JsonObject
+                {
+                    ["supportedMethods"] = new JsonArray(
+                        InterconnectMethods.Ping,
+                        InterconnectMethods.GetPrivateNetworkStatus),
+                }
+                : throw new InterconnectException(
+                    InterconnectErrors.MethodNotFound, "Method not found: " + method),
+        };
+        var client = new InterconnectClient(caller);
+
+        await client.GetPlatformStatusAsync();
+        Assert.True(client.IsHostImplemented(InterconnectMethods.GetPrivateNetworkStatus));
+
+        // 第一次按宿主自报去调，端点回 -32601 → 返回 null 并记进基线。
+        Assert.Null(await client.GetPrivateNetworkStatusAsync());
+        Assert.False(client.IsHostImplemented(InterconnectMethods.GetPrivateNetworkStatus));
+
+        // 第二次不再发往返。
+        var callsBefore = caller.Calls.Count(c => c.Method == InterconnectMethods.GetPrivateNetworkStatus);
+        Assert.Null(await client.GetPrivateNetworkStatusAsync());
+        Assert.Equal(callsBefore, caller.Calls.Count(c => c.Method == InterconnectMethods.GetPrivateNetworkStatus));
+    }
+
+    [Fact]
+    public async Task OpenNativePanel_SendsPanelAndDeviceId()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.OpenNativePanel
+                ? new JsonObject
+                {
+                    ["accepted"] = false,
+                    ["operationId"] = "open-native-panel-1",
+                    ["reason"] = "Unknown panel type: padExtension",
+                }
+                : null,
+        };
+        var client = new InterconnectClient(caller);
+
+        var receipt = await client.OpenNativePanelAsync("padExtension", "10001");
+
+        var call = Assert.Single(caller.Calls);
+        Assert.Equal(InterconnectMethods.OpenNativePanel, call.Method);
+        Assert.Equal("padExtension", call.Parameters?["panel"]?.GetValue<string>());
+        Assert.Equal("00010001", call.Parameters?["deviceId"]?.GetValue<string>());
+        Assert.False(receipt?.Accepted);
+        Assert.Equal("open-native-panel-1", receipt?.OperationId);
+    }
+
+    [Fact]
     public void TransferArrived_IsDecodedAndRaised()
     {
         var client = new InterconnectClient(new FakeCaller { Responder = (_, _) => null });

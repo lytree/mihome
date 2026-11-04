@@ -21,3 +21,6 @@ miot-spec-cache/
 
 # 逆向分析资料（第三方二进制，勿提交）
 _re/
+
+# 随包原生互联运行时（小米第三方二进制，勿提交；放到 runtime/native-interconnect/win32 即可随产物分发）
+runtime/native-interconnect/

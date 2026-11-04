@@ -23,12 +23,18 @@ public sealed record NativeHostLocation(string Path, string Source)
 }
 
 /// <summary>
-/// 定位 HC 原生宿主 <c>MiPcContinuity.exe</c>：显式配置 → 注册表 App Paths → 标准安装目录扫描。
+/// 定位 HC 原生宿主 <c>MiPcContinuity.exe</c>：显式配置 → 随包目录 → 注册表 App Paths → 标准安装目录扫描。
 /// 全部基于 BCL，保持跨平台可构建（非 Windows 只做路径存在性判断）。
 /// </summary>
 public static class NativeHostLocator
 {
     public const string ExeName = "MiPcContinuity.exe";
+
+    /// <summary>随包布局：产物目录下的 <c>native-interconnect\win32\</c>（由 Desktop csproj 复制）。</summary>
+    private const string BundledRelativePath = @"native-interconnect\win32\" + ExeName;
+
+    /// <summary>仓库布局：<c>&lt;repo&gt;/runtime/native-interconnect/win32/</c>（开发期向上找）。</summary>
+    private const string RepoBundledRelativePath = @"runtime\native-interconnect\win32\" + ExeName;
 
     private const string RelativeWindowHost =
         @"resources\native-interconnect\win32\" + ExeName;
@@ -47,6 +53,12 @@ public static class NativeHostLocator
         if (configured is not null)
         {
             return configured;
+        }
+
+        var bundled = FromBundledDirectory();
+        if (bundled is not null)
+        {
+            return bundled;
         }
 
         var registry = FromAppPaths();
@@ -149,6 +161,35 @@ public static class NativeHostLocator
         {
             var exe = FindInDirectory(path);
             return exe is null ? null : new NativeHostLocation(exe, "配置");
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 随包宿主：先看产物目录下的 <c>native-interconnect\win32\</c>，再从产物目录往上找
+    /// <c>&lt;repo&gt;/runtime/native-interconnect/win32</c>（开发期直接 dotnet run 时命中）。
+    /// </summary>
+    public static NativeHostLocation? FromBundledDirectory(string? baseDirectory = null)
+    {
+        var root = baseDirectory ?? AppContext.BaseDirectory;
+        if (!string.IsNullOrWhiteSpace(root))
+        {
+            var direct = System.IO.Path.Combine(root, BundledRelativePath);
+            if (System.IO.File.Exists(direct))
+            {
+                return new NativeHostLocation(direct, "随包");
+            }
+        }
+
+        var directory = new DirectoryInfo(root ?? string.Empty);
+        for (var depth = 0; depth < 8 && directory is not null; depth++, directory = directory.Parent)
+        {
+            var candidate = System.IO.Path.Combine(directory.FullName, RepoBundledRelativePath);
+            if (System.IO.File.Exists(candidate))
+            {
+                return new NativeHostLocation(candidate, "随包（仓库 runtime/）");
+            }
         }
 
         return null;

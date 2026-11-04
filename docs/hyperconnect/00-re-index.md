@@ -11,7 +11,6 @@
 > 同日又从安装目录**复制补入** `MiSmartShareDLL.dll`（5,739,608 B）并完成 IDA 全量反编译，
 > 现合计 **8,650 文件 / 1,056.32 MB**（逐子树核对见 §0.1 与 §0.4）。旧版的 `02-js`（模块树）与
 > `07-data` 的 IPC JSON 在本批次**未重建**（源目录与现有工具集里都没有对应的还原脚本/产物），相关段落已标「待验证」。
-> 统一入口见 [`../xiaomipcmanager/00-assets-index.md`](../xiaomipcmanager/00-assets-index.md)。
 
 ## 0.1 目录
 

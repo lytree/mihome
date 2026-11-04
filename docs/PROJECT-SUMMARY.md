@@ -15,12 +15,12 @@
 | 产品线 | 范围 | 落地路径 |
 | --- | --- | --- |
 | **米家设备控制** | 扫码登录、设备目录与控制、场景、定时、耗材、推送、局域网/中枢网关、BLE、CLI/MCP/桌面端形态、托盘/挂件/小爱语音 | `MiHome.Core` → CLI / MCP / Desktop |
-| **设备互联** | 小米互传、妙享桌面、设备互联、跨设备剪贴板（**4 项**，2026-11-04 收敛）；屏幕扩展因驱动层崩溃风险移出；屏幕镜像/键鼠共享随电脑管家整栈移除；平板协同/接续/通知镜像/低电量通知/耳机通话/NFC/相机/SMB 自 2026-11-03 收敛，仅留协议层逆向证据 | `MiHome.Interconnect`（契约）→ `MiHome.Desktop` 的互联分区（界面） |
+| **设备互联** | 小米互传、妙享桌面、设备互联、跨设备剪贴板（**4 项**，2026-11-04 收敛）；屏幕扩展因驱动层崩溃风险移出；屏幕镜像/键鼠共享整栈移除；平板协同/接续/通知镜像/低电量通知/耳机通话/NFC/相机/SMB 自 2026-11-03 收敛 | `MiHome.Interconnect`（契约）→ `MiHome.Desktop` 的互联分区（界面） |
 
-明确不做：电脑管家系统工具（清理/驱动/壁纸…）、`onetrack` 埋点、`xpmcli` 服务端工具、
+明确不做：系统工具（清理/驱动/壁纸…）、`onetrack` 埋点、
 miclaw Agent 平台（≈900 个 TS 模块）、原生编解码重写（H.264/私有传输一律经原生宿主）、
 互联 4 项之外的 11 项（平板协同/应用接续/通知镜像/低电量通知/耳机与通话协作/NFC/分布式相机/SMB 自 2026-11-03 收敛；
-屏幕扩展自 2026-11-04 移出，驱动层崩溃风险优先；屏幕镜像/键鼠共享自 2026-11-04 随电脑管家栈整栈移除）。
+屏幕扩展自 2026-11-04 移出，驱动层崩溃风险优先；屏幕镜像/键鼠共享自 2026-11-04 整栈移除）。
 
 许可证：**GPL-3.0**（Cloud 层与 MCP 衍生自 GPL 项目，不可改 MIT）。
 
@@ -34,14 +34,13 @@ MiHome/
 ├─ README.md                 项目主文档（功能、用法、实现要点、测试、CI、设计取舍）
 ├─ MiHome.sln                进 sln：Core / Cli / Ble / Mcp / Interconnect / Tests
 ├─ Directory.Build.props     版本参考（真实版本以 tag 为准）
-├─ docs/                     三套逆向/设计文档（见 §3）
+├─ docs/                     互联逆向与重写文档（见 §3）
 ├─ src/                      6 个项目（见 §4）
 ├─ tests/MiHome.Tests        xUnit，550 个用例
 ├─ tools/MiHomeDataGen.cs    数据表生成脚本（.NET 10 file-based app，不进 sln）
 ├─ .github/workflows         ci.yml / release.yml
 └─ _re/                      本地逆向工作区（gitignore，不入库）
-   └─ XiaomiPCManager/       6.0.0.39 快照 4410 文件、21 个托管工程、28 份字符串、71 个 IDA 目标、差异/静态/动态 CSV、21 个工具
-      （2026-11-04 已从 `E:\decompile` 复制重建 `_re/HyperConnect/2.0.3.566/`，并从安装目录补入 `MiSmartShareDLL.dll`：8,650 文件 / 1,056.32 MB；资产归属与重启方式见 docs/xiaomipcmanager/00-assets-index.md）
+   └─ HyperConnect/2.0.3.566/  8,650 文件 / 1,056.32 MB；资产索引见 docs/hyperconnect/00-re-index.md
 ```
 
 不进 sln 的 Windows 专用工程：`MiHome.Desktop`（设备控制 + 设备互联合并后的单一应用；`net10.0-windows` + XAML 编译器仅 Windows，
@@ -49,9 +48,9 @@ MiHome/
 
 ---
 
-## 3. 文档地图（docs/，共 43 篇）
+## 3. 文档地图（docs/，共 17 篇）
 
-### 3.1 docs/hyperconnect/（14 篇）— HyperConnect 2.0.3.566 逆向 + WinUI3 重写
+### 3.1 docs/hyperconnect/（15 篇）— HyperConnect 2.0.3.566 逆向 + WinUI3 重写
 
 | 文档 | 主题 |
 | --- | --- |
@@ -70,60 +69,9 @@ MiHome/
 | 11-fluent2-ui.md | Fluent 2 界面适配：主题令牌、Mica + NavigationView 外壳 |
 | generated/ipc-channels.md | 647 条 IPC 通道全量清单（脚本生成） |
 
-### 3.2 docs/micontinuity/（6 篇）— 两家互联能力**合并设计**（MiContinuity，只设计不含实现）
-
-| 文档 | 主题 |
-| --- | --- |
-| README.md | 合并可行性结论：两套协议语义同构（`{id,method,params}` 三件套），差异在外层编码/会话/命名/并发 |
-| 01-features.md | 合并能力矩阵、统一设备模型、能力分级（核心/扩展/PC 独有/HC 独有） |
-| 02-protocol.md | 双后端架构、统一 `continuity.*` 方法面、事件/错误归一化、Thrift 最小编解码 |
-| 03-architecture.md | WinUI 3 + XAML/MVVM 分层、双后端会话、HWND 嵌入适配 |
-| 04-roadmap.md | 里程碑、测试策略、风险与未决项 |
-| 05-gap-vs-pcmanager.md | 实现缺口核对：261 个 `smartshare.*` 中已登记 248（95%），逐域明细与证据分级 |
-
-能力互补结论（符号级证据）：HC 独有 SharedDesktop(0→109)/RecentApps(0→50)；PC 独有（HC 编译期裁掉）
-耳机(462→0)、通话(71→0)、NFC(41→0)、分布式相机(40→0)、Miracast 接收(409→4)、平板协同(210→12)、SMB(7→0)。
-
-### 3.3 docs/xiaomipcmanager/（13 篇）— 电脑管家 6.0.0.39 逆向 + 与 HC 差异对照
-
-| 文档 | 主题 |
-| --- | --- |
-| [00-assets-index.md](xiaomipcmanager/00-assets-index.md) | **反编译资产唯一入口**：`_re/` 分层与体积、**六项**互联能力→资产映射、三套文档的有效/过时判定 |
-| README.md | 采集信息、产物索引（`_re/XiaomiPCManager/`）、结论速览、复现命令、A/B/C 证据分级 |
-| 01-architecture.md | 进程/组件/技术栈（.NET 8 WPF + WebView2 React）、命名管道拓扑 |
-| 02-native-stack.md | `MiSmartShare\` 原生栈清单与 HC 同名对照（micont_rtm 5.1.231.10 vs 6.0.456.10） |
-| 03-smartshare-rpc.md | **Thrift over 命名管道契约**：`smartshare.*` 273 方法 / 36 域、回调与事件 |
-| 04-modules-and-ui.md | 托管程序集、WPF/WinUI/Web 三层 UI、svrc 服务模块、独立子进程 |
-| 05-diff-vs-hyperconnect.md | 两端差异总表：二进制、协议、能力矩阵、产品形态 |
-| 06-summary-report.md | 本轮总结：方法/证据分级、四层差异分类、未决项 |
-| 07-verification-plan.md | 7 条未决项验证计划、运行期证据账（R-1～R-21） |
-| 08-v1-v2-execution-report.md | V1/V2 执行报告：驱动来源收敛（电脑管家是扩展屏唯一实现方；扩展屏自 2026-11-04 移出范围，证据保留）、`mi_pc_iot_thrift` 判孤儿端点 |
-| 09-v5-v6-v7-execution-report.md | V5/V6/V7 收口：入站方法面 26/27 一致、params 覆盖 177/273、xpmcli 21 条命令 |
-| [04a-ida-reverse-engineering-status.md](xiaomipcmanager/04a-ida-reverse-engineering-status.md) | IDA 反编译历史状态（2026-11-02；现 `03-ida/` 已产出 71 个目标） |
-| 10-login-chain.md | 登录链完整还原（SSO → token → 互联鉴权） |
-
-核心结论：两者是**同一原生引擎上的两套产品外壳**（源码根目录不同、同族独立构建）；
-文件级几乎零共享（同路径同内容 0 个）；HC 专做互传+共享桌面+接续+剪贴板+网络协同，裁掉了外设/媒体协作域。
-
-### 3.4 docs/interconnect-protocol/（8 篇 + 1 CSV；**历史副本**）— 协议与功能项汇总（两栈对照）
-
-| 文档 | 主题 |
-| --- | --- |
-| 00-artifact-inventory.md | **资料总目录**：5 个来源（`E:\decompile\HyperConnect-2.0.3.566`、`E:\decompile\hyperconnect`、`E:\decompile\MiSmartShare`、`_re`、实机安装目录）共 ~4.7 GB；原始二进制清单（HC 85 / PC 131 / 托管 60）与版本；反编译源码统计（C 伪代码 1595 万行、C# 464 K 行）；两栈同族模块版本矩阵；覆盖度与缺口；查阅速查；工具链与复现 |
-| README.md | 两栈定位与协议分层全景、证据分级、资料清单与规模、与既有文档的关系 |
-| 01-hyperconnect-rpc.md | **HC 协议面（A 级为主）**：端点构造、4B 大端帧、`system.handshake`、超时常量表、50 个 RPC 方法全表、31 个事件全表、12 个错误码与文本映射、MiService Protobuf 旁路、140 条互联 IPC、深链与宿主拉起链 |
-| 02-smartshare-native.md | **PC 协议面（B 级为主）**：Thrift 宿主（`xpm2_mi_smart_share_host_thrift_v1` + 3 个 Thrift 方法 + `ClientCallbackManager`）、316 条 `smartshare.*` 分域全表、129 个原生导出能力面、84 个业务编译单元、28 个屏幕共享消息处理器、`midata.wps.*` / `midrop.sharedata.*` Protobuf、底座库能力 |
-| 02a-smartshare-methods.md | 附录：`smartshare.*` 全量 316 条逐条清单（265 方法 + 31 事件 + 20 命名空间，脚本生成） |
-| 03-feature-matrix.md | **功能项矩阵**：15 个域的 HC×PC 逐项对照（含语义差异）、只接 HC 能做的 11 个域 / 必须接 PC 的 18 个域、语义冲突点与实现建议 |
-| 04-overlap-analysis.md | **重叠/特有判定**：98 个功能项逐项归属（脚本双向校验 0 遗漏），重叠 35（等价 14 + 有差异 21）、HC 特有 17、PC 特有 43、不做 3；方法级重叠率 HC 74% / PC 29%；按域分布、三类适配、三个语义陷阱、三条落地路径 |
-| 05-feature-checklist.md + .csv | **实现清单主表**：98 项编号 F01–F98，含归属/建议优先级（P0 32、P1 22、P2 41、P3 3）/两侧证据；CSV 带 BOM 可直接勾选 |
-
-与既有文档的分工：`hyperconnect/03` 讲 HC 契约细节，`xiaomipcmanager/03` 讲 PC 怎么连，
-`micontinuity/02` 讲双后端怎么合并；本目录提供**两栈协议与功能的全集清单**，是上述三者的数据源。
-
-> **2026-11-03 状态**：本目录按 2026-10-31 口径（`smartshare.*` 316 条含事件/命名空间）编写，
-> 与现行 273 方法口径不同；资产索引与现行契约入口已由
-> [`xiaomipcmanager/00-assets-index.md`](xiaomipcmanager/00-assets-index.md) 接管，本目录降级为历史副本（内容保留）。
+> **2026-11-04 收敛**：与旧 Thrift 栈 / 电脑管家相关的三套文档（`docs/micontinuity/`、`docs/interconnect-protocol/`、
+> `docs/xiaomipcmanager/`）已整体删除；`docs/` 只保留 HyperConnect 相关的逆向与重写文档，
+> 以及 `docs/desktop-merge/`（项目合并记录）。
 
 ---
 
@@ -170,7 +118,7 @@ MiHome/
 | **MiHome.Mcp** | 手写 JSON-RPC 2.0 over stdio；16 个工具；本地优先可选；中枢失败原因缓存 |
 | **MiHome.Desktop** | `DeviceHub` 缝合云客户端+路由+规格+场景；规格驱动渲染；趋势曲线（JSONL 采样 + 等宽分桶 + CSV 导出）；自动化规则（属性/定时触发 + 动作链 + Webhook）；托盘（Shell_NotifyIcon）、小爱语音（execute-text-directive/play-text）、本地定时（20s 比对、超 3 分钟不补）、更新检测（GitHub Releases） |
 | **MiHome.Interconnect** | 4B 大端帧 + UTF-8 JSON（16 MiB 上限）；握手 `system.handshake` v1.0.0；超时按方法类查表（query 15s/command 30s/task 60s）；文件互传按 FileAdapter 实测形状（deviceId 8 位小写 hex、`count/transfers`、`accept`、taskId↔operationId 归一化）；剪贴板开关回读策略 |
-| **MiHome.Desktop（互联分区）** | 6 个互联页（概览/设备互联/互联设备/文件互传/妙享桌面/跨设备剪贴板）；Fluent 2 令牌；投屏 HWND 嵌入（MiScreenShare.exe → SetParent）；单一 HC 会话（InterconnectSession）；设置页内嵌纯 HC 精简版互联区块。屏幕扩展已移出范围（2026-11-04），屏幕镜像 / 键鼠共享随电脑管家栈整栈移除 |
+| **MiHome.Desktop（互联分区）** | 6 个互联页（概览/设备互联/互联设备/文件互传/妙享桌面/跨设备剪贴板）；Fluent 2 令牌；投屏 HWND 嵌入（MiScreenShare.exe → SetParent）；单一 HC 会话（InterconnectSession）；设置页内嵌纯 HC 精简版互联区块。屏幕扩展已移出范围（2026-11-04），屏幕镜像 / 键鼠共享整栈移除 |
 
 ### 4.3 测试（tests/MiHome.Tests，550 用例）
 
@@ -221,14 +169,6 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 不提供进程内 Mock（找不到原生宿主时保持未连接）。③ MiService 登录通知已由 `MiServicePipeClient` +
 `MiServiceAccountBridge` 接入（账号态单向通知系统侧）。
 
-### 5.3 电脑管家侧（Thrift，2026-11-04 整栈移除）
-
-- 历史事实：`MiSmartShareHost.exe` 是 Thrift 服务端（`xpm2_mi_smart_share_host_thrift_v1`）；
-  外层 `InvokeJson(method, requestJson)`、内层 `{jsonrpc, method, params, id}`；`smartshare.*` 273 方法 / 36 域
-- **现状**：`MiHome.Interconnect/SmartShare/`、`SmartShareSession`、`build/smartshare-assets.proj` 与相关测试
-  已于 2026-11-04 全部删除；产品只依赖 HyperConnect，屏幕镜像 / 键鼠共享随之移出范围
-- 逆向结论只作为历史证据保留在 `docs/xiaomipcmanager/`，不再有可执行代码
-
 ---
 
 ## 6. 服务依赖
@@ -247,7 +187,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 | 依赖 | 角色 | 探测/回落 |
 | --- | --- | --- |
-| `MiPcContinuity.exe`（HyperConnect） | 互联原生宿主（握手成 `continuity-runtime`） | `NativeHostLocator` 两级回落：设置显式配置 → App Paths 注册表 → 标准安装目录扫描（2026-11-04 去掉电脑管家 `InstallPath`） |
+| `MiPcContinuity.exe`（HyperConnect） | 互联原生宿主（握手成 `continuity-runtime`） | `NativeHostLocator` 四级：设置显式配置 → 随包 `native-interconnect\win32`（仓库 `runtime/`，git 忽略）→ App Paths 注册表 → 标准安装目录扫描 |
 | `MiScreenShare.exe` | 投屏画面渲染 | HWND 嵌入（libmirror.dll 只有 C++ 修饰名导出） |
 | `micont_service`（Windows 服务） | 原生栈拉起 | 私有协议，不重写 |
 
@@ -273,10 +213,8 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 ### 6.5 发布产物中的互联资产
 
-发布包**不包含** `desktop/smartshare/`：**2026-11-04 整栈移除**电脑管家 `MiSmartShareHost.exe` 及其
-Thrift 宿主依赖（`MiHomeBundleSmartShare` / `_CopySmartShareRuntime` / `build/smartshare-assets.proj` /
-`build.cs --bundle-smartshare` 全部删除），也没有对应的自检脚本。设备互联只依赖本机安装的
-小米互联服务（HyperConnect）；找不到原生宿主时界面保持未连接并显示原因（不回退进程内 Mock）。
+发布包只带托管程序集，**不含任何原生宿主或 sidecar**：互联只依赖本机安装的小米互联服务（HyperConnect）；
+找不到原生宿主时界面保持未连接并显示原因（不回退进程内 Mock）。
 
 ---
 
@@ -296,11 +234,6 @@ Thrift 宿主依赖（`MiHomeBundleSmartShare` / `_CopySmartShareRuntime` / `bui
 
 - 项目主文档 / 用法 / API：`README.md`
 - 仓库约定 / 产品线判定：`AGENTS.md`
-- 互联协议权威文档：`docs/hyperconnect/03-interconnect-rpc.md`（JSON-RPC 契约）；
-  `docs/xiaomipcmanager/03-smartshare-rpc.md`（Thrift 契约，**历史资料，栈已于 2026-11-04 移除**）
-- **协议与功能项全集**（方法/事件/错误码/能力导出/功能矩阵，两栈对照）：
-  `docs/interconnect-protocol/`
+- 互联协议权威文档：`docs/hyperconnect/03-interconnect-rpc.md`（JSON-RPC 契约）
 - 通道全景：`docs/hyperconnect/07-comm-channels.md` + `10-comm-and-ui-spec.md`
-- 合并设计（未实现）：`docs/micontinuity/`
-- 逆向复现工具：`_re/HyperConnect/2.0.3.566/06-tools/`（extract.js / inventory.js / hex.js / strings.py / ida_batch.py / ida_decompile.py / run_ida_batch.sh / test_hdr.js；旧册的 split_bundle / extract_ipc / run_stage_* 已不在工具集，待验证）、
-  `_re/XiaomiPCManager/06-tools/`（inventory / compare_files / strings）
+- 逆向复现工具：`_re/HyperConnect/2.0.3.566/06-tools/`（extract.js / inventory.js / hex.js / strings.py / ida_batch.py / ida_decompile.py / run_ida_batch.sh / test_hdr.js；旧册的 split_bundle / extract_ipc / run_stage_* 已不在工具集，待验证）

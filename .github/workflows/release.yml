@@ -198,11 +198,11 @@ jobs:
           - .NET 10 桌面运行时
           - Windows App Runtime 2.6
 
-          设备互联 / 妙享桌面 / 屏幕镜像 / Miracast：
+          设备互联 / 妙享桌面：
           - H.264、Miracast RTSP 等原生编解码与传输不随本包分发；
-            需要另行安装「小米互联服务 HyperConnect」或「小米电脑管家」。
-          - 应用启动后自动探测其原生宿主；未安装时回退到进程内服务，
-            界面仍可操作，但不会真正连接设备或显示投屏画面。
+            需要另行安装「小米互联服务 HyperConnect」（MiPcContinuity.exe）。
+          - 应用启动后自动探测其原生宿主；未安装时界面保持未连接并显示原因，
+            不提供演示数据，也不会真正连接设备或显示投屏画面。
           EOF
 
           desktop_name="mihome-desktop-${VERSION}-win-x64"

@@ -1,6 +1,6 @@
 # 11. Fluent 2 界面适配（WinUI 3）
 
-本文件记录 `src/MiHome.Desktop` 从「复刻电脑管家深色皮肤」改成 **Fluent 2（Windows 11 设计语言）**
+本文件记录 `src/MiHome.Desktop` 从旧深色皮肤改成 **Fluent 2（Windows 11 设计语言）**
 的那一层改动，以及验证方式。协议与业务语义没有变化（`MiHome.Interconnect` 未改动）。
 
 ---
@@ -92,7 +92,7 @@ HighContrast 一套全部落到 `SystemColor*`（`WindowColor` / `WindowTextColo
 | 编译 | `dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj` | 0 警告 0 错误 |
 | 启动 | 直接运行 `MiHome.HyperConnect.exe`（非打包 + 自带 WindowsAppSDK） | 窗口正常，Mica / 主题字典 / NavigationView 生效 |
 | 页间切换 | UI Automation 依次选择「屏幕扩展 / 跨设备剪贴板 / 设置」（2026-11-04 前记录；屏幕扩展分区现已下架） | 三次切换均成功，进程存活，`%LOCALAPPDATA%\MiHome.HyperConnect\crash.log` 未新增 |
-| 回归 | `MiHome.Interconnect` 未改动；`SmartShare*` 相关测试不涉及 UI | 未跑（改动不触及协议层） |
+| 回归 | `MiHome.Interconnect` 未改动 | 未跑（改动不触及协议层） |
 
 > 运行态截图见提交说明，不随仓库提交。
 
@@ -111,33 +111,3 @@ HighContrast 一套全部落到 `SystemColor*`（`WindowColor` / `WindowTextColo
 | 主题手动切换 | 设置页「外观」：跟随系统 / 浅色 / 深色；写入 `settings.json` 并即时刷新标题栏 | `SettingsService.ThemeMode`、`SettingsViewModel.ThemeIndex`、`MainWindow.ApplyThemePreference` |
 | 设备面板按类型呈现 | 手机 / 平板各自示意图与快捷能力入口；无设备时显示空状态与扫码按钮 | `DevicePanelControl.xaml` |
 | 扫码添加可见 | 设备页顶部出现扫码卡片（二维码内容 / 状态 / 取消 / 重新生成） | `DevicesPage.xaml` |
-
-## 11.6 与电脑管家 6.0.0.39 的比对：本轮补齐与保留缺口
-
-比对口径：只对齐**保留的 6 项互联能力**（设备互联 / 小米互传 / 妙享桌面 / 屏幕镜像 / 键鼠共享 / 跨设备剪贴板；屏幕扩展自 2026-11-04 移出，不再有对照项），
-系统工具与 Agent 平台不在范围内（见 `AGENTS.md`）。
-
-- 电脑管家侧证据：`_re/XiaomiPCManager/01-managed/XiaomiPCManager` 的 `PhoneDevicePage` / `PadDevicePage`、
-  `PhoneDeviceViewModel` / `PadDeviceViewModel`、`SmartShareService.cs`（`padshare.*` / `desktop.*` / `relayBox.*` 调用点）。
-- 其余页面项（设备互联开关、互传、妙享桌面、键鼠共享、剪贴板）已在 [10-comm-and-ui-spec.md](10-comm-and-ui-spec.md) §10.5 逐项对照，未发现新的缺失。
-
-| 能力 | 电脑管家 6.0.0.39 | 本轮前 | 本轮处理 |
-| --- | --- | --- | --- |
-| 屏幕镜像（平板） | `PadDevicePage` 的「镜像」：`padshare.coop.dropToPad(projectStatus=Clone)` + `castExit` | 误用手机共享桌面（`desktop.open`），与「妙享桌面」重复 | **重建** `MirrorViewModel` + `MirrorPage`，改走 `padshare.coop` Clone，并回写控制栏 / 比例 / 音频 |
-| 屏幕扩展（**2026-11-04 移出范围**，本行为历史对照） | `PadDevicePage` 的「扩展」：`projectStatus=Extend` | 有实现，但页面把「镜像 / 扩展 / 单屏」混在一个下拉，默认还是「单屏」 | ~~默认 `Extend`，页面只保留「开始扩展 / 停止扩展」~~（随移出取消；依赖 UMDF/IddCx 驱动，存在电脑崩溃风险） |
-| 设备详情动作 | 手机：响铃 + 打开桌面；平板：镜像 / 扩展 / 键鼠共享 | 设备面板只有「设为常用 / 响铃 / 设置」 | 手机 / 平板分别给出快捷能力入口；补充「停止响铃」 |
-| 扫码添加 | 独立扫码窗口（二维码 + 状态流） | VM 已有 `requestAddDeviceQr` / 状态事件，但**没有界面** | 设备页顶部扫码卡片（内容 / 状态 / 取消 / 重新生成） |
-| 设备电量 / 在线态 | `deviceInfo.getDeviceBatteryLevel` + `phoneBatteryLevelResult` 事件 | 设备卡片只显示在线态，无电量 | `SmartShareDevice` 增加 `BatteryText` / `OnlineText`，镜像页与能力页展示电量 |
-
-**仍保留的缺口（有意不做或超出可验证范围）**：
-
-| 项 | 原因 |
-| --- | --- |
-| 电视 / 车机 / 耳机设备子页 | 保留范围只到手机 / 平板；耳机、通话、NFC、相机、SMB 按 `AGENTS.md` 不在本次界面范围 |
-| 最近应用接续列表 | 06 文档阶段六已明确下线（契约保留、不展示） |
-| 真实二维码图像渲染 | 原生返回 `kind=text|image`；当前按文本内容展示，图像分支显示占位提示，不引入二维码绘制依赖 |
-| 扩展屏驱动安装（**2026-11-04 移出范围，仅存证据**） | 驱动由电脑管家安装器建立，重写不负责安装；且加载/依赖 UMDF/IddCx 虚拟显示驱动存在电脑崩溃风险，本项目不承担、暂不考虑（`docs/xiaomipcmanager/08` 已收敛） |
-| 平板镜像的 PC 侧画面预览 | 镜像方向是「电脑 → 平板」，PC 端不需要嵌入画面；平板端渲染由原生宿主负责 |
-
-> 验证：`dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Debug -p:Platform=x64` 0 警告 0 错误；
-> UI Automation 依次切换 9 个导航页（含新增「屏幕镜像」「设置」「跨设备剪贴板」），进程存活、`crash.log` 无新增。

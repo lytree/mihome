@@ -13,15 +13,9 @@
 > SHA-256 一致）并完成 IDA 全量反编译（26 226 函数），现合计 **8,650 文件 / 1,056.32 MB**
 > （逐子树核对见 [00-re-index.md](00-re-index.md) §0.4.1）。
 > 旧版的 `02-js`（模块树）与 `07-data/ipc-channels-*.json` **本批次未重建**，相关引用已标「待验证」。
-> 资产归属与统一入口见
-> [`../xiaomipcmanager/00-assets-index.md`](../xiaomipcmanager/00-assets-index.md)。
 
-> **同一原生引擎的另一副外壳**：小米电脑管家 6.0.0.39（`C:\Program Files\MI\XiaomiPCManager\6.0.0.39`）
-> 用的是同一套 `micont_rtm.dll` / `micontinuity_sdk.dll` / `MiSmartShareDLL.dll`（更早的构建 `5.1.231.10`），
-> 但互联协议是 **Apache Thrift over 命名管道**，方法面 273 个 `smartshare.*`（vs 本文的
-> **76 条 `interconnect.*` 字符串 / 45 个方法·事件名**，2026-11-04 实测复核）。
-> 逐层差异与「HyperConnect 裁掉了哪些互联能力」见
-> [`../xiaomipcmanager/05-diff-vs-hyperconnect.md`](../xiaomipcmanager/05-diff-vs-hyperconnect.md)。
+> **互联侧只有这一套原生栈**：契约面是 **76 条 `interconnect.*` 字符串 / 45 个方法·事件名**
+> （2026-11-04 实测复核），实现落在 `MiPcContinuity.exe` 与它加载的 `micont_*` / `MiSmartShareDLL.dll`。
 
 ## 文档索引
 
@@ -37,7 +31,7 @@
 | [07-comm-channels.md](07-comm-channels.md) | **通讯通道总览**：IPC / JSON-RPC 管道 / MiService SSO 管道 / 单实例 argv TCP / continuity A2A / 本机 HTTP / 原生栈 / URL 深链，逐条给端点、帧、认证、降级规则 |
 | [08-native-host-and-mirror.md](08-native-host-and-mirror.md) | **原生宿主接入与画面投屏**：C# 作 RPC 服务端拉起 `MiPcContinuity.exe`、宿主定位三级回落、探针实测结果、`MiScreenShare.exe` 窗口嵌入与 airspace 限制 |
 | [09-file-transfer.md](09-file-transfer.md) | **文件互传真实编解码**：`FileAdapter` 1.2.0.34 探针证据、真实请求/响应/事件形状、deviceId 十六进制规则、`accept` 字段、`fileType` 推断、未实现方法与已知缺口 |
-| [10-comm-and-ui-spec.md](10-comm-and-ui-spec.md) | **通讯 × 界面功能格式规范**：三条在用通道（IPC 原版对照 / interconnect JSON-RPC / 电脑管家 Thrift）的帧与超时、逐页逐控件的方法与载荷矩阵、MiService 登录通知与 Mi Service GATT 两条同名通道、字段与降级约定 |
+| [10-comm-and-ui-spec.md](10-comm-and-ui-spec.md) | **通讯 × 界面功能格式规范**：在用通道（IPC 原版对照 / interconnect JSON-RPC）的帧与超时、逐页逐控件的方法与载荷矩阵、MiService 登录通知与 Mi Service GATT 两条同名通道、字段与降级约定 |
 | [11-fluent2-ui.md](11-fluent2-ui.md) | **Fluent 2 界面适配**：主题令牌（Light/Dark/HighContrast）、Mica + `NavigationView` 外壳、字体层级与卡片规范、页间映射、构建与运行验证、后续可选项 |
 | [generated/ipc-channels.md](generated/ipc-channels.md) | 647 条 IPC 通道全量清单（脚本生成） |
 

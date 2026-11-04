@@ -91,6 +91,7 @@ public static class InterconnectMethods
     public const string OpenRecentApp = "interconnect.openRecentApp";
     public const string DisconnectRecentApp = "interconnect.disconnectRecentApp";
     public const string SetFeatureSetting = "interconnect.setFeatureSetting";
+    public const string OpenNativePanel = "interconnect.openNativePanel";
     public const string RequestHotspot = "interconnect.requestHotspot";
     public const string DisconnectHotspot = "interconnect.disconnectHotspot";
     public const string EnableHotspotAutoConnect = "interconnect.enableHotspotAutoConnect";
@@ -116,6 +117,43 @@ public static class InterconnectMethods
     private static readonly HashSet<string> TaskMethods = new(StringComparer.Ordinal)
     {
         CheckUpdate, SubmitFeedback,
+    };
+
+    /// <summary>
+    /// 实测基线：HC 2.0.3.566（宿主 <c>MiPcContinuity</c> 1.0.0.100，2026-11-04）
+    /// <c>getPlatformStatus.supportedMethods</c> 自报的 31 个方法。
+    /// <para>
+    /// 运行时以宿主自报的 <c>supportedMethods</c> 为准；此集合只作兜底（宿主未上报时）与文档对照，
+    /// 不参与判定"能不能调"——判错会把新版本新增的方法挡掉。
+    /// </para>
+    /// </summary>
+    public static readonly IReadOnlySet<string> HostSupportedBaseline = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Ping, GetPlatformStatus, GetNetworkStatus, GetFeatureSettings, SetFeatureSetting,
+        AcceptPrivacyConsent, WithdrawPrivacyConsent, OpenNativePanel, CheckEnv, GetAccountStatus,
+        SyncAccount, ListDevices, SwitchDevice, RemoveDevice,
+        OpenSharedDesktop, ActivateSharedDesktop, DisconnectSharedDesktop,
+        GetSharedDesktopStatus, GetSharedDesktopFocus,
+        GetRecentApps, OpenRecentApp, DisconnectRecentApp, CheckAppIsValid,
+        OpenFileTransfer, SendFileTransfer, CancelFileTransfer, GetFileTransferStatus,
+        RespondToTransfer, CancelReceiveTransfer, RequestAddDeviceQr, CancelAddDeviceQr,
+    };
+
+    /// <summary>
+    /// 契约里有、但该版本宿主实测回 <c>-32601 Method not found</c> 的方法（2026-11-04 逐个调用验证）。
+    /// <para>
+    /// 这些常量保留是因为它们仍在 HC 的 JS 契约与 IPC 面里；出站调用一律走宽容路径返回 <c>null</c>，
+    /// 由界面显示"宿主未实现"，不当成错误。
+    /// </para>
+    /// </summary>
+    public static readonly IReadOnlySet<string> HostUnimplementedBaseline = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Login, Logout,
+        GetLocationAuthorizationStatus, GetPrivateNetworkStatus, GetHotspotAutoConnectEligibility,
+        RefreshFileTransferDiscovery, SendFileListConfirmed, RespondToHotspotConfirm,
+        SendNavigationCommand, RequestLocationPermission,
+        RequestHotspot, DisconnectHotspot, EnableHotspotAutoConnect,
+        CheckUpdate, SubmitFeedback, GetRemoteScreenAccessStatus,
     };
 
     /// <summary>按 HC 契约返回调用超时（query 15s / command 30s / task 60s）。</summary>
