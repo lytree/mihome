@@ -4,11 +4,22 @@
 在 `MiHome.sln` 基础上用 **C# / WinUI3** 重写落地时的架构决策记录。
 
 逆向产物（asar 解包、JS 模块还原、IDA 反编译、IPC 通道提取）放在仓库根目录的
-`_re/HyperConnect/`，本目录只保留**可读的结论**，不复制二进制与反编译文本。
+`_re/HyperConnect/2.0.3.566/`，本目录只保留**可读的结论**，不复制二进制与反编译文本。
+
+> **2026-11-04 已重建**：`_re/HyperConnect/` 在 2026-11-03 曾从本机缺失，现已从
+> `E:\decompile\hyperconnect`（8,348 文件 / 137.91 MB）与 `E:\decompile\HyperConnect-2.0.3.566`
+> （8,308 文件 / 911.73 MB）**复制**重建到 `_re/HyperConnect/2.0.3.566/`，去重后实测
+> **8,638 文件 / 918.82 MB**；同日又从安装目录**复制补入** `MiSmartShareDLL.dll`（5,739,608 B，
+> SHA-256 一致）并完成 IDA 全量反编译（26 226 函数），现合计 **8,650 文件 / 1,056.32 MB**
+> （逐子树核对见 [00-re-index.md](00-re-index.md) §0.4.1）。
+> 旧版的 `02-js`（模块树）与 `07-data/ipc-channels-*.json` **本批次未重建**，相关引用已标「待验证」。
+> 资产归属与统一入口见
+> [`../xiaomipcmanager/00-assets-index.md`](../xiaomipcmanager/00-assets-index.md)。
 
 > **同一原生引擎的另一副外壳**：小米电脑管家 6.0.0.39（`C:\Program Files\MI\XiaomiPCManager\6.0.0.39`）
 > 用的是同一套 `micont_rtm.dll` / `micontinuity_sdk.dll` / `MiSmartShareDLL.dll`（更早的构建 `5.1.231.10`），
-> 但互联协议是 **Apache Thrift over 命名管道**，方法面 273 个 `smartshare.*`（vs 本文的 50 个 `interconnect.*`）。
+> 但互联协议是 **Apache Thrift over 命名管道**，方法面 273 个 `smartshare.*`（vs 本文的
+> **76 条 `interconnect.*` 字符串 / 45 个方法·事件名**，2026-11-04 实测复核）。
 > 逐层差异与「HyperConnect 裁掉了哪些互联能力」见
 > [`../xiaomipcmanager/05-diff-vs-hyperconnect.md`](../xiaomipcmanager/05-diff-vs-hyperconnect.md)。
 
@@ -16,7 +27,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [00-re-index.md](00-re-index.md) | **反编译资料索引与质量报告**：`_re/HyperConnect/` 目录结构、产物命名、14 个二进制的覆盖度矩阵、复现命令、已知缺口、证据分级 |
+| [00-re-index.md](00-re-index.md) | **反编译资料索引与质量报告**：`_re/HyperConnect/2.0.3.566/` 目录结构、重建核对表、产物命名、二进制覆盖度矩阵（旧批次 14 个口径 + 2026-11-04 批次差异）、复现命令、已知缺口、证据分级 |
 | [01-architecture.md](01-architecture.md) | 进程/组件/技术栈、启动链路、主进程包的职责划分 |
 | [02-native-binaries.md](02-native-binaries.md) | 原生二进制清单与职责、原生宿主启动与重启策略 |
 | [03-interconnect-rpc.md](03-interconnect-rpc.md) | 互联服务 JSON-RPC 契约（管道名/帧格式/握手/方法/事件/错误码/超时） |
@@ -34,7 +45,7 @@
 
 - 目标程序是 **Electron 应用**（`hyperConnect.exe` 213 MB，`resources/app.asar` 94 MB），
   `main` 入口是 `dist-electron/quickLock.js`（快速锁屏窗口），主进程逻辑在 `dist-electron/main.js`。
-- 产品不止"手机互联"：主进程有 **1665 个还原出的 TS 模块**，其中
+- 产品不止"手机互联"：主进程有 **1665 个还原出的 TS 模块**（旧批次 `02-js` 统计，本批次未重建，待验证），其中
   - `packages/interconnect`（30 个模块）＝ 设备互联/文件互传/屏幕协同（**本次重写的核心**）；
   - `packages/engine*`（≈900 个模块）＝ 端侧 AI Agent（miclaw）运行时、工具、技能、MCP；
   - `packages/service`、`packages/infra*`、`packages/telemetry`、`packages/a2a-*` ＝ 会话、存储、遥测、设备间 A2A。
@@ -66,25 +77,28 @@
 
 ## 复现方式
 
-脚本在 `_re/HyperConnect/06-tools/`（无 npm 依赖，只要求 Node 与 PowerShell）；
-产物目录与覆盖度见 [00-re-index.md](00-re-index.md) §0.2 / §0.3，下面的命令与脚本参数一一对应。
+产物已按 `_re/HyperConnect/2.0.3.566/` 重建（2026-11-04，**8,650 文件 / 1,056.32 MB**，见
+[00-re-index.md](00-re-index.md) §0.4.1；含补入的 `MiSmartShareDLL.dll` 与 `MiSmartShareDLL.c`）。
+`06-tools/` 里本批次只有 `extract.js`、`inventory.js`、
+`hex.js`、`strings.py`、`ida_batch.py`、`ida_decompile.py`、`run_ida_batch.sh`、`test_hdr.js`；
+下列旧命令中的 `split_bundle.js`、`extract_ipc.js`、`merge_ipc.js`、`run_stage_a.ps1`、
+`run_stage_b.ps1` **已不存在**，对应产物（`02-js`、`07-data` 的 IPC JSON）本批次也未重建，
+这些命令仅作溯源参考：
 
 ```powershell
-$RE = "f:\Code\Dotnet\MiHome\_re\HyperConnect"
+$RE = "f:\Code\Dotnet\MiHome\_re\HyperConnect\2.0.3.566"
 
-# 1) bundle -> TS 模块树（esbuild 注册表切分，1665 个模块，附带 _modules.json）
+# 1) 缺失脚本：bundle -> TS 模块树（1665 个模块 + _modules.json）
 node "$RE\06-tools\split_bundle.js" "$RE\01-asar\dist-electron\main.js" "$RE\02-js\src-main"
 
-# 2) IPC 通道：按目录各抽一份，再合并（647 条 / 139 个命名空间）
+# 2) 缺失脚本：IPC 通道（647 条 / 139 个命名空间）
 node "$RE\06-tools\extract_ipc.js" "$RE\01-asar" "$RE\07-data\ipc-channels-asar.json"
-node "$RE\06-tools\extract_ipc.js" "$RE\02-js\src-main" "$RE\07-data\ipc-channels-main.json"
-node "$RE\06-tools\extract_ipc.js" "$RE\02-js\src-renderer" "$RE\07-data\ipc-channels-renderer.json"
-node "$RE\06-tools\merge_ipc.js" "$RE\07-data\ipc-channels-asar.json" "$RE\07-data\ipc-channels-main.json" "$RE\07-data\ipc-channels-renderer.json" "$RE\07-data\ipc-channels-all.json"
+node "$RE\06-tools\merge_ipc.js" "$RE\07-data\ipc-channels-asar.json" "$RE\07-data\ipc-channels-all.json"
 
-# 3) 反编译（需要本机 IDA 9.2 的 idat.exe，脚本顶部 $ida / $src 路径按自己环境改）
-pwsh "$RE\06-tools\run_stage_a.ps1"   # 10 个目标全量反编译（见脚本 $targets）
-pwsh "$RE\06-tools\run_stage_b.ps1"   # 4 个目标的定向种子反编译（MiSmartShareDLL / micont_rtm / micontinuity_sdk / MiScreenShare）
+# 3) 缺失脚本：IDA 反编译入口（本批次改为 ida_batch.py + run_ida_batch.sh）
+pwsh "$RE\06-tools\run_stage_a.ps1"   # 10 个目标全量反编译
+pwsh "$RE\06-tools\run_stage_b.ps1"   # 4 个目标定向种子反编译
 ```
 
-> `generated/ipc-channels.md` 由 `07-data/ipc-channels-all.json` 渲染而来；
-> `06-tools/06-tools/` 是旧脚本副本，不要用（见 [00-re-index.md](00-re-index.md) §0.5）。
+> `generated/ipc-channels.md` 由旧批次 `07-data/ipc-channels-all.json` 渲染而来（本批次未重建）；
+> `06-tools/06-tools/` 旧脚本副本在重建后已不存在（见 [00-re-index.md](00-re-index.md) §0.5）。

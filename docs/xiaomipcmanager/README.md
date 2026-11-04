@@ -23,6 +23,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [00-assets-index.md](00-assets-index.md) | **反编译资产总索引（唯一入口）**：`_re/` 分层/体积/来源、安装快照分类、六项互联能力→资产映射、三套文档的有效/过时/重复判定、查询路径与复算命令 |
 | [01-architecture.md](01-architecture.md) | 进程/组件/技术栈、启动链路、命名管道拓扑（谁提供、谁消费） |
 | [02-native-stack.md](02-native-stack.md) | `MiSmartShare` 原生栈清单、版本与构建来源、与 HyperConnect 原生栈的同名对照 |
 | [03-smartshare-rpc.md](03-smartshare-rpc.md) | 互联 RPC 契约：Apache Thrift over 命名管道、`smartshare.*` 273 个方法名、回调与事件、客户端命令 |
@@ -44,8 +45,10 @@
 | `_re/XiaomiPCManager/00-index/files.csv` | 全量文件（rel, size, sha256, kind），4410 行 |
 | `_re/XiaomiPCManager/00-index/assemblies.csv` | 托管程序集（name/version/TFM/类型数），241 行 |
 | `_re/XiaomiPCManager/00-index/assembly-refs.csv` | 托管程序集引用关系 |
-| `_re/XiaomiPCManager/01-managed/` | ilspycmd 反编译工程（13 个工程；主程序 1896 类型 / 604 文件 / 39 个 XAML） |
-| `_re/XiaomiPCManager/02-native/strings/` | 关键原生二进制的 ASCII/UTF-16 字符串（含管道名、源码路径、日志前缀） |
+| `_re/XiaomiPCManager/6.0.0.39/` | 安装目录逐字节快照（4410 文件 / 1348.2 MB；含 `MiSmartShare/`、`Drivers/`、`dist/`、`modules/`） |
+| `_re/XiaomiPCManager/01-managed/` | ilspycmd 反编译工程（**21 个工程**：15 业务 + 6 框架再发行；主程序 1896 类型 / 604 文件 / 39 个 XAML） |
+| `_re/XiaomiPCManager/02-native/strings/` | 关键原生二进制的 ASCII/UTF-16 字符串（**28 份**，含管道名、源码路径、日志前缀） |
+| `_re/XiaomiPCManager/03-ida/` | IDA 伪代码：**71 个目标 / 78,263 文件 / 447.1 MB**（每目标 `.pseudo.c` + 函数级 `.c`） |
 | `_re/XiaomiPCManager/02-native/native-inventory.csv` | 原生栈清单（214 项：体积/架构/版本） |
 | `_re/XiaomiPCManager/04-diff/files-diff.csv` | 两端文件级差异（1608 行：same 0 / modified 2 / moved 2 / only-a 585 / only-b 1019） |
 | `_re/XiaomiPCManager/04-diff/binary-matrix.csv` | 同名二进制对照（75 行：版本/体积/架构/同构判断） |
@@ -86,7 +89,8 @@
 3. **原生能力被大幅裁剪**（同一 `MiSmartShareDLL.dll` 的符号计数）：
    `Earphone` 462→0、`Telephone` 71→0、`NfcShare` 41→0、`CameraCoop` 40→0、`Samba` 7→0、
    `Miracast` 409→4、`PadShare` 210→12、`PadCoop` 116→5；
-   反向新增 `SharedDesktop` 0→109、`RecentApps` 0→50。→ HyperConnect **专做**「文件互传 + 共享桌面/扩展屏 + 最近应用接续 + 剪贴板 + 网络协同」，
+   反向新增 `SharedDesktop` 0→109、`RecentApps` 0→50。→ HyperConnect **专做**「文件互传 + 共享桌面 + 最近应用接续 + 剪贴板 + 网络协同」
+   （扩展屏仅为桩，且本项目已于 2026-11-04 移出该能力范围），
    **放弃**耳机、通话协作、NFC 触碰、分布式相机、平板协同、SMB 远程文件管理、投屏接收。
 4. **电脑管家的互联面更宽**：`MiSmartShareHost.exe` 内含 **273 个 `smartshare.*` 方法名 / 36 个功能域**
    （`padshare` 35、`desktop` 27、`relayBox` 25、`earphone` 22、`midrop` 19、`handoff` 15、`telephoneCooperation` 12、`miracast` 12 …）。
@@ -104,11 +108,12 @@
    `mi_pc_iot_thrift` 在 555+85+142 个二进制中零原生命中、运行时也不存在 → **客户端孤儿端点**（V2 关闭）；
    HyperConnect 的驱动关键字在原生 85 + JS 1667 个文件中零命中，而本机 DriverStore 里的 5 个 Xiaomi 驱动包
    **16 个文件与电脑管家 `MiSmartShare/Drivers/` 逐字节一致** → 驱动来自电脑管家，HC **既不自带也不自装**。
-9. **扩展屏判定已收敛（H4）**：交互触发段（启动 HC GUI → 拉起原生宿主 → 只读 RPC 探针 → 三态快照）证明
+9. **扩展屏判定已收敛（H4；该能力已于 2026-11-04 移出实现范围，以下为逆向证据）**：交互触发段（启动 HC GUI → 拉起原生宿主 → 只读 RPC 探针 → 三态快照）证明
    HC 侧 `drivers`/`DriverStore`/PnP/`setupapi.dev.log` **零变化**，扩展入口 `openNativePanel("padExtension")`
    在 `MiSmartShareDLL.dll 1.2.0.34` 里是 `padExtension is not implemented yet` 桩，在线平板能力位
    `padExtension:false` 使按钮置灰；驱动与设备节点由电脑管家安装器建立（`devcon`/`pnputil` 原文）
-   → **H1/H2 排除，电脑管家是扩展屏唯一实现方**；仅剩 `HC-only` 快照机的可选闭环（§8.2.4）。
+   → **H1/H2 排除，电脑管家是扩展屏唯一实现方**；屏幕扩展移出的产品原因是依赖驱动存在电脑崩溃风险，暂不考虑，
+   `HC-only` 快照机闭环相应取消（§8.2.4）。
 10. **V5/V6/V7 已收口**（详见 [09](09-v5-v6-v7-execution-report.md)）：HC 主进程服务端**只登记入站方法**
     （24 条 `interconnect.*`（23 条写类 + `checkEnv` 只读对照） 负向调用全部 `-32601`），重写入站方法面与原生 **26/27 一致**
     （唯一偏差是 `system.getRemoteScreenAccessStatus` 的来源校验）；`params` 覆盖度精确到

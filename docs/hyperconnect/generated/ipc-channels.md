@@ -1,6 +1,7 @@
 # HyperConnect 2.0.3.566 — Electron IPC 通道清单（自动生成）
 
-> 来源：`_re/HyperConnect/07-data/ipc-channels-all.json`（从 `app.asar` 的 main/preload/renderer 产物正则提取）。
+> 来源：旧批次 `_re/HyperConnect/2.0.3.566/07-data/ipc-channels-all.json`（从 `app.asar` 的 main/preload/renderer 产物正则提取）。
+> **2026-11-04 重建未包含该 JSON**（`extract_ipc.js` / `merge_ipc.js` 不在现有工具集），下表为旧批次数据，待验证。
 > 总计 647 条、139 个命名空间。其中一部分是正则噪声（CSS/URL/XML 片段），真实 IPC 集中在 interconnect / account / notification / fileTransfer* / remoteControl 等命名空间。
 
 | 命名空间 | 条数 |

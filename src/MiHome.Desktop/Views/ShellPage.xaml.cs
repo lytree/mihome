@@ -38,9 +38,9 @@ public sealed partial class ShellPage : Page
     /// <summary>按 Tag 切换到某个导航页（页内快捷入口与托盘菜单共用）。</summary>
     public void SelectPage(string tag)
     {
-        // 页内快捷入口沿用合并前的语义化 Tag（screen / mirror / transfers / connect / extension），
+        // 页内快捷入口沿用合并前的语义化 Tag（screen / mirror / transfers / connect / keyboard），
         // 导航项统一带 i 前缀；这里归一化一次，避免入口点了没反应。
-        // 键盘 / 剪贴板没有独立导航项，落到「更多协同」页后切到对应分区。
+        // 键鼠 / 剪贴板没有独立导航项，落到「更多协同」页后切到对应分区。
         var section = tag is "keyboard" or "clipboard" ? tag : null;
         var normalized = tag switch
         {
@@ -48,7 +48,7 @@ public sealed partial class ShellPage : Page
             "mirror" => "imirror",
             "transfers" => "itransfers",
             "connect" => "iconnect",
-            "extension" or "keyboard" or "clipboard" => "iextension",
+            "keyboard" or "clipboard" => "ikeyboard",
             _ => tag,
         };
 
@@ -105,8 +105,8 @@ public sealed partial class ShellPage : Page
             return;
         }
 
-        // 屏幕扩展 / 键鼠共享 / 跨设备剪贴板共用 CapabilitiesPage，用导航参数区分分区
-        if (tag is "iextension" or "ikeyboard" or "iclipboard")
+        // 键鼠共享 / 跨设备剪贴板共用 CapabilitiesPage，用导航参数区分分区
+        if (tag is "ikeyboard" or "iclipboard")
         {
             ShowCapabilities(tag[1..]);
             return;
@@ -134,7 +134,7 @@ public sealed partial class ShellPage : Page
         ContentFrame.Navigate(pageType);
     }
 
-    /// <summary>切到「更多协同」页的某个分区（扩展屏 / 键鼠 / 剪贴板）。</summary>
+    /// <summary>切到「更多协同」页的某个分区（键鼠 / 剪贴板）。</summary>
     private void ShowCapabilities(string section)
     {
         if (ContentFrame.CurrentSourcePageType == typeof(CapabilitiesPage)

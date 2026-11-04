@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Navigation;
 namespace MiHome.Desktop.Views;
 
 /// <summary>
-/// 电脑管家能力页：按导航参数在同一页面内切换「屏幕扩展 / 键鼠共享 / 跨设备剪贴板」三个分区。
+/// 电脑管家能力页：按导航参数在同一页面内切换「键鼠共享 / 跨设备剪贴板」两个分区。
 /// </summary>
 public sealed partial class CapabilitiesPage : Page
 {
@@ -20,11 +20,11 @@ public sealed partial class CapabilitiesPage : Page
 
     public CapabilitiesViewModel ViewModel { get; }
 
-    /// <summary>导航参数为功能分区：extension / keyboard / clipboard。</summary>
+    /// <summary>导航参数为功能分区：keyboard / clipboard。</summary>
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        var section = e.Parameter as string ?? "extension";
+        var section = e.Parameter as string ?? "keyboard";
         ViewModel.SetSection(section);
         ApplySectionIcon(section);
     }
@@ -40,9 +40,8 @@ public sealed partial class CapabilitiesPage : Page
     private void ApplySectionIcon(string section)
         => SectionIcon.Glyph = section switch
         {
-            "keyboard" => "\uE765",
             "clipboard" => "\uE8BD",
-            _ => "\uE740",
+            _ => "\uE765",
         };
 
     private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Detach();

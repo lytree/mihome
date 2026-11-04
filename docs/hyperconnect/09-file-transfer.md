@@ -30,7 +30,7 @@ WinUI3 互传页（TransfersPage / TransfersViewModel）
 ## 2. 探针方法与实测环境
 
 - 宿主：`C:\Program Files\MI\HyperConnect\2.0.3.566\resources\native-interconnect\win32\MiPcContinuity.exe`
-  （`--pipe <pipe>` 启动，`getPlatformStatus` 回 `hostVersion = 1.0.0.100`、`platform = win32`）。
+  （`--socket \\.\pipe\...` 启动，`getPlatformStatus` 回 `hostVersion = 1.0.0.100`、`platform = win32`）。
 - 探针：临时进程内工程 `%TEMP%\miconset-probe`（引用 `MiHome.Interconnect`，用
   `NativeInterconnectHost` + `JsonRpcServerHost` 起服务端再拉起宿主），日志
   `%TEMP%\probe-transfer.log`、`%TEMP%\probe-transfer2.log`。

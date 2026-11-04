@@ -24,6 +24,7 @@ public sealed class TrayIconService : IDisposable
     private const uint NifTip = 0x4;
 
     private const uint MfString = 0x0;
+    private const uint MfGrayed = 0x1;
     private const uint MfSeparator = 0x800;
     private const uint TpmRightButton = 0x0002;
     private const uint TpmReturnCmd = 0x0100;
@@ -42,6 +43,9 @@ public sealed class TrayIconService : IDisposable
     private readonly Action _openSettings;
     private readonly Action _exit;
 
+    /// <summary>托盘菜单里「跨设备剪贴板」状态文案；返回 null / 空串时不出这一项。</summary>
+    private readonly Func<string?>? _clipboardStatus;
+
     private IntPtr _window;
     private IntPtr _iconLarge;
     private IntPtr _iconSmall;
@@ -53,11 +57,13 @@ public sealed class TrayIconService : IDisposable
     public TrayIconService(
         Action openMain,
         Action openSettings,
-        Action exit)
+        Action exit,
+        Func<string?>? clipboardStatus = null)
     {
         _openMain = openMain;
         _openSettings = openSettings;
         _exit = exit;
+        _clipboardStatus = clipboardStatus;
 
         try
         {
@@ -272,6 +278,15 @@ public sealed class TrayIconService : IDisposable
         {
             AppendMenuW(menu, MfString, IdOpenMain, "打开主界面");
             AppendMenuW(menu, MfString, IdOpenSettings, "设置");
+
+            // 跨设备剪贴板的生效状态：只做展示（灰色不可点），未生效时不会写成「已开启」
+            var clipboardStatus = ReadClipboardStatus();
+            if (clipboardStatus is not null)
+            {
+                AppendMenuW(menu, MfSeparator, 0, null);
+                AppendMenuW(menu, MfString | MfGrayed, 0, clipboardStatus);
+            }
+
             AppendMenuW(menu, MfSeparator, 0, null);
             AppendMenuW(menu, MfString, IdExit, "退出");
 
@@ -303,6 +318,20 @@ public sealed class TrayIconService : IDisposable
         finally
         {
             DestroyMenu(menu);
+        }
+    }
+
+    private string? ReadClipboardStatus()
+    {
+        try
+        {
+            var text = _clipboardStatus?.Invoke();
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("读取托盘剪贴板状态失败", ex);
+            return null;
         }
     }
 

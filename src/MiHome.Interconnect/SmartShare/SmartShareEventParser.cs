@@ -104,29 +104,7 @@ public static class SmartShareEventParser
                 Items = ClipboardProtocol.ParseItems(fields),
             },
 
-            SmartShareEventFamily.MiDrop => new TransferEvent
-            {
-                Method = method,
-                Family = family,
-                EventName = name,
-                Payload = fields,
-                RawJson = rawJson,
-                OccurredAt = at,
-                TaskId = EventFields.Text(fields, "taskId"),
-                DeviceId = EventFields.Text(fields, "deviceId"),
-                State = EventFields.Int(fields, "state"),
-                TaskType = EventFields.Text(fields, "type"),
-                TotalProgress = EventFields.Double(fields, "totalProgress"),
-                CurrentProgress = EventFields.Double(fields, "currentProgress"),
-                RemainedSeconds = EventFields.Int(fields, "remainedSeconds"),
-                FileCount = EventFields.Int(fields, "fileCount"),
-                FilePath = EventFields.Text(fields, "filePath"),
-                Receiving = EventFields.Bool(fields, "receiving"),
-                Error = EventFields.Int(fields, "error"),
-                Receive = EventFields.Bool(fields, "receive"),
-                Task = fields["task"] as JsonObject,
-                Result = EventFields.Int(fields, "result"),
-            },
+            SmartShareEventFamily.MiDrop => ParseMiDrop(method, family, name, fields, rawJson, at),
 
             SmartShareEventFamily.Handoff => new HandoffEvent
             {
@@ -350,6 +328,61 @@ public static class SmartShareEventParser
     public static SmartShareEventFamily ResolveFamily(string token)
         => FamilyByToken.TryGetValue(token, out var family) ? family : SmartShareEventFamily.Unknown;
 
+    /// <summary>
+    /// 互传族：设备列表事件（<c>deviceAdded/deviceUpdated/deviceRemoved/deviceRssiChanged</c>）
+    /// 与任务事件分开建模——前者更新设备选择器，后者更新传输任务。
+    /// </summary>
+    private static SmartShareEvent ParseMiDrop(
+        string method,
+        SmartShareEventFamily family,
+        string name,
+        JsonObject fields,
+        string? rawJson,
+        DateTimeOffset at)
+    {
+        if (name is "deviceAdded" or "deviceUpdated" or "deviceRemoved"
+            or "deviceRssiChanged" or "deviceListGetResult")
+        {
+            return new MiDropDeviceListEvent
+            {
+                Method = method,
+                Family = family,
+                EventName = name,
+                Payload = fields,
+                RawJson = rawJson,
+                OccurredAt = at,
+                Device = fields["device"] is JsonObject device ? MiDropProtocol.ParseDevice(device) : null,
+                DeviceId = EventFields.Text(fields, "deviceId"),
+                Rssi = EventFields.Int(fields, "rssi"),
+                Devices = MiDropProtocol.ParseDevices(fields),
+            };
+        }
+
+        return new TransferEvent
+        {
+            Method = method,
+            Family = family,
+            EventName = name,
+            Payload = fields,
+            RawJson = rawJson,
+            OccurredAt = at,
+            TaskId = EventFields.Text(fields, "taskId"),
+            DeviceId = EventFields.Text(fields, "deviceId"),
+            State = EventFields.Int(fields, "state"),
+            TaskType = EventFields.Text(fields, "type"),
+            TotalProgress = EventFields.Double(fields, "totalProgress"),
+            CurrentProgress = EventFields.Double(fields, "currentProgress"),
+            RemainedSeconds = EventFields.Int(fields, "remainedSeconds"),
+            FileCount = EventFields.Int(fields, "fileCount"),
+            FilePath = EventFields.Text(fields, "filePath"),
+            Receiving = EventFields.Bool(fields, "receiving"),
+            Error = EventFields.Int(fields, "error"),
+            Receive = EventFields.Bool(fields, "receive"),
+            Task = fields["task"] as JsonObject,
+            Result = EventFields.Int(fields, "result"),
+        };
+    }
+
     private static NfcTouchOutcome ResolveNfcOutcome(string name) => name switch
     {
         "arrived" => NfcTouchOutcome.Arrived,
@@ -530,6 +563,10 @@ public static class SmartShareEventNames
     public const string ClipboardShowMessage = "showClipBoardMsg";
 
     // midrop / 互传
+    public const string TransferDeviceAdded = "deviceAdded";
+    public const string TransferDeviceUpdated = "deviceUpdated";
+    public const string TransferDeviceRemoved = "deviceRemoved";
+    public const string TransferDeviceRssiChanged = "deviceRssiChanged";
     public const string TransferProgress = "updateProgress";
     public const string TransferTaskStateChanged = "taskStateChanged";
     public const string TransferTaskFailed = "taskFailed";

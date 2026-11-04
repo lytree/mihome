@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
@@ -49,6 +50,10 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     private bool _isBusy;
     private bool _embedMirrorWindow;
     private string _notificationText = "未初始化";
+    private string _platformText = "尚未读取";
+    private string _privateNetworkText = "专用网络：电脑管家侧没有查询接口";
+    private string _locationText = "定位权限：电脑管家侧没有查询接口";
+    private string _updateText = $"当前版本 {UpdateService.CurrentVersion}";
 
     public InterconnectSettingsViewModel()
     {
@@ -63,11 +68,13 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         OpenAccountWebsiteCommand = TrackAsync(OpenAccountWebsiteAsync, () => !IsBusy, ShowError);
         AcceptPrivacyCommand = TrackAsync(AcceptPrivacyAsync, () => !IsBusy, ShowError);
         ReconnectCommand = TrackAsync(ReconnectAsync, () => !IsBusy, ShowError);
-        ToggleFileTransferCommand = TrackAsync(() => SetFeatureAsync(FeatureFileTransfer, !_features.FileTransferEnabled), () => !IsBusy, ShowError);
-        ToggleSharedDesktopCommand = TrackAsync(() => SetFeatureAsync(FeatureSharedDesktop, !_features.SharedDesktopEnabled), () => !IsBusy, ShowError);
-        ToggleClipboardCommand = TrackAsync(() => SetFeatureAsync(FeatureClipboard, !_features.ClipboardEnabled), () => !IsBusy, ShowError);
-        ToggleKeyboardMouseCommand = TrackAsync(() => SetFeatureAsync(FeatureKeyboardMouse, !_features.KeyboardMouseEnabled), () => !IsBusy, ShowError);
+        ToggleFileTransferCommand = TrackAsync(() => SetFeatureAsync(FeatureFileTransfer, !FileTransferEnabled), () => !IsBusy, ShowError);
+        ToggleSharedDesktopCommand = TrackAsync(() => SetFeatureAsync(FeatureSharedDesktop, !SharedDesktopEnabled), () => !IsBusy, ShowError);
+        ToggleClipboardCommand = TrackAsync(() => SetFeatureAsync(FeatureClipboard, !ClipboardEnabled), () => !IsBusy, ShowError);
+        ToggleKeyboardMouseCommand = TrackAsync(() => SetFeatureAsync(FeatureKeyboardMouse, !KeyboardMouseEnabled), () => !IsBusy, ShowError);
         TestNotificationCommand = TrackAsync(TestNotification, () => !IsBusy, ShowError);
+        RefreshDiagnosticsCommand = TrackAsync(RefreshDiagnosticsAsync, () => !IsBusy, ShowError);
+        CheckUpdateCommand = TrackAsync(CheckUpdateAsync, () => !IsBusy, ShowError);
     }
 
     /// <summary>四个互联特性开关的当前状态（<c>null</c> = 电脑管家没返回这一项，界面显示未知）。</summary>
@@ -186,7 +193,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
             if (accounts.Pipe.LastError is { Length: > 0 } reason)
             {
-                // Win32 的原文可能很长，卡片里只留开头，完整原因在 app.log
+                // Win32 的原文可能很长，卡片里只留开头，完整原因在 Serilog 日志文件
                 var brief = reason.Length > 60 ? reason[..60] + "…" : reason;
                 return $"系统账号通道：未连接（{brief}），每 5 秒重试";
             }
@@ -270,6 +277,34 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         private set => SetProperty(ref _envText, value);
     }
 
+    /// <summary>本机平台信息（诊断卡片）。</summary>
+    public string PlatformText
+    {
+        get => _platformText;
+        private set => SetProperty(ref _platformText, value);
+    }
+
+    /// <summary>专用网络状态（电脑管家只提供 <c>serviceChecker.repairService</c>，没有查询接口）。</summary>
+    public string PrivateNetworkText
+    {
+        get => _privateNetworkText;
+        private set => SetProperty(ref _privateNetworkText, value);
+    }
+
+    /// <summary>定位权限（电脑管家侧由宿主自行处理 WLAN 扫描，不向客户端暴露）。</summary>
+    public string LocationText
+    {
+        get => _locationText;
+        private set => SetProperty(ref _locationText, value);
+    }
+
+    /// <summary>检查更新结果。</summary>
+    public string UpdateText
+    {
+        get => _updateText;
+        private set => SetProperty(ref _updateText, value);
+    }
+
     public bool IsBusy
     {
         get => _isBusy;
@@ -305,6 +340,10 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     public ICommand ToggleKeyboardMouseCommand { get; }
 
     public ICommand TestNotificationCommand { get; }
+
+    public ICommand RefreshDiagnosticsCommand { get; }
+
+    public ICommand CheckUpdateCommand { get; }
 
     /// <summary>手机通知同步到电脑。</summary>
     public bool NotifyPhoneNotificationOn
@@ -598,6 +637,44 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         NotificationText = "系统通知可用；已发送一条测试通知";
         StatusMessage = "测试通知已发送";
         return Task.CompletedTask;
+    }
+
+    private void ShowError(Exception ex) => StatusMessage = ex.Message;
+
+    /// <summary>诊断卡片：本机平台 + 电脑管家不暴露的两项（专用网络 / 定位）的说明。</summary>
+    private Task RefreshDiagnosticsAsync()
+    {
+        PlatformText = $"{Environment.MachineName} · {RuntimeInformation.OSDescription} · "
+            + $"{RuntimeInformation.ProcessArchitecture} · .NET {Environment.Version}；日志目录：{AppLog.LogDirectory}";
+        PrivateNetworkText = "专用网络：电脑管家没有查询接口（可在「检查环境」后按提示修复互联服务）";
+        LocationText = "定位权限：电脑管家不向客户端暴露定位授权（WLAN 扫描由宿主自行处理）";
+        StatusMessage = "诊断信息已刷新";
+        return Task.CompletedTask;
+    }
+
+    /// <summary>应用自身的版本检查（电脑管家的 <c>update.*</c> 属于管家安装包更新，不在本产品线内）。</summary>
+    private async Task CheckUpdateAsync()
+    {
+        IsBusy = true;
+        try
+        {
+            var result = await UpdateService.CheckAsync().ConfigureAwait(true);
+            if (result.Error is { Length: > 0 } error)
+            {
+                UpdateText = $"检查失败：{error}";
+                StatusMessage = "检查更新失败";
+                return;
+            }
+
+            UpdateText = result.HasUpdate
+                ? $"发现新版本 {result.LatestVersion}（当前 {result.CurrentVersion}）"
+                : $"已是最新版本（{result.CurrentVersion}）";
+            StatusMessage = result.HasUpdate ? "发现新版本" : "已是最新版本";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     /// <summary>重连：拆掉当前后端再重新初始化。</summary>

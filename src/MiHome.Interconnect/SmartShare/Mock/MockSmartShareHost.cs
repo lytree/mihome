@@ -205,8 +205,6 @@ public sealed class MockSmartShareHost : IAsyncDisposable
         SmartShareMethods.PadShareStart => SetPadShareRunning(true),
         SmartShareMethods.PadShareExit => SetPadShareRunning(false),
         SmartShareMethods.PadShareIsRunning => new JsonObject { ["running"] = _padShareRunning },
-        SmartShareMethods.PadShareSetMonitorPosition => SetPadShareMonitorPosition(parameters),
-        SmartShareMethods.PadShareGetMonitorPosition => new JsonObject { ["position"] = PadShareMonitorPosition },
         SmartShareMethods.PadCoopGetCurMode => new JsonObject { ["mode"] = 2 },
         SmartShareMethods.MiracastGetWindowList => new JsonObject
         {
@@ -310,7 +308,7 @@ public sealed class MockSmartShareHost : IAsyncDisposable
         _ => new JsonObject { ["ok"] = true },
     };
 
-    /// <summary>Mock 的扩展屏控制栏位置。</summary>
+    /// <summary>Mock 的协同控制栏位置。</summary>
     public PadDockPosition PadCoopDockPosition { get; private set; } = PadDockPosition.Left;
 
     private bool _desktopTitleVisible = true;
@@ -366,27 +364,12 @@ public sealed class MockSmartShareHost : IAsyncDisposable
         return new JsonObject { ["ok"] = true };
     }
 
-    /// <summary>Mock 的扩展屏位置（对齐 <c>PadExtendPosition</c>：0 上 / 1 下 / 3 左 / 6 右）。</summary>
-    public int PadShareMonitorPosition { get; set; } = 1;
-
     private bool _padShareRunning;
     private bool _clipboardSyncOn = true;
 
     private JsonNode SetPadShareRunning(bool running)
     {
         _padShareRunning = running;
-        return new JsonObject { ["ok"] = true };
-    }
-
-    private JsonNode SetPadShareMonitorPosition(JsonNode? parameters)
-    {
-        if (parameters is JsonObject payload
-            && payload["position"] is JsonValue value
-            && value.TryGetValue<int>(out var position))
-        {
-            PadShareMonitorPosition = position;
-        }
-
         return new JsonObject { ["ok"] = true };
     }
 

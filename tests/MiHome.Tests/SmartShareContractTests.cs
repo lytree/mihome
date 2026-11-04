@@ -89,6 +89,31 @@ public class SmartShareContractTests
     }
 
     [Fact]
+    public void ExtractedErrorCode_SurfacesHostBusinessErrorInsideResult()
+    {
+        var response = (JsonObject)JsonNode.Parse(
+            """
+            {
+              "id": 5,
+              "jsonrpc": "2.0",
+              "result": {
+                "code": -1,
+                "data": {
+                  "errorCode": "AI_SEARCH_NOT_FOUND",
+                  "launched": false,
+                  "method": "smartshare.shareSearch.open",
+                  "ok": false
+                },
+                "message": "AI_SEARCH_NOT_FOUND"
+              }
+            }
+            """)!;
+
+        Assert.Equal("AI_SEARCH_NOT_FOUND", SmartShareEnvelope.ExtractErrorCode(response));
+        Assert.Equal("AI_SEARCH_NOT_FOUND", SmartShareEnvelope.ExtractErrorMessage(response));
+    }
+
+    [Fact]
     public void Subscriptions_MatchNativeWildcardTable()
     {
         // 原生一次性注册 31 条（SmartShareService.cs:3279）
@@ -159,7 +184,7 @@ public class SmartShareContractTests
         SmartShareCallbackEvent? received = null;
         server.EventReceived += evt => received = evt;
 
-        var dispatched = server.DispatchEvent("""{"method":"smartshare.connection.event.devicesChanged","params":{"count":2}}""");
+        var dispatched = server.DispatchEvent("""{"method":"smartshare.deviceCenter.event.devicesChanged","params":{"count":2}}""");
 
         Assert.True(dispatched);
         Assert.Equal(SmartShareEvents.DevicesChanged, received!.Method);

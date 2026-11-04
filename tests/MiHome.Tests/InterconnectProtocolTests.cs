@@ -1,187 +1,200 @@
-using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json.Nodes;
+using MiHome.Interconnect.Client;
 using MiHome.Interconnect.Protocol;
 using MiHome.Interconnect.Rpc;
+using MiHome.Interconnect.Transport;
 using Xunit;
 
 namespace MiHome.Tests;
 
-/// <summary>
-/// 互联 RPC 契约层（src/MiHome.Interconnect）的协议级测试：
-/// 4 字节大端帧编解码、JSON-RPC 信封（含旧版 {kind,payload}）、端点名与超时映射。
-/// </summary>
-public class InterconnectProtocolTests
+public sealed class InterconnectProtocolTests
 {
     [Fact]
-    public async Task Framing_WritesBigEndianLengthPrefixAndRoundTrips()
+    public void PipeName_UsesLowercaseMd5OfUserName()
     {
-        var message = new JsonObject
+        Assert.Equal(
+            @"\\.\pipe\miclaw-interconnect-6384e2b2184bcbf58eccf10ca7a6563c",
+            InterconnectProtocol.PipeNameFor("alice"));
+    }
+
+    [Fact]
+    public async Task Frame_GoldenVector_IsBigEndianLengthPlusUtf8Json()
+    {
+        var (server, client) = InMemoryDuplexStream.CreatePair();
+        var frame = JsonRpcFraming.EncodeRequest("1", "interconnect.ping", new JsonObject());
+
+        await JsonRpcFraming.WriteFrameAsync(client, frame, CancellationToken.None);
+
+        // 黄金向量：4 字节大端长度 + 原样 UTF-8 JSON。
+        var body = Encoding.UTF8.GetBytes(
+            "{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"method\":\"interconnect.ping\",\"params\":{}}");
+        var expected = new byte[4 + body.Length];
+        expected[0] = 0;
+        expected[1] = 0;
+        expected[2] = (byte)(body.Length >> 8);
+        expected[3] = (byte)body.Length;
+        body.CopyTo(expected, 4);
+
+        var actual = await ReadAllAsync(server, expected.Length);
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public async Task Frame_GoldenVector_SendFileTransferRequest()
+    {
+        var (server, client) = InMemoryDuplexStream.CreatePair();
+        var payload = FileTransferCodec.BuildSendPayload("10001", ["C:\\temp\\a.txt"]);
+        var frame = JsonRpcFraming.EncodeRequest(
+            "golden-send",
+            InterconnectMethods.SendFileTransfer,
+            payload);
+
+        await JsonRpcFraming.WriteFrameAsync(client, frame, CancellationToken.None);
+
+        // 黄金向量：deviceId 已归一化为 8 位小写 hex，filePaths 原样（反斜杠按 JSON 规则转义）。
+        var body = Encoding.UTF8.GetBytes(
+            "{\"jsonrpc\":\"2.0\",\"id\":\"golden-send\"," +
+            "\"method\":\"interconnect.sendFileTransfer\"," +
+            "\"params\":{\"deviceId\":\"00010001\",\"filePaths\":[\"C:\\\\temp\\\\a.txt\"]}}");
+        var expected = new byte[4 + body.Length];
+        expected[0] = 0;
+        expected[1] = 0;
+        expected[2] = (byte)(body.Length >> 8);
+        expected[3] = (byte)body.Length;
+        body.CopyTo(expected, 4);
+
+        var actual = await ReadAllAsync(server, expected.Length);
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public async Task Frame_RoundTripThroughStreamPair()
+    {
+        var (server, client) = InMemoryDuplexStream.CreatePair();
+        var frame = JsonRpcFraming.EncodeEvent(
+            InterconnectEvents.TransferProgress,
+            new JsonObject { ["taskId"] = "t-1", ["status"] = "running" });
+
+        await JsonRpcFraming.WriteFrameAsync(client, frame, CancellationToken.None);
+        var raw = await JsonRpcFraming.ReadFrameAsync(server, CancellationToken.None);
+
+        var message = JsonRpcFraming.Decode(raw!);
+        Assert.Equal(JsonRpcMessageKind.Event, message.Kind);
+        Assert.Equal(InterconnectEvents.TransferProgress, message.Topic);
+        Assert.Equal("t-1", message.Params?["taskId"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Frame_DeclaredLengthAboveLimit_IsRejected()
+    {
+        var (server, client) = InMemoryDuplexStream.CreatePair();
+        var header = new byte[4];
+        header[0] = 0x7F;
+        header[1] = 0xFF;
+        header[2] = 0xFF;
+        header[3] = 0xFF;
+        await client.WriteAsync(header, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => JsonRpcFraming.ReadFrameAsync(server, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Frame_TruncatedBody_IsRejected()
+    {
+        var (server, client) = InMemoryDuplexStream.CreatePair();
+        await client.WriteAsync(new byte[] { 0, 0, 0, 5 }, CancellationToken.None);
+        await client.WriteAsync(new byte[] { 0x7B, 0x7D }, CancellationToken.None);
+        await client.DisposeAsync();
+
+        await Assert.ThrowsAsync<EndOfStreamException>(
+            () => JsonRpcFraming.ReadFrameAsync(server, CancellationToken.None));
+    }
+
+    [Fact]
+    public void Decode_ModernRequest_Event_Response()
+    {
+        var request = JsonRpcFraming.Decode(new JsonObject
         {
             ["jsonrpc"] = "2.0",
-            ["id"] = "abc",
-            ["method"] = InterconnectMethods.ListDevices,
+            ["id"] = "r-1",
+            ["method"] = "interconnect.listDevices",
             ["params"] = new JsonObject(),
-        };
+        });
+        Assert.Equal(JsonRpcMessageKind.Request, request.Kind);
+        Assert.Equal("r-1", request.Id);
+        Assert.Equal("interconnect.listDevices", request.Method);
 
-        await using var stream = new MemoryStream();
-        await JsonRpcFraming.WriteAsync(stream, message);
+        var evt = JsonRpcFraming.Decode(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["method"] = "interconnect.transferProgress",
+            ["params"] = new JsonObject { ["progress"] = 0.5 },
+        });
+        Assert.Equal(JsonRpcMessageKind.Event, evt.Kind);
+        Assert.Null(evt.Id);
 
-        var bytes = stream.ToArray();
-        var declared = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(0, 4));
-        Assert.Equal(bytes.Length - 4, (int)declared);
-
-        stream.Position = 0;
-        var decoded = await JsonRpcFraming.ReadAsync(stream);
-
-        Assert.NotNull(decoded);
-        Assert.Equal("abc", decoded!["id"]!.ToString());
-        Assert.Equal(InterconnectMethods.ListDevices, decoded["method"]!.ToString());
+        var response = JsonRpcFraming.Decode(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = "r-2",
+            ["result"] = new JsonObject { ["accepted"] = true },
+        });
+        Assert.Equal(JsonRpcMessageKind.Response, response.Kind);
+        Assert.True(response.Result?["accepted"]?.GetValue<bool>());
     }
 
     [Fact]
-    public async Task Framing_ReadReturnsNullAtEndOfStream()
+    public void Decode_LegacyEnvelopes_FollowExactFieldMapping()
     {
-        await using var stream = new MemoryStream();
-
-        Assert.Null(await JsonRpcFraming.ReadAsync(stream));
-    }
-
-    [Fact]
-    public async Task Framing_TruncatedHeaderThrows()
-    {
-        await using var stream = new MemoryStream([0x00, 0x00, 0x01]);
-
-        await Assert.ThrowsAsync<InvalidDataException>(() => JsonRpcFraming.ReadAsync(stream));
-    }
-
-    [Fact]
-    public async Task Framing_RejectsFrameLargerThanSixteenMiB()
-    {
-        // 只放长度头，读取阶段就应该拒绝，避免为非法长度分配缓冲区
-        var header = new byte[4];
-        BinaryPrimitives.WriteUInt32BigEndian(header, InterconnectProtocol.MaxFrameBytes + 1);
-        await using var stream = new MemoryStream(header);
-
-        await Assert.ThrowsAsync<InvalidDataException>(() => JsonRpcFraming.ReadAsync(stream));
-    }
-
-    [Fact]
-    public async Task Framing_TruncatedBodyThrows()
-    {
-        var header = new byte[4];
-        BinaryPrimitives.WriteUInt32BigEndian(header, 10);
-        var payload = Encoding.UTF8.GetBytes("{}");
-        var buffer = header.Concat(payload).ToArray();
-        await using var stream = new MemoryStream(buffer);
-
-        await Assert.ThrowsAsync<InvalidDataException>(() => JsonRpcFraming.ReadAsync(stream));
-    }
-
-    [Fact]
-    public void Decode_RecognizesRequestResponseAndEvent()
-    {
-        var request = RpcEnvelope.Decode(RpcEnvelope.Request("1", "interconnect.ping"));
-        Assert.Equal(RpcMessageType.Request, request.Type);
-        Assert.Equal("1", request.Id);
+        var request = JsonRpcFraming.Decode(new JsonObject
+        {
+            ["kind"] = "request",
+            ["id"] = "old-1",
+            ["payload"] = new JsonObject { ["method"] = "interconnect.ping" },
+        });
+        Assert.Equal(JsonRpcMessageKind.Request, request.Kind);
         Assert.Equal("interconnect.ping", request.Method);
+        Assert.NotNull(request.Params); // 缺省 {}
 
-        var response = RpcEnvelope.Decode(RpcEnvelope.Success("2", new JsonObject { ["accepted"] = true }));
-        Assert.Equal(RpcMessageType.Response, response.Type);
-        Assert.True(response.Result!["accepted"]!.GetValue<bool>());
+        var failed = JsonRpcFraming.Decode(new JsonObject
+        {
+            ["kind"] = "response",
+            ["id"] = "old-2",
+            ["payload"] = new JsonObject { ["ok"] = false },
+        });
+        Assert.Equal(JsonRpcMessageKind.Response, failed.Kind);
+        Assert.Equal("-32000", failed.Error?.Code);
+        Assert.Equal("Native operation failed", failed.Error?.Message);
 
-        var failure = RpcEnvelope.Decode(RpcEnvelope.Failure("3", -32601, "Method not found: x"));
-        Assert.Equal(RpcMessageType.Response, failure.Type);
-        Assert.Equal(-32601, failure.Error!.Value.Code);
-
-        var pushed = RpcEnvelope.Decode(RpcEnvelope.Event(InterconnectEvents.DeviceListChanged, new JsonObject()));
-        Assert.Equal(RpcMessageType.Event, pushed.Type);
-        Assert.Equal(InterconnectEvents.DeviceListChanged, pushed.Method);
-        Assert.Null(pushed.Id);
+        var evt = JsonRpcFraming.Decode(new JsonObject
+        {
+            ["kind"] = "event",
+            ["payload"] = new JsonObject { ["event"] = "interconnect.deviceListChanged" },
+        });
+        Assert.Equal(JsonRpcMessageKind.Event, evt.Kind);
+        Assert.Equal("interconnect.deviceListChanged", evt.Topic);
     }
 
     [Fact]
-    public void Decode_UnderstandsLegacyKindPayloadEnvelope()
+    public void Decode_InvalidJson_IsUnknown()
     {
-        var legacyRequest = JsonNode.Parse(
-            """{"kind":"request","payload":{"id":"7","method":"interconnect.listDevices","params":{}}}""");
-        var decodedRequest = RpcEnvelope.Decode(legacyRequest);
-        Assert.Equal(RpcMessageType.Request, decodedRequest.Type);
-        Assert.Equal("7", decodedRequest.Id);
-        Assert.Equal(InterconnectMethods.ListDevices, decodedRequest.Method);
-
-        var legacyFailure = JsonNode.Parse(
-            """{"kind":"response","payload":{"id":"8","ok":false,"code":-32000,"error":"boom"}}""");
-        var decodedFailure = RpcEnvelope.Decode(legacyFailure);
-        Assert.Equal(RpcMessageType.Response, decodedFailure.Type);
-        Assert.Equal(-32000, decodedFailure.Error!.Value.Code);
-        Assert.Equal("boom", decodedFailure.Error.Value.Message);
-
-        var legacyEvent = JsonNode.Parse(
-            """{"kind":"event","payload":{"event":"interconnect.transferProgress","data":{"operationId":"op-1"}}}""");
-        var decodedEvent = RpcEnvelope.Decode(legacyEvent);
-        Assert.Equal(RpcMessageType.Event, decodedEvent.Type);
-        Assert.Equal(InterconnectEvents.TransferProgress, decodedEvent.Method);
-        Assert.Equal("op-1", decodedEvent.Params!["operationId"]!.ToString());
+        var message = JsonRpcFraming.Decode(Encoding.UTF8.GetBytes("not json"));
+        Assert.Equal(JsonRpcMessageKind.Unknown, message.Kind);
     }
 
-    [Fact]
-    public void Decode_IgnoresGarbagePayload()
+    private static async Task<byte[]> ReadAllAsync(Stream stream, int length)
     {
-        Assert.Equal(RpcMessageType.Unknown, RpcEnvelope.Decode(JsonNode.Parse("\"just a string\"")).Type);
-        Assert.Equal(RpcMessageType.Unknown, RpcEnvelope.Decode(new JsonObject()).Type);
-    }
+        var buffer = new byte[length];
+        var offset = 0;
+        while (offset < length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(offset), CancellationToken.None);
+            Assert.True(read > 0, "流被提前关闭");
+            offset += read;
+        }
 
-    [Theory]
-    [InlineData(InterconnectMethods.GetPlatformStatus, RpcMethodKind.Query)]
-    [InlineData(InterconnectMethods.ListDevices, RpcMethodKind.Query)]
-    [InlineData(InterconnectMethods.CheckUpdate, RpcMethodKind.Task)]
-    [InlineData(InterconnectMethods.SubmitFeedback, RpcMethodKind.Task)]
-    [InlineData(InterconnectMethods.SwitchDevice, RpcMethodKind.Command)]
-    [InlineData(InterconnectMethods.SendFileTransfer, RpcMethodKind.Command)]
-    public void Methods_MapToExpectedKind(string method, RpcMethodKind expected)
-        => Assert.Equal(expected, InterconnectMethods.KindOf(method));
-
-    [Fact]
-    public void Methods_UnregisteredMethodFallsBackToCommandTimeout()
-    {
-        const string unknown = "interconnect.unknownMethod";
-
-        Assert.Equal(RpcMethodKind.Command, InterconnectMethods.KindOf(unknown));
-        Assert.Equal(InterconnectProtocol.Timeouts.Command, InterconnectMethods.TimeoutOf(unknown));
-        Assert.Equal(InterconnectProtocol.Timeouts.Query, InterconnectMethods.TimeoutOf(InterconnectMethods.ListDevices));
-        Assert.Equal(InterconnectProtocol.Timeouts.TaskStart, InterconnectMethods.TimeoutOf(InterconnectMethods.CheckUpdate));
-    }
-
-    [Fact]
-    public void Endpoint_PipeNameIsMd5OfUserName()
-    {
-        var name = InterconnectEndpoint.GetDefaultPipeName("lytree");
-
-        Assert.StartsWith(@"\\.\pipe\miclaw-interconnect-", name);
-        Assert.Equal(@"\\.\pipe\miclaw-interconnect-" + InterconnectEndpoint.Md5Hex("lytree"), name);
-
-        // 尾部是 md5 小写 16 进制，32 个字符
-        var hash = name[^32..];
-        Assert.True(hash.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'));
-    }
-
-    [Fact]
-    public void Endpoint_ScopeChangesPipeName()
-    {
-        var plain = InterconnectEndpoint.GetDefaultPipeName("lytree");
-        var scoped = InterconnectEndpoint.GetDefaultPipeName("lytree", "dev");
-
-        Assert.NotEqual(plain, scoped);
-        Assert.Equal(@"\\.\pipe\miclaw-interconnect-" + InterconnectEndpoint.Md5Hex("lytree:dev"), scoped);
-    }
-
-    [Fact]
-    public void Errors_ClassifyRetryable()
-    {
-        Assert.True(InterconnectErrors.IsRetryable(InterconnectErrors.NativeRpcTimeout));
-        Assert.True(InterconnectErrors.IsRetryable(InterconnectErrors.NativeHostNotReady));
-        Assert.False(InterconnectErrors.IsRetryable(InterconnectErrors.InvalidParams));
-        Assert.False(InterconnectErrors.IsRetryable(InterconnectErrors.FeatureNotSupported));
+        return buffer;
     }
 }

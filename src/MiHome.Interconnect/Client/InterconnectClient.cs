@@ -1,0 +1,633 @@
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+using MiHome.Interconnect.Hosting;
+using MiHome.Interconnect.Protocol;
+using MiHome.Interconnect.Rpc;
+
+namespace MiHome.Interconnect.Client;
+
+/// <summary>发送文件前的本地校验失败（reason 值对齐 HC 的 <c>INVALID_PARAMS</c> 细分）。</summary>
+public sealed class TransferRequestException : InterconnectException
+{
+    public TransferRequestException(string reason, string message)
+        : base(InterconnectErrors.InvalidParams, message, new JsonObject { ["reason"] = reason })
+    {
+        Reason = reason;
+    }
+
+    public string Reason { get; }
+}
+
+/// <summary>
+/// HC 互联客户端（主口径）：把 <see cref="IInterconnectCaller"/> 的 JSON-RPC 调用包装成强类型操作，
+/// 并把原生事件解码成 HC 模型。
+/// <para>
+/// 协议语义一律以 HC 为准（<c>docs/hyperconnect/03-interconnect-rpc.md</c>、<c>09-file-transfer.md</c>）；
+/// MiSmartShare 只作为 HC 未覆盖能力（如响铃、部分设备能力位）的补充执行后端，不反向覆盖这里。
+/// </para>
+/// </summary>
+public sealed class InterconnectClient
+{
+    private readonly IInterconnectCaller _caller;
+    private readonly TransferProgressNormalizer _normalizer = new();
+    private readonly object _gate = new();
+    private PlatformStatus? _platform;
+
+    public InterconnectClient(IInterconnectCaller caller)
+    {
+        _caller = caller;
+    }
+
+    /// <summary>设备列表变化（<c>deviceListChanged</c>）。</summary>
+    public event Action<IReadOnlyList<InterconnectDevice>>? DevicesChanged;
+
+    /// <summary>互传设备列表变化（<c>fileTransferDeviceListChanged</c>）。</summary>
+    public event Action<IReadOnlyList<InterconnectDevice>>? FileTransferDevicesChanged;
+
+    /// <summary>传输进度（已按 HC 规则归一化 deviceId / totalSize / operationId）。</summary>
+    public event Action<TransferProgress>? TransferProgressReceived;
+
+    /// <summary>收到新的传输请求（<c>transferArrived</c>）。</summary>
+    public event Action<TransferArrival>? TransferArrived;
+
+    /// <summary>热点中转需要确认（<c>transferHotspotConfirmRequired</c>）。</summary>
+    public event Action<HotspotTransferEvent>? HotspotConfirmRequired;
+
+    /// <summary>热点连接结果（<c>transferHotspotConnectResult</c>）。</summary>
+    public event Action<HotspotTransferEvent>? HotspotConnectResult;
+
+    /// <summary>共享桌面状态变化（<c>sharedDesktopStatus</c>）。</summary>
+    public event Action<SharedDesktopStatus>? SharedDesktopStatusChanged;
+
+    /// <summary>账号态变化（<c>accountChanged</c>）。</summary>
+    public event Action<AccountStatus>? AccountChanged;
+
+    /// <summary>未建模事件（保留原始 topic/params，供补充后端或诊断使用）。</summary>
+    public event Action<string, JsonNode?>? UnhandledEvent;
+
+    /// <summary>最近一次平台状态（<see cref="GetPlatformStatusAsync"/> 会缓存）。</summary>
+    public PlatformStatus? Platform => _platform;
+
+    // ---------------------------------------------------------------- 平台 / 账号 / 设备
+
+    public async Task<PlatformStatus> GetPlatformStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var status = PlatformStatus.FromJson(
+            await CallAsync(InterconnectMethods.GetPlatformStatus, null, cancellationToken).ConfigureAwait(false));
+        lock (_gate)
+        {
+            _platform = status;
+        }
+
+        return status;
+    }
+
+    public async Task<AccountStatus> GetAccountStatusAsync(CancellationToken cancellationToken = default)
+        => AccountStatus.FromJson(
+            await CallAsync(InterconnectMethods.GetAccountStatus, null, cancellationToken).ConfigureAwait(false));
+
+    public async Task<IReadOnlyList<InterconnectDevice>> ListDevicesAsync(
+        CancellationToken cancellationToken = default)
+        => InterconnectDevice.ListFromJson(
+            await CallAsync(InterconnectMethods.ListDevices, null, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>切换当前互联设备。</summary>
+    public Task<NativeReceipt> SwitchDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.SwitchDevice,
+            DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken);
+
+    /// <summary>移除已配对设备。</summary>
+    public Task<NativeReceipt> RemoveDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.RemoveDevice,
+            DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken);
+
+    /// <summary>请求添加设备的二维码会话。</summary>
+    public async Task<AddDeviceQrSession> RequestAddDeviceQrAsync(CancellationToken cancellationToken = default)
+        => AddDeviceQrSession.FromJson(
+            await CallAsync(InterconnectMethods.RequestAddDeviceQr, new JsonObject(), cancellationToken)
+                .ConfigureAwait(false));
+
+    public Task<NativeReceipt> CancelAddDeviceQrAsync(string sessionId, CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.CancelAddDeviceQr,
+            new JsonObject { ["sessionId"] = sessionId },
+            cancellationToken);
+
+    /// <summary>
+    /// 响铃。HC 原生 1.2.0.34 未实现 <c>ringDevice</c>（会回 <c>-32601</c>）；
+    /// 返回 null 表示本方法不可用，调用方应换补充后端（MiSmartShare）。
+    /// </summary>
+    public async Task<NativeReceipt?> RingDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+        => await TryCommandReceiptAsync(
+            InterconnectMethods.RingDevice,
+            DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken).ConfigureAwait(false);
+
+    public async Task<NativeReceipt?> StopRingAsync(string? deviceId, CancellationToken cancellationToken = default)
+        => await TryCommandReceiptAsync(
+            InterconnectMethods.StopRing,
+            deviceId is null ? new JsonObject() : DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken).ConfigureAwait(false);
+
+    // ---------------------------------------------------------------- 文件互传
+
+    /// <summary>互传设备列表（能力位 <c>fileTransfer</c> 且在线；HC 判定由原生返回）。</summary>
+    public async Task<IReadOnlyList<InterconnectDevice>> ListFileTransferDevicesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var devices = await ListDevicesAsync(cancellationToken).ConfigureAwait(false);
+        return devices
+            .Where(d => d.Capabilities.FileTransfer)
+            .ToArray();
+    }
+
+    public async Task<FileTransferStatus?> GetFileTransferStatusAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var status = FileTransferCodec.DecodeStatus(
+            await CallAsync(InterconnectMethods.GetFileTransferStatus, null, cancellationToken)
+                .ConfigureAwait(false));
+
+        if (status is null)
+        {
+            return null;
+        }
+
+        var transfers = status.Transfers.Select(_normalizer.NormalizeItem).ToArray();
+        return new FileTransferStatus
+        {
+            Running = transfers.Any(item => item.IsActive),
+            Count = transfers.Length,
+            Transfers = transfers,
+        };
+    }
+
+    /// <summary>
+    /// 发送文件（HC 状态机入口）：校验路径与文件名 → 查询忙碌态 → 记录发送代次与总大小 →
+    /// 调 <c>sendFileTransfer{deviceId,filePaths}</c>（原生自己读盘）→ 记录回执 operationId。
+    /// </summary>
+    public async Task<NativeReceipt> SendFileTransferAsync(
+        string deviceId,
+        IReadOnlyList<string> filePaths,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = DeviceIdCodec.Normalize(deviceId);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            throw new TransferRequestException("missing_device_id", "sendFileTransfer requires deviceId");
+        }
+
+        if (filePaths.Count == 0)
+        {
+            throw new TransferRequestException("empty_file_paths", "sendFileTransfer requires at least one file");
+        }
+
+        ValidateFilePaths(filePaths);
+
+        var status = await GetFileTransferStatusAsync(cancellationToken).ConfigureAwait(false);
+        if (status is not null && status.IsBusyFor(normalized))
+        {
+            return new NativeReceipt
+            {
+                Accepted = false,
+                Reason = "FILE_TRANSFER_DEVICE_BUSY",
+                Raw = new JsonObject { ["busy"] = true },
+            };
+        }
+
+        var generation = _normalizer.BeginSend(normalized);
+        _normalizer.RecordSendPreparation(generation, SumRegularFileSize(filePaths), filePaths);
+
+        // HC 规则：发送前尝试申请定位权限（失败忽略，不阻断发送）。
+        await TryCallAsync(InterconnectMethods.RequestLocationPermission, new JsonObject(), cancellationToken)
+            .ConfigureAwait(false);
+
+        var receipt = NativeReceipt.FromJson(
+            await CallAsync(
+                InterconnectMethods.SendFileTransfer,
+                FileTransferCodec.BuildSendPayload(normalized, filePaths),
+                cancellationToken).ConfigureAwait(false));
+
+        if (receipt.Accepted)
+        {
+            _normalizer.RecordSendAccepted(generation, normalized, receipt.OperationId);
+        }
+
+        return receipt;
+    }
+
+    /// <summary>确认或拒绝接收（HC 只认 <c>accept</c>）。</summary>
+    public Task<NativeReceipt> RespondToTransferAsync(
+        string operationId,
+        bool accept,
+        string? deviceId = null,
+        CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.RespondToTransfer,
+            FileTransferCodec.BuildRespondPayload(operationId, accept, deviceId),
+            cancellationToken);
+
+    /// <summary>取消全部传输（HC 实测空参数即可）。</summary>
+    public Task<NativeReceipt> CancelFileTransferAsync(
+        string? operationId = null,
+        CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.CancelFileTransfer,
+            operationId is null ? new JsonObject() : new JsonObject { ["operationId"] = operationId },
+            cancellationToken);
+
+    /// <summary>取消一条接收（HC 要求 operationId 必须存在）。</summary>
+    public Task<NativeReceipt> CancelReceiveTransferAsync(
+        string operationId,
+        string? deviceId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = new JsonObject { ["operationId"] = operationId };
+        var normalized = DeviceIdCodec.Normalize(deviceId);
+        if (!string.IsNullOrWhiteSpace(normalized))
+        {
+            payload["deviceId"] = normalized;
+        }
+
+        return CommandReceiptAsync(InterconnectMethods.CancelReceiveTransfer, payload, cancellationToken);
+    }
+
+    /// <summary>确认热点中转（规范 operationId 会自动映射回原生 id）。</summary>
+    public Task<NativeReceipt> RespondToHotspotConfirmAsync(
+        string operationId,
+        bool accept,
+        string? deviceId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = FileTransferCodec.BuildRespondPayload(operationId, accept, deviceId);
+        payload["operationId"] = _normalizer.ToNativeHotspotId(operationId);
+        return CommandReceiptAsync(InterconnectMethods.RespondToHotspotConfirm, payload, cancellationToken);
+    }
+
+    /// <summary>刷新互传设备发现（原生未实现时返回 null，不当作错误）。</summary>
+    public async Task<NativeReceipt?> RefreshFileTransferDiscoveryAsync(
+        CancellationToken cancellationToken = default)
+        => await TryCommandReceiptAsync(
+            InterconnectMethods.RefreshFileTransferDiscovery,
+            new JsonObject(),
+            cancellationToken).ConfigureAwait(false);
+
+    /// <summary>打开系统互传面板（HC 2.0.3.566 回 <c>MiDropUI not available</c>，保留回执语义）。</summary>
+    public Task<NativeReceipt> OpenFileTransferAsync(CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(InterconnectMethods.OpenFileTransfer, new JsonObject(), cancellationToken);
+
+    /// <summary>发送文件清单确认（原生未实现时返回 null）。</summary>
+    public async Task<NativeReceipt?> SendFileListConfirmedAsync(
+        string operationId,
+        bool confirmed,
+        CancellationToken cancellationToken = default)
+        => await TryCommandReceiptAsync(
+            InterconnectMethods.SendFileListConfirmed,
+            new JsonObject { ["operationId"] = operationId, ["confirmed"] = confirmed },
+            cancellationToken).ConfigureAwait(false);
+
+    // ---------------------------------------------------------------- 妙享桌面 / 屏幕镜像
+
+    public async Task<SharedDesktopStatus> GetSharedDesktopStatusAsync(
+        CancellationToken cancellationToken = default)
+        => SharedDesktopStatus.FromJson(
+            await CallAsync(InterconnectMethods.GetSharedDesktopStatus, null, cancellationToken)
+                .ConfigureAwait(false));
+
+    public async Task<JsonNode?> GetSharedDesktopFocusAsync(CancellationToken cancellationToken = default)
+        => await CallAsync(InterconnectMethods.GetSharedDesktopFocus, null, cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>打开妙享桌面 / 投屏。</summary>
+    public Task<NativeReceipt> OpenSharedDesktopAsync(string deviceId, CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.OpenSharedDesktop,
+            DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken);
+
+    /// <summary>激活已打开的共享桌面。</summary>
+    public Task<NativeReceipt> ActivateSharedDesktopAsync(string deviceId, CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.ActivateSharedDesktop,
+            DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken);
+
+    /// <summary>断开共享桌面；HC 只带 <c>reason</c>。</summary>
+    public Task<NativeReceipt> DisconnectSharedDesktopAsync(
+        string? reason = null,
+        CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.DisconnectSharedDesktop,
+            reason is null ? new JsonObject() : new JsonObject { ["reason"] = reason },
+            cancellationToken);
+
+    /// <summary>返回键：HC 用 <c>{command:"back",down:true}</c> + <c>down:false</c> 成对下发。</summary>
+    public async Task SendBackNavigationAsync(CancellationToken cancellationToken = default)
+    {
+        await CallAsync(
+            InterconnectMethods.SendNavigationCommand,
+            new JsonObject { ["command"] = "back", ["down"] = true },
+            cancellationToken).ConfigureAwait(false);
+
+        await CallAsync(
+            InterconnectMethods.SendNavigationCommand,
+            new JsonObject { ["command"] = "back", ["down"] = false },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    // ---------------------------------------------------------------- 设置 / 热点 / 最近应用
+
+    public async Task<FeatureSettings> GetFeatureSettingsAsync(CancellationToken cancellationToken = default)
+        => FeatureSettings.FromJson(
+            await CallAsync(InterconnectMethods.GetFeatureSettings, null, cancellationToken)
+                .ConfigureAwait(false));
+
+    /// <summary>
+    /// 写入特性开关：原生协议是 <c>{key,value}</c>，不是部分对象。
+    /// <para>
+    /// 实测 MiPcContinuity 2.0.3.566：直接传 <c>{"crossDeviceClipboardEnabled":true}</c> 会回
+    /// <c>Missing or invalid required field: key</c>，必须写成
+    /// <c>{"key":"crossDeviceClipboardEnabled","value":true}</c>。
+    /// </para>
+    /// </summary>
+    public Task<NativeReceipt> SetFeatureSettingAsync(
+        string key,
+        JsonNode? value,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            throw new TransferRequestException("empty_settings_key", "setFeatureSetting requires a key");
+        }
+
+        var payload = new JsonObject
+        {
+            ["key"] = key,
+            ["value"] = value?.DeepClone(),
+        };
+
+        return CommandReceiptAsync(InterconnectMethods.SetFeatureSetting, payload, cancellationToken);
+    }
+
+    public async Task<JsonNode?> GetNetworkStatusAsync(CancellationToken cancellationToken = default)
+        => await CallAsync(InterconnectMethods.GetNetworkStatus, null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<JsonNode?> GetPrivateNetworkStatusAsync(CancellationToken cancellationToken = default)
+        => await CallAsync(InterconnectMethods.GetPrivateNetworkStatus, null, cancellationToken)
+            .ConfigureAwait(false);
+
+    public async Task<JsonNode?> CheckEnvAsync(CancellationToken cancellationToken = default)
+        => await CallAsync(InterconnectMethods.CheckEnv, null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<JsonNode?> GetHotspotAutoConnectEligibilityAsync(
+        CancellationToken cancellationToken = default)
+        => await CallAsync(InterconnectMethods.GetHotspotAutoConnectEligibility, null, cancellationToken)
+            .ConfigureAwait(false);
+
+    public async Task<NativeReceipt?> RequestHotspotAsync(
+        string deviceId,
+        CancellationToken cancellationToken = default)
+        => await TryCommandReceiptAsync(
+            InterconnectMethods.RequestHotspot,
+            DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken).ConfigureAwait(false);
+
+    public async Task<NativeReceipt?> DisconnectHotspotAsync(
+        string? deviceId = null,
+        CancellationToken cancellationToken = default)
+        => await TryCommandReceiptAsync(
+            InterconnectMethods.DisconnectHotspot,
+            string.IsNullOrWhiteSpace(deviceId)
+                ? new JsonObject()
+                : DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken).ConfigureAwait(false);
+
+    public async Task<NativeReceipt?> EnableHotspotAutoConnectAsync(
+        bool enabled,
+        CancellationToken cancellationToken = default)
+        => await TryCommandReceiptAsync(
+            InterconnectMethods.EnableHotspotAutoConnect,
+            new JsonObject { ["enabled"] = enabled },
+            cancellationToken).ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<string>> GetRecentAppsAsync(CancellationToken cancellationToken = default)
+        => JsonHelpers.StringList(
+            (await CallAsync(InterconnectMethods.GetRecentApps, null, cancellationToken).ConfigureAwait(false))
+            ?["apps"]);
+
+    public Task<NativeReceipt> OpenRecentAppAsync(
+        string deviceId,
+        string appId,
+        CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.OpenRecentApp,
+            new JsonObject { ["deviceId"] = DeviceIdCodec.Normalize(deviceId) ?? deviceId, ["appId"] = appId },
+            cancellationToken);
+
+    public Task<NativeReceipt> DisconnectRecentAppAsync(
+        string deviceId,
+        string? appId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = new JsonObject { ["deviceId"] = DeviceIdCodec.Normalize(deviceId) ?? deviceId };
+        if (!string.IsNullOrWhiteSpace(appId))
+        {
+            payload["appId"] = appId;
+        }
+
+        return CommandReceiptAsync(InterconnectMethods.DisconnectRecentApp, payload, cancellationToken);
+    }
+
+    // ---------------------------------------------------------------- 事件
+
+    /// <summary>
+    /// 把原生事件交给客户端解码。事件名一律用 HC 契约串，未建模事件从 <see cref="UnhandledEvent"/> 抛出。
+    /// </summary>
+    public void OnNotification(string topic, JsonNode? payload)
+    {
+        switch (topic)
+        {
+            case InterconnectEvents.DeviceListChanged:
+                DevicesChanged?.Invoke(InterconnectDevice.ListFromJson(payload));
+                return;
+
+            case InterconnectEvents.FileTransferDeviceListChanged:
+                FileTransferDevicesChanged?.Invoke(InterconnectDevice.ListFromJson(payload));
+                return;
+
+            case InterconnectEvents.TransferProgress:
+                if (FileTransferCodec.DecodeProgress(payload) is { } progress)
+                {
+                    TransferProgressReceived?.Invoke(_normalizer.Normalize(progress));
+                }
+
+                return;
+
+            case InterconnectEvents.TransferArrived:
+                if (FileTransferCodec.DecodeArrival(payload) is { } arrival)
+                {
+                    _normalizer.TrackDevice(arrival.OperationId, arrival.DeviceId);
+                    TransferArrived?.Invoke(arrival);
+                }
+
+                return;
+
+            case InterconnectEvents.TransferHotspotConfirmRequired:
+            case InterconnectEvents.TransferHotspotConnectResult:
+                ApplyHotspot(topic, payload);
+                return;
+
+            case InterconnectEvents.SharedDesktopStatus:
+                SharedDesktopStatusChanged?.Invoke(SharedDesktopStatus.FromJson(payload));
+                return;
+
+            case InterconnectEvents.AccountChanged:
+                AccountChanged?.Invoke(AccountStatus.FromJson(payload));
+                return;
+        }
+
+        UnhandledEvent?.Invoke(topic, payload);
+    }
+
+    private void ApplyHotspot(string topic, JsonNode? payload)
+    {
+        var hotspot = FileTransferCodec.DecodeHotspot(payload);
+        if (hotspot is null)
+        {
+            return;
+        }
+
+        hotspot = _normalizer.NormalizeHotspot(hotspot);
+
+        if (topic == InterconnectEvents.TransferHotspotConfirmRequired)
+        {
+            if (FileTransferCodec.ComposeHotspotPending(hotspot) is { } pending)
+            {
+                TransferProgressReceived?.Invoke(_normalizer.Normalize(pending));
+            }
+
+            HotspotConfirmRequired?.Invoke(hotspot);
+            return;
+        }
+
+        if (FileTransferCodec.ComposeHotspotFailure(hotspot) is { } failure)
+        {
+            TransferProgressReceived?.Invoke(_normalizer.Normalize(failure));
+        }
+
+        HotspotConnectResult?.Invoke(hotspot);
+    }
+
+    // ---------------------------------------------------------------- 内部
+
+    private async Task<JsonNode?> CallAsync(string method, JsonObject? parameters, CancellationToken cancellationToken)
+        => await _caller.CallAsync(method, parameters, null, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>对可缺方法（原生 -32601）宽容：返回 null 表示"该宿主未实现"。</summary>
+    private async Task<JsonNode?> TryCallAsync(
+        string method,
+        JsonObject? parameters,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _caller.CallAsync(method, parameters, null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
+        {
+            return null;
+        }
+    }
+
+    private async Task<NativeReceipt> CommandReceiptAsync(
+        string method,
+        JsonObject parameters,
+        CancellationToken cancellationToken)
+        => NativeReceipt.FromJson(
+            await CallAsync(method, parameters, cancellationToken).ConfigureAwait(false));
+
+    private async Task<NativeReceipt?> TryCommandReceiptAsync(
+        string method,
+        JsonObject parameters,
+        CancellationToken cancellationToken)
+    {
+        var result = await TryCallAsync(method, parameters, cancellationToken).ConfigureAwait(false);
+        return result is null ? null : NativeReceipt.FromJson(result);
+    }
+
+    private static JsonObject DevicePayload(string? deviceId, string requiredReason)
+    {
+        var normalized = DeviceIdCodec.Normalize(deviceId);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            throw new TransferRequestException(requiredReason, "deviceId is required");
+        }
+
+        return new JsonObject { ["deviceId"] = normalized };
+    }
+
+    /// <summary>发送前本地校验：路径、文件夹、存在性与文件名非法字符。</summary>
+    private static void ValidateFilePaths(IReadOnlyList<string> filePaths)
+    {
+        foreach (var path in filePaths)
+        {
+            var problem = TransferPathRules.DescribeProblem(path);
+            if (problem is null)
+            {
+                continue;
+            }
+
+            var (code, message) = problem switch
+            {
+                "文件夹不支持" => ("folder_not_supported", $"不支持发送文件夹：{path}"),
+                "文件不存在或不可读" => ("file_not_found", $"文件不存在或不可读：{path}"),
+                "文件名包含非法字符" => ("unsupported_filename",
+                    $"文件名含非法字符：{Path.GetFileName(path)}"),
+                _ => ("invalid_file_path", $"文件路径无效：{path}"),
+            };
+            throw new TransferRequestException(code, message);
+        }
+    }
+
+    /// <summary>
+    /// 发送总大小：只有当每个路径都是普通文件时才计算；否则返回 null（不伪造 totalSize）。
+    /// </summary>
+    public static long? SumRegularFileSize(IReadOnlyList<string> filePaths)
+    {
+        long total = 0;
+        foreach (var path in filePaths)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    return null;
+                }
+
+                total += new FileInfo(path).Length;
+                if (total < 0)
+                {
+                    // long 溢出（超大文件集合）：不伪造总大小，交给原生进度自报。
+                    return null;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        return total > 0 ? total : null;
+    }
+}

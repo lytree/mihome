@@ -3,30 +3,27 @@ using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
-using MiHome.Interconnect.SmartShare;
+using MiHome.Interconnect.Client;
 
 namespace MiHome.Desktop.ViewModels;
 
 /// <summary>
-/// 妙享桌面页：共享桌面（扩展屏 / 镜像）的打开、断开与状态。
+/// 妙享桌面页：共享桌面的打开、激活、断开、返回键与状态。
 /// <para>
-/// 全部走小米电脑管家的 SmartShare Thrift 管道（<see cref="SmartShareGateway"/>）：
-/// 打开 = <c>desktop.open</c>（电脑管家没有独立的「激活」概念，打开即激活）、
-/// 断开 = <c>desktop.close</c>、状态 = <c>desktop.isDeviceScreenShare</c>、
-/// 扩展屏位置 = <c>padshare.share.set/getMonitorPosition</c>。
+/// 主口径是 HyperConnect：打开 = <c>openSharedDesktop{deviceId}</c>、激活 = <c>activateSharedDesktop{deviceId}</c>、
+/// 断开 = <c>disconnectSharedDesktop{reason}</c>、返回键 = <c>sendNavigationCommand{command:"back",down}</c>、
+/// 状态 = <c>getSharedDesktopStatus</c> / <c>sharedDesktopStatus</c> 事件、HWND 嵌入走 <c>MirrorWindowHost</c>。
 /// </para>
 /// </summary>
 public sealed class ScreenViewModel : ObservableObject
 {
-    private readonly SmartShareSession _smart = AppServices.SmartShare;
+    private readonly InterconnectSession _hc = AppServices.Interconnect;
     private readonly SettingsService _settings = AppServices.Settings;
 
-    private SmartShareDevice? _selectedDevice;
+    private InterconnectDevice? _selectedDevice;
     private string _statusMessage = "就绪";
     private string _desktopStatus = "closed";
-    private bool _isPadShareRunning;
     private bool _isBusy;
-    private int _sidebarPosition = 6;
     private bool _embedMirrorWindow;
     private string _mirrorStatusText = "未共享桌面（打开共享桌面后这里会显示投屏画面）";
 
@@ -34,19 +31,21 @@ public sealed class ScreenViewModel : ObservableObject
     {
         Devices = [];
         _embedMirrorWindow = _settings.EmbedMirrorWindow;
-        _smart.TypedEventReceived += OnTypedEvent;
+        _hc.DevicesChanged += OnDevicesChanged;
+        _hc.SharedDesktopStatusChanged += OnSharedDesktopStatus;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         OpenCommand = TrackAsync(OpenAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
+        ActivateCommand = TrackAsync(ActivateAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
         DisconnectCommand = TrackAsync(DisconnectAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
-        SaveSidebarCommand = TrackAsync(SaveSidebarAsync, () => !IsBusy, ShowError);
+        BackCommand = TrackAsync(SendBackAsync, () => DesktopStatus == "open" && !IsBusy, ShowError);
         ResetShortcutsCommand = TrackAsync(ResetShortcutsAsync, null, ShowError);
     }
 
-    /// <summary>可共享桌面的设备（判定见 <see cref="CanShareDesktop"/>）。</summary>
-    public ObservableCollection<SmartShareDevice> Devices { get; }
+    /// <summary>可共享桌面的设备（HC 能力位 <c>sharedDesktop</c> / <c>screenMirroring</c>）。</summary>
+    public ObservableCollection<InterconnectDevice> Devices { get; }
 
-    public SmartShareDevice? SelectedDevice
+    public InterconnectDevice? SelectedDevice
     {
         get => _selectedDevice;
         set => SetProperty(ref _selectedDevice, value);
@@ -61,9 +60,12 @@ public sealed class ScreenViewModel : ObservableObject
             if (SetProperty(ref _desktopStatus, value))
             {
                 OnPropertyChanged(nameof(DesktopStatusText));
+                OnPropertyChanged(nameof(CanSendBack));
             }
         }
     }
+
+    public bool CanSendBack => DesktopStatus == "open";
 
     public string DesktopStatusText => DesktopStatus switch
     {
@@ -74,31 +76,6 @@ public sealed class ScreenViewModel : ObservableObject
         "failed" => "打开失败",
         _ => DesktopStatus,
     };
-
-    /// <summary>扩展屏协同是否正在运行（<c>padshare.share.isRunning</c>）。</summary>
-    public bool IsPadShareRunning
-    {
-        get => _isPadShareRunning;
-        private set
-        {
-            if (SetProperty(ref _isPadShareRunning, value))
-            {
-                OnPropertyChanged(nameof(PadShareRunningText));
-            }
-        }
-    }
-
-    public string PadShareRunningText => IsPadShareRunning ? "扩展屏协同运行中" : "扩展屏协同未运行";
-
-    /// <summary>
-    /// 扩展屏位置：0 上方 / 1 下方 / 2 左上 / 3 左侧 / 4 左下 / 5 右上 / 6 右侧 / 7 右下
-    /// （对齐电脑管家 <c>PadExtendPosition</c>）。
-    /// </summary>
-    public int SidebarPosition
-    {
-        get => _sidebarPosition;
-        set => SetProperty(ref _sidebarPosition, value);
-    }
 
     /// <summary>是否把原生投屏窗口嵌入本窗口（关闭时使用 MiScreenShare.exe 的独立窗口）。</summary>
     public bool EmbedMirrorWindow
@@ -114,14 +91,12 @@ public sealed class ScreenViewModel : ObservableObject
         }
     }
 
-    /// <summary>投屏画面宿主状态文案（等待窗口 / 已嵌入 / 已分离 / 失败）。</summary>
     public string MirrorStatusText
     {
         get => _mirrorStatusText;
         private set => SetProperty(ref _mirrorStatusText, value);
     }
 
-    /// <summary>由页面上的 <c>MirrorWindowHost</c> 状态变化回调更新文案。</summary>
     public void UpdateMirrorStatus(MirrorHostState state) => MirrorStatusText = state switch
     {
         MirrorHostState.Waiting => "共享桌面已打开，正在等待投屏画面窗口…",
@@ -143,17 +118,18 @@ public sealed class ScreenViewModel : ObservableObject
         private set => SetProperty(ref _isBusy, value);
     }
 
-    /// <summary>刷新设备列表与共享状态。</summary>
     public ICommand RefreshCommand { get; }
 
-    /// <summary>打开共享桌面（电脑管家侧 <c>desktop.open</c> 即等价于激活，界面不再单列「激活」）。</summary>
+    /// <summary>打开共享桌面（HC <c>openSharedDesktop</c>）。</summary>
     public ICommand OpenCommand { get; }
 
-    /// <summary>断开共享桌面。</summary>
+    /// <summary>激活已打开的共享桌面（HC <c>activateSharedDesktop</c>）。</summary>
+    public ICommand ActivateCommand { get; }
+
     public ICommand DisconnectCommand { get; }
 
-    /// <summary>保存扩展屏位置。</summary>
-    public ICommand SaveSidebarCommand { get; }
+    /// <summary>返回键：HC <c>sendNavigationCommand{command:"back",down}</c>。</summary>
+    public ICommand BackCommand { get; }
 
     public ICommand ResetShortcutsCommand { get; }
 
@@ -209,7 +185,6 @@ public sealed class ScreenViewModel : ObservableObject
 
     // ---------------------------------------------------------------- 屏幕镜像设置
 
-    /// <summary>控制栏位置：0 隐藏 / 1 平板上左侧显示 / 2 平板上右侧显示。</summary>
     public int ControlBarPosition
     {
         get => _settings.MirrorControlBarPosition;
@@ -225,7 +200,6 @@ public sealed class ScreenViewModel : ObservableObject
         }
     }
 
-    /// <summary>屏幕比例：0 与笔记本长宽比一致 / 1 填充平板。</summary>
     public int AspectMode
     {
         get => _settings.MirrorAspectMode;
@@ -241,7 +215,6 @@ public sealed class ScreenViewModel : ObservableObject
         }
     }
 
-    /// <summary>音频输出：0 平板 / 1 电脑。</summary>
     public int AudioOutput
     {
         get => _settings.MirrorAudioOutput;
@@ -327,26 +300,28 @@ public sealed class ScreenViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
-    /// <summary>页面卸载时解绑会话事件，避免重复订阅。</summary>
-    public void Detach() => _smart.TypedEventReceived -= OnTypedEvent;
+    public void Detach()
+    {
+        _hc.DevicesChanged -= OnDevicesChanged;
+        _hc.SharedDesktopStatusChanged -= OnSharedDesktopStatus;
+    }
 
     public async Task RefreshAsync()
     {
-        // 妙享桌面首次进入时互联会话可能还在启动（宿主探测有超时），先等会话就绪再读设备，
-        // 否则页面会停在「尚未连接电脑管家」且不自动恢复。
-        await _smart.InitializeAsync().ConfigureAwait(true);
+        await _hc.InitializeAsync().ConfigureAwait(true);
 
-        if (_smart.Gateway is null)
+        var client = _hc.Client;
+        if (client is null)
         {
-            StatusMessage = _smart.LastError ?? _smart.StatusText;
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
         IsBusy = true;
         try
         {
-            await RefreshDevicesAsync().ConfigureAwait(true);
-            await RefreshStateAsync().ConfigureAwait(true);
+            ApplyDevices(await client.ListDevicesAsync().ConfigureAwait(true));
+            ApplySharedDesktopStatus(await client.GetSharedDesktopStatusAsync().ConfigureAwait(true));
 
             StatusMessage = Devices.Count == 0
                 ? "未发现可共享桌面的设备"
@@ -362,97 +337,30 @@ public sealed class ScreenViewModel : ObservableObject
         }
     }
 
-    /// <summary>重新拉取设备列表（保留当前选中项）。</summary>
-    private async Task RefreshDevicesAsync()
-    {
-        var gateway = _smart.Gateway;
-        if (gateway is null)
-        {
-            return;
-        }
-
-        var devices = await gateway.GetDevicesAsync().ConfigureAwait(true);
-        ApplyDevices(devices);
-    }
-
-    /// <summary>刷新共享桌面状态、扩展屏协同状态与扩展屏位置。</summary>
-    private async Task RefreshStateAsync()
-    {
-        var gateway = _smart.Gateway;
-        if (gateway is null)
-        {
-            return;
-        }
-
-        IsPadShareRunning = await gateway.IsPadShareRunningAsync().ConfigureAwait(true);
-        SidebarPosition = await gateway.GetPadShareMonitorPositionAsync().ConfigureAwait(true);
-
-        // 共享桌面状态按设备查询（desktop.isDeviceScreenShare）：列表里任意一台在共享即算共享中
-        DesktopStatus = await IsAnyDeviceSharingAsync(gateway).ConfigureAwait(true) ? "open" : "closed";
-    }
-
-    /// <summary>列表里是否有设备正在共享桌面。</summary>
-    private async Task<bool> IsAnyDeviceSharingAsync(SmartShareGateway gateway)
-    {
-        foreach (var device in Devices)
-        {
-            if (await gateway.IsDesktopScreenShareAsync(device.IdHash).ConfigureAwait(true))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// 可共享桌面的设备判定：电脑管家侧没有 HyperConnect 那种统一的 <c>capabilities</c> 对象，
-    /// 按能力位与设备类型推导——平板（<see cref="SmartShareDeviceKind.Pad"/>）且带
-    /// <see cref="SmartShareFeatures.PadShare"/> / <see cref="SmartShareFeatures.PadMirror"/> 能力位。
-    /// </summary>
-    private static bool CanShareDesktop(SmartShareDevice device)
-    {
-        if (device.Kind != SmartShareDeviceKind.Pad)
-        {
-            return false;
-        }
-
-        // 宿主没有下发能力位时按设备类型兜底，避免列表空掉
-        return !device.HasExplicitFeatures
-            || device.HasFeature(SmartShareFeatures.PadShare)
-            || device.HasFeature(SmartShareFeatures.PadMirror);
-    }
-
-    /// <summary>打开共享桌面（电脑管家侧 <c>desktop.open</c> 即等价于激活）。</summary>
     private async Task OpenAsync()
     {
-        var gateway = _smart.Gateway;
+        var client = _hc.Client;
         var device = SelectedDevice;
-        if (gateway is null || device is null)
+        if (client is null || device is null)
         {
-            StatusMessage = "先选择一台设备";
+            StatusMessage = _hc.LastError ?? "先选择一台设备";
             return;
         }
 
         IsBusy = true;
         try
         {
-            var accepted = await gateway.OpenDesktopAsync(device.IdHash).ConfigureAwait(true);
-            if (!accepted)
+            var receipt = await client.OpenSharedDesktopAsync(device.Id).ConfigureAwait(true);
+            if (!receipt.Accepted)
             {
                 DesktopStatus = "failed";
-                StatusMessage = $"打开失败：电脑管家未受理「{device.DisplayName}」的共享桌面请求";
+                StatusMessage = $"打开失败：{receipt.Reason ?? "原生未受理"}";
                 return;
             }
 
-            // 回包只表示宿主已受理，实际是否建立以 isDeviceScreenShare 为准
             DesktopStatus = "opening";
             StatusMessage = $"已请求与 {device.DisplayName} 打开共享桌面";
-
-            if (await gateway.IsDesktopScreenShareAsync(device.IdHash).ConfigureAwait(true))
-            {
-                DesktopStatus = "open";
-            }
+            AppLog.Write($"HC 打开共享桌面：{device.DisplayName}（{device.Id}）");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -465,121 +373,72 @@ public sealed class ScreenViewModel : ObservableObject
         }
     }
 
-    /// <summary>断开共享桌面（电脑管家侧 <c>desktop.close</c>）。</summary>
+    private async Task ActivateAsync()
+    {
+        var client = _hc.Client;
+        var device = SelectedDevice;
+        if (client is null || device is null)
+        {
+            StatusMessage = _hc.LastError ?? "先选择一台设备";
+            return;
+        }
+
+        try
+        {
+            var receipt = await client.ActivateSharedDesktopAsync(device.Id).ConfigureAwait(true);
+            StatusMessage = receipt.Accepted
+                ? $"已激活与 {device.DisplayName} 的共享桌面"
+                : $"激活失败：{receipt.Reason ?? "原生未受理"}";
+            if (receipt.Accepted)
+            {
+                DesktopStatus = "open";
+            }
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            StatusMessage = ex.Message;
+        }
+    }
+
     private async Task DisconnectAsync()
     {
-        var gateway = _smart.Gateway;
-        var device = SelectedDevice;
-        if (gateway is null || device is null)
+        var client = _hc.Client;
+        if (client is null)
         {
-            StatusMessage = "先选择一台设备";
+            StatusMessage = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
             return;
         }
 
-        IsBusy = true;
         try
         {
-            var accepted = await gateway.CloseDesktopAsync(device.IdHash).ConfigureAwait(true);
-            if (!accepted)
-            {
-                StatusMessage = $"断开失败：电脑管家未受理「{device.DisplayName}」的断开请求";
-                return;
-            }
-
+            var receipt = await client.DisconnectSharedDesktopAsync("user").ConfigureAwait(true);
             DesktopStatus = "closed";
-            StatusMessage = "已断开共享桌面";
+            StatusMessage = receipt.Accepted ? "已断开共享桌面" : $"断开未受理：{receipt.Reason ?? "未知"}";
+            AppLog.Write("HC 断开共享桌面");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             StatusMessage = ex.Message;
         }
-        finally
-        {
-            IsBusy = false;
-        }
     }
 
-    /// <summary>保存扩展屏位置（<c>padshare.share.setMonitorPosition</c>）。</summary>
-    private async Task SaveSidebarAsync()
+    /// <summary>返回键：HC 用按下 + 抬起两帧。</summary>
+    private async Task SendBackAsync()
     {
-        var gateway = _smart.Gateway;
-        if (gateway is null)
+        var client = _hc.Client;
+        if (client is null)
         {
-            StatusMessage = _smart.LastError ?? _smart.StatusText;
             return;
         }
 
-        IsBusy = true;
         try
         {
-            var accepted = await gateway.SetPadShareMonitorPositionAsync(SidebarPosition).ConfigureAwait(true);
-            StatusMessage = accepted
-                ? $"扩展屏位置已保存：{DescribePosition(SidebarPosition)}"
-                : "扩展屏位置未保存";
+            await client.SendBackNavigationAsync().ConfigureAwait(true);
+            StatusMessage = "已发送返回键";
         }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
         {
-            StatusMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    /// <summary>扩展屏位置的中文描述。</summary>
-    private static string DescribePosition(int position) => position switch
-    {
-        0 => "上方",
-        1 => "下方",
-        2 => "左上",
-        3 => "左侧",
-        4 => "左下",
-        5 => "右上",
-        6 => "右侧",
-        7 => "右下",
-        _ => $"位置 {position}",
-    };
-
-    private void OnTypedEvent(SmartShareEvent evt)
-    {
-        switch (evt)
-        {
-            case DesktopEvent desktop:
-                AppServices.Post(() => ApplyDesktopEvent(desktop));
-                break;
-
-            case PadShareEvent padShare:
-                AppServices.Post(() => ApplyPadShareEvent(padShare));
-                break;
-
-            case DeviceListEvent deviceList:
-                AppServices.Post(() => ApplyDeviceListEvent(deviceList));
-                break;
-        }
-    }
-
-    /// <summary>
-    /// 设备列表变化：事件带整份列表时直接用（<c>deviceListGetResult</c> / <c>devicesChanged</c>），
-    /// 只带单台设备时（<c>deviceAdded</c> / <c>deviceRemoved</c>）回查一次宿主。
-    /// </summary>
-    private void ApplyDeviceListEvent(DeviceListEvent evt)
-    {
-        if (evt.Devices.Count > 0)
-        {
-            ApplyDevices(evt.Devices);
-            return;
-        }
-
-        _ = RefreshDevicesQuietlyAsync();
-    }
-
-    /// <summary>事件触发的设备列表刷新：失败只提示，不打断界面。</summary>
-    private async Task RefreshDevicesQuietlyAsync()
-    {
-        try
-        {
-            await RefreshDevicesAsync().ConfigureAwait(true);
+            StatusMessage = "当前原生宿主未实现返回键";
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -587,10 +446,33 @@ public sealed class ScreenViewModel : ObservableObject
         }
     }
 
-    /// <summary>用给定列表刷新设备集合（保留当前选中项）。</summary>
-    private void ApplyDevices(IReadOnlyList<SmartShareDevice> devices)
+    private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
+        => AppServices.Post(() => ApplyDevices(devices));
+
+    private void OnSharedDesktopStatus(SharedDesktopStatus status)
+        => AppServices.Post(() => ApplySharedDesktopStatus(status));
+
+    private void ApplySharedDesktopStatus(SharedDesktopStatus status)
     {
-        var previousId = SelectedDevice?.IdHash;
+        DesktopStatus = status.Status?.ToLowerInvariant() switch
+        {
+            "open" or "opened" => "open",
+            "opening" or "connecting" => "opening",
+            "interrupted" => "interrupted",
+            "failed" => "failed",
+            "closed" or null or "" => "closed",
+            _ => status.Status!.ToLowerInvariant(),
+        };
+
+        if (!string.IsNullOrWhiteSpace(status.Reason))
+        {
+            StatusMessage = status.Reason;
+        }
+    }
+
+    private void ApplyDevices(IReadOnlyList<InterconnectDevice> devices)
+    {
+        var previousId = SelectedDevice?.Id;
         var supported = devices.Where(CanShareDesktop).ToList();
 
         Devices.Clear();
@@ -599,99 +481,14 @@ public sealed class ScreenViewModel : ObservableObject
             Devices.Add(device);
         }
 
-        SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.IdHash == previousId))
+        SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.Id == previousId))
             ?? Devices.FirstOrDefault(d => d.IsOnline)
             ?? Devices.FirstOrDefault();
     }
 
-    /// <summary>
-    /// 桌面族事件：<c>deviceScreenShareOpened</c> 的状态码 0 已关闭 / 1 已打开 / 2 连接中
-    /// （对齐电脑管家 <c>DesktopShareRuntimeState</c>），以及冲突、不支持、授权三类提示。
-    /// </summary>
-    private void ApplyDesktopEvent(DesktopEvent evt)
-    {
-        // 共享桌面状态按设备聚合，带设备 id 的事件只在本页设备范围内的设备上生效
-        if (!string.IsNullOrWhiteSpace(evt.DeviceId)
-            && !Devices.Any(d => d.IdHash == evt.DeviceId))
-        {
-            return;
-        }
-
-        switch (evt.EventName)
-        {
-            case "deviceScreenShareOpened":
-                DesktopStatus = evt.State switch
-                {
-                    1 => "open",
-                    2 => "opening",
-                    0 => "closed",
-                    _ => DesktopStatus,
-                };
-
-                StatusMessage = evt.State switch
-                {
-                    1 => "共享桌面已打开",
-                    2 => "正在建立共享桌面连接…",
-                    0 => "共享桌面已关闭",
-                    _ => StatusMessage,
-                };
-                break;
-
-            case "screenShareConflict":
-                DesktopStatus = "interrupted";
-                StatusMessage = "其它设备正在共享桌面，本次请求被拒绝";
-                break;
-
-            case "unSupportScreenShare":
-                DesktopStatus = "failed";
-                StatusMessage = "对端设备不支持共享桌面";
-                break;
-
-            case "screenSharePermission":
-                StatusMessage = string.IsNullOrWhiteSpace(evt.DeviceName)
-                    ? "对端设备需要授权后才能共享桌面"
-                    : $"「{evt.DeviceName}」需要授权后才能共享桌面";
-                break;
-        }
-    }
-
-    /// <summary>扩展屏族事件：协同启停、能力可用性与位置变化。</summary>
-    private void ApplyPadShareEvent(PadShareEvent evt)
-    {
-        switch (evt.EventName)
-        {
-            case "share.shareModeOn":
-                IsPadShareRunning = true;
-                StatusMessage = "扩展屏协同已开始";
-                break;
-
-            case "share.shareModeExit":
-                IsPadShareRunning = false;
-                StatusMessage = "扩展屏协同已结束";
-                break;
-
-            case "share.shareModeStatus":
-                if (evt.IsEnable is { } enabled)
-                {
-                    IsPadShareRunning = enabled;
-                }
-
-                break;
-
-            case "coop.monitorPositionChange":
-                if (evt.Position is { } position)
-                {
-                    SidebarPosition = position;
-                }
-
-                break;
-
-            case "share.exceptionToast":
-                IsPadShareRunning = false;
-                StatusMessage = $"扩展屏协同异常：{evt.Exception ?? "未知原因"}";
-                break;
-        }
-    }
+    /// <summary>可共享桌面的设备判定（HC 能力位）：<c>sharedDesktop</c> 或 <c>screenMirroring</c>。</summary>
+    private static bool CanShareDesktop(InterconnectDevice device)
+        => device.Capabilities.SharedDesktop || device.Capabilities.ScreenMirroring;
 
     private void ShowError(Exception ex) => StatusMessage = ex.Message;
 }

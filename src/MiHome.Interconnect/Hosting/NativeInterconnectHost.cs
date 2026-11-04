@@ -1,0 +1,245 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using MiHome.Interconnect.Protocol;
+using MiHome.Interconnect.Rpc;
+using MiHome.Interconnect.Transport;
+
+namespace MiHome.Interconnect.Hosting;
+
+/// <summary>原生宿主接入配置。</summary>
+public sealed record NativeInterconnectHostOptions
+{
+    /// <summary>显式 exe 路径或安装目录；为空时走自动定位。</summary>
+    public string? HostPath { get; init; }
+
+    /// <summary>管道名；默认按 HC 规则 <c>miclaw-interconnect-&lt;md5(用户名)&gt;</c>。</summary>
+    public string? PipeName { get; init; }
+
+    public string? UserName { get; init; }
+
+    /// <summary>是否拉起宿主；测试可关掉只等外部连接。</summary>
+    public bool AutoLaunch { get; init; } = true;
+
+    public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(20);
+
+    public string ServerVersion { get; init; } = "0.1.0";
+
+    public Action<string>? Log { get; init; }
+}
+
+/// <summary>
+/// HC 原生宿主接入：C# 作 JSON-RPC 服务端，拉起 <c>MiPcContinuity.exe</c>，
+/// 等原生以 <c>continuity-runtime</c> 完成握手后即可反向调用 <c>interconnect.*</c>。
+/// <para>MiSmartShare 只作补充后端，不在这里参与协议定义。</para>
+/// </summary>
+public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposable
+{
+    private readonly NativeInterconnectHostOptions _options;
+    private readonly JsonRpcServerHost _server;
+    private Process? _process;
+
+    public NativeInterconnectHost(NativeInterconnectHostOptions? options = null)
+        : this(options, null)
+    {
+    }
+
+    /// <summary>测试注入口（用进程内接入器代替命名管道）。</summary>
+    public NativeInterconnectHost(NativeInterconnectHostOptions? options, IRpcAcceptor? acceptor)
+    {
+        _options = options ?? new NativeInterconnectHostOptions();
+        PipeName = _options.PipeName ?? InterconnectProtocol.PipeNameFor(_options.UserName ?? Environment.UserName);
+
+        var serverOptions = new JsonRpcServerOptions
+        {
+            ServerVersion = _options.ServerVersion,
+        };
+        _server = new JsonRpcServerHost(acceptor ?? new NamedPipeAcceptor(PipeName), serverOptions);
+        _server.Notification += (topic, payload) => Notification?.Invoke(topic, payload);
+        _server.ClientConnected += info => ClientConnected?.Invoke(info);
+        _server.ClientDisconnected += info =>
+        {
+            if (Session is { } current && current.ClientId == info.ClientId)
+            {
+                Session = null;
+            }
+
+            ClientDisconnected?.Invoke(info);
+        };
+        RegisterInboundHandlers();
+    }
+
+    public string PipeName { get; }
+
+    public NativeHostLocation? Location { get; private set; }
+
+    public JsonRpcSessionInfo? Session { get; private set; }
+
+    public bool IsConnected => Session is not null;
+
+    public string? LastError { get; private set; }
+
+    public event Action<string, JsonNode?>? Notification;
+
+    public event Action<JsonRpcSessionInfo>? ClientConnected;
+
+    public event Action<JsonRpcSessionInfo>? ClientDisconnected;
+
+    public IReadOnlyList<JsonRpcSessionInfo> Sessions => _server.Sessions;
+
+    public void Handle(string method, Func<JsonObject?, Task<JsonNode?>> handler) => _server.Handle(method, handler);
+
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        await _server.StartAsync(cancellationToken).ConfigureAwait(false);
+
+        if (_options.AutoLaunch)
+        {
+            Location = NativeHostLocator.Locate(_options.HostPath);
+            if (Location is null)
+            {
+                LastError = "未找到 MiPcContinuity.exe（HyperConnect 原生宿主）";
+                throw new InterconnectException(
+                    InterconnectErrors.NativeHostNotFound,
+                    "未找到 HyperConnect 原生宿主；请安装小米互联服务或指定 MiPcContinuity.exe 路径");
+            }
+
+            _options.Log?.Invoke($"定位原生宿主：{Location.Path}（{Location.Source}）");
+            _process = NativeHostLauncher.Start(Location.Path, PipeName, _options.Log);
+        }
+
+        try
+        {
+            Session = await _server.WaitForHandshakeAsync(
+                InterconnectProtocol.DefaultClientId,
+                _options.StartTimeout,
+                cancellationToken).ConfigureAwait(false);
+            LastError = null;
+            _options.Log?.Invoke($"原生宿主已握手：{Session.ClientId} ({Session.ClientVersion})");
+        }
+        catch (InterconnectException ex)
+        {
+            LastError = ex.Message;
+            KillProcess();
+            throw;
+        }
+    }
+
+    public Task<JsonNode?> CallAsync(
+        string method,
+        JsonObject? parameters,
+        int? timeoutMs,
+        CancellationToken cancellationToken)
+        => _server.CallAsync(method, parameters, timeoutMs, cancellationToken);
+
+    public async ValueTask DisposeAsync()
+    {
+        await _server.DisposeAsync().ConfigureAwait(false);
+        KillProcess();
+    }
+
+    private void RegisterInboundHandlers()
+    {
+        // 原生 → 桌面：握手后的 hello/ping 保活；只做回执与转发，不在这里定义新语义。
+        _server.Handle(InterconnectMethods.Hello, parameters =>
+        {
+            var result = new JsonObject
+            {
+                ["protocolVersion"] = InterconnectProtocol.ProtocolVersion,
+                ["hostVersion"] = _options.ServerVersion,
+                ["platform"] = OperatingSystem.IsWindows() ? "win32" : "unknown",
+                ["capabilities"] = new JsonArray(
+                    InterconnectProtocol.HelloCapabilities.Select(c => (JsonNode)c).ToArray()),
+                ["helloId"] = parameters?["helloId"]?.DeepClone(),
+            };
+
+            Notification?.Invoke(
+                "interconnect.helloFromClient",
+                new JsonObject { ["clientVersion"] = parameters?["clientVersion"]?.DeepClone() });
+            return Task.FromResult<JsonNode?>(result);
+        });
+
+        _server.Handle(InterconnectMethods.Ping, parameters => Task.FromResult<JsonNode?>(new JsonObject
+        {
+            ["ts"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            ["clientTs"] = parameters?["clientTs"]?.DeepClone(),
+        }));
+
+        _server.Handle(InterconnectMethods.Login, _ =>
+        {
+            Notification?.Invoke("interconnect.loginRequested", new JsonObject());
+            return Task.FromResult<JsonNode?>(new JsonObject { ["accepted"] = true });
+        });
+
+        _server.Handle(InterconnectMethods.Logout, _ =>
+        {
+            Notification?.Invoke("interconnect.logoutRequested", new JsonObject());
+            return Task.FromResult<JsonNode?>(new JsonObject { ["accepted"] = true });
+        });
+
+        _server.Handle(InterconnectMethods.NotifyAction, parameters =>
+        {
+            Notification?.Invoke(InterconnectMethods.NotifyAction, parameters?.DeepClone());
+            return Task.FromResult<JsonNode?>(new JsonObject { ["accepted"] = true });
+        });
+    }
+
+    private void KillProcess()
+    {
+        if (_process is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(3000);
+            }
+        }
+        catch
+        {
+            // 宿主已退出或无权结束进程：忽略。
+        }
+        finally
+        {
+            _process.Dispose();
+            _process = null;
+        }
+    }
+}
+
+/// <summary>按 HC 参数拉起原生宿主（<c>--socket</c> + 环境变量）。</summary>
+public static class NativeHostLauncher
+{
+    public static Process Start(string executablePath, string pipeName, Action<string>? log = null)
+    {
+        // 逆向记录的实际参数是 --socket <\\.\pipe\...> + MICLAW_INTERCONNECT_sock；
+        // 传裸管道名或 --pipe 时原生不会连上来（实机握手超时）。
+        var socketPath = pipeName.StartsWith(@"\\.\pipe\", StringComparison.OrdinalIgnoreCase)
+            ? pipeName
+            : @"\\.\pipe\" + pipeName;
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executablePath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(executablePath) ?? string.Empty,
+        };
+        startInfo.ArgumentList.Add("--socket");
+        startInfo.ArgumentList.Add(socketPath);
+        startInfo.Environment["MICLAW_INTERCONNECT_sock"] = socketPath;
+        startInfo.Environment["MICLAW_INTERCONNECT_SOCK"] = socketPath;
+        startInfo.Environment["MICLAW_INTERCONNECT_NATIVE_HOST"] = "1";
+
+        var process = Process.Start(startInfo) ??
+            throw new InterconnectException(
+                InterconnectErrors.NativeHostNotReady,
+                "无法启动原生互联宿主进程");
+
+        log?.Invoke($"已拉起原生宿主 pid={process.Id} socket={socketPath}");
+        return process;
+    }
+}

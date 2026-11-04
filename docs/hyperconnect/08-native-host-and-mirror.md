@@ -21,7 +21,7 @@
 WinUI3 (MiHome.HyperConnect)
    └─ InterconnectClient ──► NativeInterconnectHost（IInterconnectChannel）
                                  ├─ JsonRpcServerHost + NamedPipeAcceptor  \\.\pipe\miclaw-interconnect-<md5(用户名)>
-                                 └─ NativeHostLauncher: MiPcContinuity.exe --pipe <pipe>
+                                 └─ NativeHostLauncher: MiPcContinuity.exe --socket \\.\pipe\<pipe>
                                         ▲  握手 system.handshake(clientName=continuity-runtime)
                                         │  反向调用 interconnect.*（服务端 → 客户端）
                                         └  推送 interconnect.* 事件（客户端 → 服务端）
@@ -47,7 +47,7 @@ WinUI3 (MiHome.HyperConnect)
   非 Windows 直接返回 null。
 - `NativeHostLocation.MirrorExecutablePath` 给出同目录的 `MiScreenShare.exe`。
 
-本机探针实测（`MiPcContinuity.exe --pipe ...` + `MICLAW_INTERCONNECT_SOCK` / `MICLAW_INTERCONNECT_NATIVE_HOST`）：
+本机探针实测（`MiPcContinuity.exe --socket \\.\pipe\...` + `MICLAW_INTERCONNECT_sock` / `MICLAW_INTERCONNECT_NATIVE_HOST`）：
 
 | 调用 | 返回 |
 | --- | --- |
@@ -62,7 +62,7 @@ WinUI3 (MiHome.HyperConnect)
 ## 3. C# 侧的服务端职责（`NativeInterconnectHost`）
 
 - 起 `JsonRpcServerHost`（默认 `NamedPipeAcceptor`，可注入 `IRpcAcceptor` 用于单测）。
-- 拉起宿主：`Args = ["--pipe", pipe]`，环境变量 `MICLAW_INTERCONNECT_SOCK`、`MICLAW_INTERCONNECT_NATIVE_HOST`；
+- 拉起宿主：`Args = ["--socket", @"\\.\pipe\<pipe>"]`，环境变量 `MICLAW_INTERCONNECT_sock`（同时兼容大写 `_SOCK`）、`MICLAW_INTERCONNECT_NATIVE_HOST`；
   stdout/stderr 通过 `Log` 回调透传；崩溃重启策略沿用 `NativeHostLauncher`（1/2/5/10/30 秒退避）。
 - 等待握手：200 ms 轮询直到出现已握手会话（优先 `continuity-runtime`）；超时抛
   `InterconnectException(NATIVE_HOST_NOT_READY)`。

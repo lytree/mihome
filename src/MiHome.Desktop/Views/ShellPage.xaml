@@ -67,7 +67,7 @@
                         <FontIcon Glyph="&#xE890;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="更多协同" Tag="iextension">
+                <NavigationViewItem Content="更多协同" Tag="ikeyboard">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE712;" />
                     </NavigationViewItem.Icon>

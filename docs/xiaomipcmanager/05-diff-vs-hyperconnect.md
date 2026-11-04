@@ -103,12 +103,12 @@
 | **`Samba`** | **7** | **0** | **裁掉** |
 | `MiPods` | 20 | 1 | 裁掉 |
 | **`Miracast`（投屏接收）** | **409** | **4** | **裁掉**（HC 侧只留 4 个残留符号） |
-| **`PadShare`（平板协同）** | **210** | **12** | 裁掉（仅留 padExtension 边角） |
+| **`PadShare`（平板协同）** | **210** | **12** | 裁掉（仅留 padExtension 边角；屏幕扩展已于 2026-11-04 移出实现范围，此处仅作证据） |
 | **`PadCoop`** | **116** | **5** | 裁掉 |
 | `Hotspot` | 11 | 6 | 保留 |
 | **`SharedDesktop`（共享桌面）** | **0** | **109** | **新增** |
 | **`RecentApps`（最近应用）** | **0** | **50** | **新增** |
-| `PadExtension` | 0 | 3 | 新增（少量） |
+| `PadExtension` | 0 | 3 | 新增（少量；仅为能力位/桩，2026-11-04 已移出实现范围） |
 
 > 口径警告：这是**字符串子串命中**，只能说明"该名字是否还在二进制里"，不能证明功能等价（**B/C**）。
 > 但 `Earphone 462→0` 这种"整族消失"不是裁剪分支能做到的，是**编译期就移除了代码**。
@@ -146,7 +146,7 @@
 | 文件互传（MiDrop） | ✅ | `midrop.createSendTask/receiveTask/cancelTask/task.progress.get` | ✅ | `sendFileTransfer` / `respondToTransfer` / `transferProgress` |
 | 热点中转确认 | ◐ | `netcollab.connectWithMode` + `lowPowerNotification.*` | ✅ | `transferHotspotConfirmRequired` / `respondToHotspotConfirm` |
 | 共享桌面（协同） | ✅ | `desktop.open/close/clearTaskbar/getShortcutKey/setTrackParameter` | ✅ | `openSharedDesktop` / `activateSharedDesktop` / `disconnectSharedDesktop` |
-| 扩展屏/副屏（padshare） | ✅ | `padshare.share.start/takeOver`、`padshare.coop.setMonitorPosition`、驱动 `VirtualDisplayDriver`（UMDF/IddCx）、`SetDisplayConfig`×14 | ❌ | 只剩**契约残留**（`padExtensionStatusChanged`、`updateScreenExtensionSidebarPosition`、`openNativePanel("padExtension")`）：原生侧是 `padExtension is not implemented yet` 桩、包内无任何驱动、无 `SetDisplayConfig`/`SwDeviceCreate`；两台在线平板的能力位 `padExtension:false` 令按钮置灰 → **扩展屏实际由电脑管家实现**（[08](08-v1-v2-execution-report.md) §8.2.4） |
+| 扩展屏/副屏（padshare；**已移出实现范围 2026-11-04，以下为逆向证据**：依赖 UMDF/IddCx 驱动，存在电脑崩溃风险，暂不考虑） | ✅ | `padshare.share.start/takeOver`、`padshare.coop.setMonitorPosition`、驱动 `VirtualDisplayDriver`（UMDF/IddCx）、`SetDisplayConfig`×14 | ❌ | 只剩**契约残留**（`padExtensionStatusChanged`、`updateScreenExtensionSidebarPosition`、`openNativePanel("padExtension")`）：原生侧是 `padExtension is not implemented yet` 桩、包内无任何驱动、无 `SetDisplayConfig`/`SwDeviceCreate`；两台在线平板的能力位 `padExtension:false` 令按钮置灰 → **扩展屏实际由电脑管家实现**（[08](08-v1-v2-execution-report.md) §8.2.4）。注：`padshare.share.*` 现在只服务键鼠共享 |
 | 投屏接收（Miracast） | ✅ | `miracast.start/stop/switchMode/inputVerifyCode/updateDriver` | ❌ | 符号仅 4 个残留 |
 | 最近应用接续 | ◐ | `handoff.openRelayApp/openSubMirror/downloadApp`（接续族） | ✅ | `getRecentApps` / `openRecentApp` / `disconnectRecentApp` |
 | 剪贴板同步 | ✅ | `relayBox.clipboardSync.*`（21 个方法） | ✅ | `capabilities.clipboard` + `dist_clipboard.dll` |
@@ -216,13 +216,13 @@
 | PC 侧 `smartshare.*` 273 个方法名 | 可作为"能力字典"，补齐 HC 契约里缺失的能力项（尤其 handoff/padshare/netcollab） |
 | 两边事件命名规律（`<域>.event.<名>`） | 事件名可直接按前缀族生成，不必逐个枚举 |
 | `CallbackBridge` 的"客户端当服务端 + 随机 nonce 管道" | 是 HC 单管道多路复用的**替代实现**，可作 fallback 设计参考 |
-| 驱动清单（PC 的 13 个 `.sys` + 14 个 `.inf`，含 `Display/` 的 UMDF 显示驱动） | HC 若要真正做"扩展屏"，必须解决驱动来源问题（当前安装包内 `.sys`/`.inf` 都是 0） |
+| 驱动清单（PC 的 13 个 `.sys` + 14 个 `.inf`，含 `Display/` 的 UMDF 显示驱动） | 仅作逆向证据：屏幕扩展已于 2026-11-04 移出实现范围（依赖驱动、存在电脑崩溃风险，暂不考虑） |
 
 ## 5.11 未决与风险
 
 | 项 | 风险 | 下一步 |
 | --- | --- | --- |
-| ~~HC 扩展屏是否**运行期下载驱动**~~ | **已收敛（A 级）**：除"包内 `.sys`/`.inf` 0 个、原生 85 + JS 1667 个文件对安装关键字全 0"外，又补了三条——① HC 启动 GUI 与交互尝试期 `drivers`/`DriverStore`/PnP/`setupapi.dev.log` **零变化**；② `padExtension` 在 `MiSmartShareDLL.dll 1.2.0.34` 里是"未实现"桩；③ `setupapi.dev.log` 原文确认安装链由电脑管家安装器执行（`devcon install …Root\XiaomiBusEnumerator` + `pnputil /add-driver …VirtualDisplayDriver.inf`） | **H1/H2 排除、H4（电脑管家侧实现）为唯一实现方**；剩余仅 `HC-only` 快照机的可选闭环（[08](08-v1-v2-execution-report.md) §8.2.4） |
+| ~~HC 扩展屏是否**运行期下载驱动**~~（**屏幕扩展已移出实现范围 2026-11-04，以下为逆向证据**：驱动层存在电脑崩溃风险，暂不考虑） | **已收敛（A 级）**：除"包内 `.sys`/`.inf` 0 个、原生 85 + JS 1667 个文件对安装关键字全 0"外，又补了三条——① HC 启动 GUI 与交互尝试期 `drivers`/`DriverStore`/PnP/`setupapi.dev.log` **零变化**；② `padExtension` 在 `MiSmartShareDLL.dll 1.2.0.34` 里是"未实现"桩；③ `setupapi.dev.log` 原文确认安装链由电脑管家安装器执行（`devcon install …Root\XiaomiBusEnumerator` + `pnputil /add-driver …VirtualDisplayDriver.inf`） | **H1/H2 排除、H4（电脑管家侧实现）为唯一实现方**；仅作证据保留，不再作为待办（`HC-only` 闭环不再执行，[08](08-v1-v2-execution-report.md) §8.2.4） |
 | ~~PC `mi_pc_iot_thrift` 服务端~~ | **已关闭**：555 个 PC 二进制 + 142 个 `MiService` 二进制穷举无原生实现，运行期无该管道 | 判定"客户端孤儿端点"（[08](08-v1-v2-execution-report.md) §8.3） |
 | ~~`MiScreenShare.exe` 体积翻倍（12.15→25.70 MB）~~ | **已消歧（A 级）**：`.rsrc` 占增量 98.9%，`.text` +6.2% | 已关闭；可选子项：解包 `ZIPRES`/`RCDATA` 看资源内容（[07](07-verification-plan.md) §7.3 V3-b） |
 | `binary-matrix.csv` 同名多行 | 统计易误算 | 按 `name` 去重后是 60 个唯一组件 |

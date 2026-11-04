@@ -110,11 +110,13 @@ public sealed partial class SmartShareGateway
 
     /// <summary>
     /// 打开妙享桌面（<c>desktop.open</c>，A 级）。参数 <c>{deviceId, source}</c>，
-    /// <c>deviceId</c> 必填，<c>source</c> 是发起方标识。
+    /// <c>deviceId</c> 是设备的 <c>idhash</c>；<c>source</c> 是**整数**发起方标识
+    /// （电脑管家 <c>OpenDesktopAsync</c> 默认 1，传字符串会被宿主拒绝为
+    /// <c>RPC handler failed</c>）。
     /// </summary>
     public Task<bool> OpenDesktopAsync(
         string deviceId,
-        string source = "mihome",
+        int source = 1,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
@@ -143,7 +145,9 @@ public sealed partial class SmartShareGateway
             new JsonObject { ["deviceId"] = deviceId },
             cancellationToken).ConfigureAwait(false);
 
-        return SmartShareJson.ReadToggle(result, "isDeviceScreenShare", "open", "screenShare", "result");
+        // 宿主实测字段名是 opened（`{"ok":true,"opened":true}`）；
+        // 其余别名保留给不同版本。
+        return SmartShareJson.ReadToggle(result, "opened", "isDeviceScreenShare", "open", "screenShare", "result");
     }
 
     /// <summary>设置妙享桌面标题栏是否展示（A 级：WebView 发 <c>{show}</c>）。</summary>

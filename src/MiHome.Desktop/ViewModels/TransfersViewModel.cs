@@ -1,100 +1,121 @@
 using System.Collections.ObjectModel;
-using System.Text.Json.Nodes;
 using System.Windows.Input;
+using Microsoft.UI.Dispatching;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
+using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
-using MiHome.Interconnect.Protocol;
 
 namespace MiHome.Desktop.ViewModels;
 
-/// <summary>一条传输进度（UI 列表项）。</summary>
+/// <summary>一条传输任务（UI 列表项，数据来自 HC <c>transferProgress</c> / <c>getFileTransferStatus</c>）。</summary>
 public sealed class TransferItem : ObservableObject
 {
     private TransferProgress _progress;
 
-    public TransferItem(TransferProgress progress)
-    {
-        _progress = progress;
-    }
+    public TransferItem(TransferProgress progress) => _progress = progress;
 
-    public string OperationId => _progress.OperationId ?? _progress.NativeTaskId ?? "unknown";
+    public string DeviceKey => _progress.DeviceId ?? string.Empty;
 
-    public string Direction => _progress.Direction == "send" ? "发送" : "接收";
+    public string OperationId => _progress.OperationId ?? string.Empty;
+
+    public string Direction => _progress.Direction?.ToLowerInvariant() is "receive" ? "接收" : "发送";
 
     public string DeviceId => _progress.DeviceId ?? string.Empty;
 
-    /// <summary>文件名（多文件时带数量）；原生不提供时为空。</summary>
     public string TitleText => _progress.TitleText;
 
-    public string StatusText => _progress.Status switch
+    public string StatusText => _progress.Status?.ToLowerInvariant() switch
     {
-        "running" => "传输中",
-        "completed" => "已完成",
+        "waiting" or "pending" => "等待确认",
+        "connecting" => "连接中",
+        "running" or "transferring" => _progress.Direction?.ToLowerInvariant() is "receive" ? "接收中" : "发送中",
+        "completed" or "done" or "success" => "已完成",
         "failed" => "失败",
-        "cancelled" => "已取消",
         "rejected" => "已拒绝",
-        "waiting" => "等待确认",
-        _ => _progress.Status,
+        "cancelled" or "canceled" => "已取消",
+        "timeout" => "超时",
+        _ => "未知",
     };
 
-    /// <summary>失败原因（原生 <c>error</c> / 状态表里的 <c>message</c>）。</summary>
-    public string ErrorText => _progress.Error ?? _progress.Message ?? string.Empty;
+    public string ErrorText => _progress.Error ?? string.Empty;
 
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
 
-    public double Percent => _progress.Percent;
+    /// <summary>UI 的 ProgressBar 用 0-100（HC 模型的 Percent 是 0-1）。</summary>
+    public double Percent => Math.Clamp(_progress.Percent * 100d, 0d, 100d);
 
     public string SizeText => _progress.SizeText;
 
-    public bool IsActive => _progress.Status is "running" or "waiting";
+    public long TotalBytes => _progress.TotalSize ?? 0;
 
-    public TransferProgress Progress => _progress;
+    public bool IsActive => _progress.IsActive;
 
-    public void Update(TransferProgress progress)
+    public string Status => _progress.Status ?? string.Empty;
+
+    public void Apply(TransferProgress progress)
     {
         _progress = progress;
+        OnPropertyChanged(nameof(DeviceKey));
         OnPropertyChanged(nameof(OperationId));
         OnPropertyChanged(nameof(Direction));
         OnPropertyChanged(nameof(DeviceId));
         OnPropertyChanged(nameof(TitleText));
-        OnPropertyChanged(nameof(Percent));
-        OnPropertyChanged(nameof(SizeText));
         OnPropertyChanged(nameof(StatusText));
-        OnPropertyChanged(nameof(IsActive));
         OnPropertyChanged(nameof(ErrorText));
         OnPropertyChanged(nameof(HasError));
+        OnPropertyChanged(nameof(Percent));
+        OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(TotalBytes));
+        OnPropertyChanged(nameof(IsActive));
+        OnPropertyChanged(nameof(Status));
     }
 }
 
-/// <summary>文件互传页：传输状态、发送文件、取消、处理到达的传输。</summary>
+/// <summary>待确认的接收请求（HC <c>transferArrived</c>）。</summary>
+public sealed record PendingTransfer(string OperationId, string? DeviceId, int FileCount, string? FileName);
+
+/// <summary>
+/// 文件互传页（HC 主口径）：发送（选择器 / 拖拽）、接收确认、取消、进度与传输列表。
+/// <para>
+/// 全部走 HyperConnect：发送 = <c>sendFileTransfer{deviceId,filePaths}</c>、状态 = <c>getFileTransferStatus</c>、
+/// 确认 = <c>respondToTransfer{accept}</c>、取消 = <c>cancelFileTransfer</c> / <c>cancelReceiveTransfer</c>。
+/// 进度语义由 <see cref="TransferProgressNormalizer"/> 统一（deviceId / totalSize / operationId 归一化）。
+/// </para>
+/// </summary>
 public sealed class TransfersViewModel : ObservableObject
 {
-    private readonly InterconnectSession _session = AppServices.Session;
+    private readonly InterconnectSession _hc = AppServices.Interconnect;
 
     private string _statusMessage = "就绪";
     private bool _isBusy;
-    private FileTransferStatus? _fileTransferStatus;
     private PendingTransfer? _pending;
     private string _incomingText = string.Empty;
     private InterconnectDevice? _selectedDevice;
+    private DispatcherQueueTimer? _pollTimer;
+    private readonly HashSet<string> _notifiedCompleted = new(StringComparer.Ordinal);
 
     public TransfersViewModel()
     {
         Transfers = [];
         Devices = [];
-        _session.EventReceived += OnEvent;
+        _hc.TransferProgressReceived += OnProgress;
+        _hc.TransferArrived += OnArrival;
+        _hc.FileTransferDevicesChanged += OnDevicesChanged;
+        _hc.StateChanged += OnSessionStateChanged;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
-        CancelCommand = TrackAsync(CancelAsync, () => IsBusy || Transfers.Any(t => t.IsActive), ShowError);
+        CancelCommand = TrackAsync(CancelAsync, () => !IsBusy, ShowError);
         AcceptCommand = TrackAsync(() => RespondAsync(accept: true), () => Pending is not null, ShowError);
         RejectCommand = TrackAsync(() => RespondAsync(accept: false), () => Pending is not null, ShowError);
         CancelReceiveCommand = TrackAsync(CancelReceiveAsync, () => Pending is not null, ShowError);
+
+        StartPolling();
     }
 
     public ObservableCollection<TransferItem> Transfers { get; }
 
-    /// <summary>可接收文件的目标设备（小米互传页自己的设备选择器）。</summary>
+    /// <summary>可互传的目标设备（HC 能力位 <c>fileTransfer</c>）。</summary>
     public ObservableCollection<InterconnectDevice> Devices { get; }
 
     public InterconnectDevice? SelectedDevice
@@ -102,23 +123,20 @@ public sealed class TransfersViewModel : ObservableObject
         get => _selectedDevice;
         set
         {
-            if (!SetProperty(ref _selectedDevice, value) || value is null)
+            if (SetProperty(ref _selectedDevice, value))
             {
-                return;
+                OnPropertyChanged(nameof(TargetDeviceText));
             }
-
-            AppServices.Settings.RememberedDeviceId = value.Id;
-            OnPropertyChanged(nameof(TargetDeviceText));
         }
     }
 
     public string TargetDeviceText => SelectedDevice is null
         ? "未选择目标设备"
-        : $"{SelectedDevice.DisplayName} · {(SelectedDevice.Online ? "在线" : "离线")}";
+        : $"{SelectedDevice.DisplayName} · {(SelectedDevice.IsOnline ? "在线" : "离线")}";
 
-    // ---------------------------------------------------------------- 小米互传设置（对齐电脑管家「接收范围 / 文件保存位置」）
+    // ---------------------------------------------------------------- 小米互传设置
 
-    /// <summary>接收范围：0 仅同账号设备 / 1 附近所有设备。</summary>
+    /// <summary>接收范围：0 仅同账号设备 / 1 附近所有设备（本地偏好）。</summary>
     public int ReceiveScopeIndex
     {
         get => AppServices.Settings.TransferReceiveScope == "allDevices" ? 1 : 0;
@@ -137,38 +155,31 @@ public sealed class TransfersViewModel : ObservableObject
 
     public string SaveDirectoryText => AppServices.Settings.EffectiveTransferSaveDirectory;
 
-    /// <summary>保存接收目录：本地设置 + 原生 <c>fileTransferSaveDirectory</c>。</summary>
+    /// <summary>保存接收目录：本地设置 + HC <c>setFeatureSetting{fileTransferSaveDirectory}</c>。</summary>
     public async Task SetSaveDirectoryAsync(string path)
     {
         AppServices.Settings.TransferSaveDirectory = path;
         OnPropertyChanged(nameof(SaveDirectoryText));
 
-        var client = _session.Client;
+        var client = _hc.Client;
         if (client is null)
         {
+            StatusMessage = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主，接收目录只保存在本机设置";
             return;
         }
 
         try
         {
-            await client.SetFeatureSettingAsync("fileTransferSaveDirectory", JsonValue.Create(path)).ConfigureAwait(true);
-            StatusMessage = $"接收目录已保存：{path}";
+            var receipt = await client.SetFeatureSettingAsync(
+                "fileTransferSaveDirectory",
+                path).ConfigureAwait(true);
+            StatusMessage = receipt.Accepted
+                ? $"接收目录已保存：{path}"
+                : $"接收目录未保存：{receipt.Reason ?? "原生未受理"}";
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             StatusMessage = ex.Message;
-        }
-    }
-
-    public FileTransferStatus? FileTransferStatus
-    {
-        get => _fileTransferStatus;
-        private set
-        {
-            if (SetProperty(ref _fileTransferStatus, value))
-            {
-                OnPropertyChanged(nameof(TransferStatusText));
-            }
         }
     }
 
@@ -176,26 +187,13 @@ public sealed class TransfersViewModel : ObservableObject
     {
         get
         {
-            var status = FileTransferStatus;
-            if (status is null)
+            if (Transfers.Count == 0)
             {
-                return "未知";
+                return "空闲";
             }
 
-            var text = status.EffectiveStatus switch
-            {
-                "" or "idle" => "空闲",
-                "running" => "传输中",
-                "waiting" => "等待确认",
-                "completed" => "已完成",
-                "failed" => "失败",
-                "cancelled" => "已取消",
-                "rejected" => "已拒绝",
-                var other => other,
-            };
-
-            var count = status.Count ?? status.Transfers?.Count ?? 0;
-            return count > 0 ? $"{text}（{count} 条）" : text;
+            var active = Transfers.Count(item => item.IsActive);
+            return active > 0 ? $"进行中 {active} 条（共 {Transfers.Count} 条）" : $"已完成 {Transfers.Count} 条";
         }
     }
 
@@ -241,54 +239,47 @@ public sealed class TransfersViewModel : ObservableObject
 
     public ICommand CancelReceiveCommand { get; }
 
-    /// <summary>页面卸载时解绑会话事件，避免重复订阅。</summary>
-    public void Detach() => _session.EventReceived -= OnEvent;
+    public void Detach()
+    {
+        _hc.TransferProgressReceived -= OnProgress;
+        _hc.TransferArrived -= OnArrival;
+        _hc.FileTransferDevicesChanged -= OnDevicesChanged;
+        _hc.StateChanged -= OnSessionStateChanged;
+        StopPolling();
+    }
 
-    /// <summary>把页面级错误（例如文件选择器失败）显示到状态栏。</summary>
     public void ReportError(Exception exception) => StatusMessage = exception.Message;
 
-    /// <summary>供页面选择器流程显示中间状态。</summary>
     public void ReportStatus(string message) => StatusMessage = message;
 
     public async Task RefreshAsync()
     {
-        var client = _session.Client;
+        await _hc.InitializeAsync().ConfigureAwait(true);
+
+        var client = _hc.Client;
         if (client is null)
         {
-            StatusMessage = "尚未连接互联服务";
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
         IsBusy = true;
         try
         {
-            var devices = await client.ListDevicesAsync().ConfigureAwait(true);
-            Devices.Clear();
-            foreach (var device in devices.Where(d => d.Capabilities.FileTransfer))
-            {
-                Devices.Add(device);
-            }
+            var devices = await client.ListFileTransferDevicesAsync().ConfigureAwait(true);
+            ApplyDevices(devices);
 
-            var preferred = SelectedDevice?.Id ?? AppServices.Settings.RememberedDeviceId;
-            SelectedDevice = Devices.FirstOrDefault(d => d.Id == preferred)
-                ?? Devices.FirstOrDefault(d => d.Selected)
-                ?? Devices.FirstOrDefault();
+            var status = await client.GetFileTransferStatusAsync().ConfigureAwait(true);
+            ApplySnapshot(status);
 
-            FileTransferStatus = await client.GetFileTransferStatusAsync().ConfigureAwait(true);
-            SyncFromStatus();
-
-            // 原生 1.2.0.34 没实现 refreshFileTransferDiscovery（-32601），这里用兼容入口区分提示
-            var discovery = await client.TryRefreshFileTransferDiscoveryAsync().ConfigureAwait(true);
-            StatusMessage = discovery switch
-            {
-                null when FileTransferStatus is null => "多次调用原生宿主未返回传输状态",
-                null => "已读取传输状态；原生宿主不支持刷新设备发现",
-                { Accepted: true } => "已刷新设备发现",
-                _ => "刷新设备发现失败",
-            };
+            StatusMessage = Devices.Count == 0
+                ? "未发现可互传设备，请确认两台设备在同一网络且已开启小米互传"
+                : $"已发现 {Devices.Count} 台可互传设备";
+            AppLog.Write($"HC 互传页刷新：设备 {Devices.Count} 台，任务 {Transfers.Count} 条");
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
+            AppLog.Error("刷新 HC 互传页失败", ex);
             StatusMessage = ex.Message;
         }
         finally
@@ -297,37 +288,60 @@ public sealed class TransfersViewModel : ObservableObject
         }
     }
 
-    /// <summary>发送文件（路径来自系统的文件选择器）。</summary>
+    /// <summary>
+    /// 发送文件（路径来自系统文件选择器或拖拽）。拖拽与选择器共用这一条路径：
+    /// 所有校验都由 <see cref="TransferDropPolicy"/> 统一决定，界面只负责取路径与展示提示。
+    /// </summary>
     public async Task SendFilesAsync(IReadOnlyList<string> filePaths, string? deviceId = null)
     {
-        var client = _session.Client;
-        if (client is null)
+        var client = _hc.Client;
+        var target = deviceId ?? SelectedDevice?.Id;
+        var device = string.IsNullOrWhiteSpace(target)
+            ? null
+            : Devices.FirstOrDefault(candidate => candidate.Id == target);
+
+        var plan = TransferDropPolicy.Evaluate(filePaths, new TransferDropContext
         {
-            StatusMessage = "尚未连接互联服务";
+            IsConnected = _hc.IsConnected,
+            IsSending = IsBusy,
+            HasTargetDevice = !string.IsNullOrWhiteSpace(target),
+            TargetExists = device is not null,
+            TargetOnline = device?.IsOnline ?? false,
+            SupportsFileTransfer = device?.Capabilities.FileTransfer ?? false,
+            TargetName = device?.DisplayName,
+        });
+
+        if (!plan.Accepted)
+        {
+            StatusMessage = plan.Message;
             return;
         }
 
-        var target = deviceId ?? SelectedDevice?.Id ?? AppServices.Settings.RememberedDeviceId;
-        if (string.IsNullOrEmpty(target))
+        if (client is null || target is null)
         {
-            StatusMessage = "请先选择一台目标设备";
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
         IsBusy = true;
         try
         {
-            var result = await client.SendFileTransferAsync(target, filePaths).ConfigureAwait(true);
-            StatusMessage = result switch
+            var receipt = await client.SendFileTransferAsync(target, plan.Paths).ConfigureAwait(true);
+            if (!receipt.Accepted)
             {
-                { Accepted: true } => $"已开始发送 {filePaths.Count} 个文件",
-                { Reason: InterconnectClient.FileTransferDeviceBusy } => "设备正忙于其他传输",
-                _ => $"发送失败：{result?.Reason ?? "未知原因"}",
-            };
+                StatusMessage = DescribeReject(receipt.Reason);
+                return;
+            }
+
+            AppLog.Write(
+                $"HC 发送文件：device={target}，文件 {plan.Paths.Count} 个，operation={receipt.OperationId ?? "无"}");
+            StatusMessage = $"已开始发送 {plan.Paths.Count} 个文件";
+            await RefreshAsync().ConfigureAwait(true);
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
-            StatusMessage = ex.Message;
+            AppLog.Error($"HC 发送文件失败（device={target}）", ex);
+            StatusMessage = $"发送失败：{DescribeFailure(ex)}";
         }
         finally
         {
@@ -337,33 +351,39 @@ public sealed class TransfersViewModel : ObservableObject
 
     private async Task CancelAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        var client = _hc.Client;
+        if (client is null || !_hc.IsConnected)
         {
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
-        var operationId = Transfers.LastOrDefault(t => t.IsActive)?.OperationId;
+        var item = Transfers.FirstOrDefault(t => t.IsActive);
+        if (item is null)
+        {
+            StatusMessage = "当前没有进行中的传输";
+            return;
+        }
+
         try
         {
-            var payload = new JsonObject();
-            if (operationId is not null)
-            {
-                payload["operationId"] = operationId;
-            }
-
-            var result = await client.CancelFileTransferAsync(payload).ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? "已请求取消当前传输" : $"取消失败：{result?.Reason ?? "未知原因"}";
+            var operationId = string.IsNullOrWhiteSpace(item.OperationId) ? null : item.OperationId;
+            var receipt = await client.CancelFileTransferAsync(operationId).ConfigureAwait(true);
+            StatusMessage = receipt.Accepted
+                ? "已请求取消当前传输"
+                : $"取消失败：{DescribeReject(receipt.Reason)}";
+            AppLog.Write($"HC 取消传输：operation={operationId ?? "全部"}");
+            await RefreshAsync().ConfigureAwait(true);
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
-            StatusMessage = ex.Message;
+            StatusMessage = $"取消失败：{DescribeFailure(ex)}";
         }
     }
 
     private async Task RespondAsync(bool accept)
     {
-        var client = _session.Client;
+        var client = _hc.Client;
         var pending = Pending;
         if (client is null || pending is null)
         {
@@ -372,29 +392,31 @@ public sealed class TransfersViewModel : ObservableObject
 
         try
         {
-            // 原生只认 accept（传 accepted 会被拒），所以走强类型重载而不是手拼 payload
-            var result = await client
-                .RespondToTransferAsync(pending.OperationId, accept, pending.DeviceId)
-                .ConfigureAwait(true);
+            var receipt = await client.RespondToTransferAsync(
+                pending.OperationId,
+                accept,
+                pending.DeviceId).ConfigureAwait(true);
 
-            if (result is not { Accepted: true })
+            if (!receipt.Accepted)
             {
-                StatusMessage = $"{(accept ? "接受" : "拒绝")}失败：{result?.Reason ?? "未知原因"}";
+                StatusMessage = $"{(accept ? "接受" : "拒绝")}失败：{DescribeReject(receipt.Reason)}";
                 return;
             }
 
             StatusMessage = accept ? "已接受传输" : "已拒绝传输";
+            AppLog.Write($"{(accept ? "接受" : "拒绝")} HC 传输：operation={pending.OperationId}");
             Pending = null;
+            await RefreshAsync().ConfigureAwait(true);
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
-            StatusMessage = ex.Message;
+            StatusMessage = $"{(accept ? "接受" : "拒绝")}失败：{DescribeFailure(ex)}";
         }
     }
 
     private async Task CancelReceiveAsync()
     {
-        var client = _session.Client;
+        var client = _hc.Client;
         var pending = Pending;
         if (client is null || pending is null)
         {
@@ -403,174 +425,297 @@ public sealed class TransfersViewModel : ObservableObject
 
         try
         {
-            var result = await client.CancelReceiveTransferAsync(new JsonObject
-            {
-                ["operationId"] = pending.OperationId,
-                ["deviceId"] = pending.DeviceId,
-            }).ConfigureAwait(true);
+            var receipt = await client.CancelReceiveTransferAsync(
+                pending.OperationId,
+                pending.DeviceId).ConfigureAwait(true);
+            StatusMessage = receipt.Accepted ? "已取消接收" : $"取消接收失败：{DescribeReject(receipt.Reason)}";
+            Pending = null;
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            StatusMessage = $"取消接收失败：{DescribeFailure(ex)}";
+        }
+    }
 
-            if (result is not { Accepted: true })
+    private void OnSessionStateChanged()
+    {
+        AppServices.Post(() =>
+        {
+            if (!_hc.IsConnected)
             {
-                StatusMessage = $"取消接收失败：{result?.Reason ?? "未知原因"}";
+                StatusMessage = _hc.LastError ?? _hc.StatusText;
                 return;
             }
 
-            StatusMessage = "已取消接收";
-            Pending = null;
-        }
-        catch (MiHome.Interconnect.InterconnectException ex)
-        {
-            StatusMessage = ex.Message;
-        }
-    }
-
-    private void OnEvent(string topic, JsonNode? payload)
-    {
-        if (topic == InterconnectEvents.TransferProgress)
-        {
-            AppServices.Post(() => ApplyProgress(FileTransferCodec.DecodeProgress(payload), notifyCompleted: true));
-            return;
-        }
-
-        if (topic == InterconnectEvents.TransferArrived)
-        {
-            AppServices.Post(() => ApplyArrival(FileTransferCodec.DecodeArrival(payload)));
-            return;
-        }
-
-        if (topic is InterconnectEvents.TransferHotspotConfirmRequired or InterconnectEvents.TransferHotspotConnectResult)
-        {
-            AppServices.Post(() => ApplyHotspot(topic, FileTransferCodec.DecodeHotspot(payload)));
-        }
-    }
-
-    /// <summary>把 <c>getFileTransferStatus</c> 的 <c>transfers[]</c> 并入列表（刷新/首次进入时用）。</summary>
-    private void SyncFromStatus()
-    {
-        var items = FileTransferStatus?.Transfers;
-        if (items is null)
-        {
-            return;
-        }
-
-        foreach (var entry in items)
-        {
-            if (string.IsNullOrEmpty(entry.OperationId))
+            if (Devices.Count == 0 && !IsBusy)
             {
-                continue;
+                _ = RefreshAsync();
             }
-
-            ApplyProgress(
-                new TransferProgress
-                {
-                    OperationId = entry.OperationId,
-                    DeviceId = entry.DeviceId,
-                    Direction = string.IsNullOrEmpty(entry.Direction) ? "send" : entry.Direction!,
-                    Status = entry.Status ?? "idle",
-                    CurrentSize = entry.CurrentSize,
-                    TotalSize = entry.TotalSize,
-                    Progress = entry.Progress,
-                    FileCount = entry.FileCount,
-                    FileType = entry.FileType,
-                    Error = entry.Message,
-                    Message = entry.Message,
-                },
-                notifyCompleted: false);
-        }
+        });
     }
 
-    private void ApplyProgress(TransferProgress? raw, bool notifyCompleted)
+    private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
+        => AppServices.Post(() => ApplyDevices(devices));
+
+    private void OnProgress(TransferProgress progress) => AppServices.Post(() => ApplyProgress(progress));
+
+    private void OnArrival(TransferArrival arrival)
     {
-        if (raw is null)
+        AppServices.Post(() =>
+        {
+            SetPending(arrival, notify: true);
+            OnPropertyChanged(nameof(TransferStatusText));
+        });
+    }
+
+    private void ApplyDevices(IReadOnlyList<InterconnectDevice> devices)
+    {
+        var supported = devices.Where(d => d.Capabilities.FileTransfer).ToList();
+        var preferred = SelectedDevice?.Id;
+
+        Devices.Clear();
+        foreach (var device in supported)
+        {
+            Devices.Add(device);
+        }
+
+        SelectedDevice = (preferred is null ? null : Devices.FirstOrDefault(d => d.Id == preferred))
+            ?? Devices.FirstOrDefault(d => d.IsOnline && d.Selected)
+            ?? Devices.FirstOrDefault(d => d.IsOnline)
+            ?? Devices.FirstOrDefault();
+
+        OnPropertyChanged(nameof(TargetDeviceText));
+    }
+
+    private void ApplySnapshot(FileTransferStatus? status)
+    {
+        if (status is null)
+        {
+            OnPropertyChanged(nameof(TransferStatusText));
+            return;
+        }
+
+        foreach (var entry in status.Transfers)
+        {
+            ApplyProgress(ToProgress(entry));
+        }
+
+        // 等待确认的接收任务也从状态快照里补一次（事件丢失时仍能弹出确认卡片）。
+        var waiting = status.Transfers.FirstOrDefault(item =>
+            item.Direction?.ToLowerInvariant() is "receive" &&
+            item.Status?.ToLowerInvariant() is "waiting" or "pending");
+        if (waiting is not null && Pending is null)
+        {
+            SetPending(
+                new TransferArrival
+                {
+                    OperationId = waiting.OperationId ?? string.Empty,
+                    DeviceId = waiting.DeviceId,
+                    FileName = waiting.FileName,
+                    FileCount = Math.Max(waiting.FileCount ?? 0, 1),
+                },
+                notify: false);
+        }
+
+        OnPropertyChanged(nameof(TransferStatusText));
+    }
+
+    private void ApplyProgress(TransferProgress progress)
+    {
+        if (string.IsNullOrWhiteSpace(progress.OperationId))
         {
             return;
         }
 
-        var normalized = _session.Progress.Normalize(raw);
-        var item = Find(normalized);
-        if (item is not null)
+        var item = Transfers.FirstOrDefault(t => t.OperationId == progress.OperationId);
+        if (item is null)
         {
-            item.Update(normalized);
+            Transfers.Insert(0, new TransferItem(progress));
         }
         else
         {
-            Transfers.Insert(0, new TransferItem(normalized));
+            item.Apply(progress);
         }
 
-        if (notifyCompleted && normalized.Status == "completed")
+        if (progress.Status?.ToLowerInvariant() is "completed" or "done" or "success"
+            && _notifiedCompleted.Add(progress.OperationId))
         {
+            var deviceName = Devices.FirstOrDefault(d => d.Id == progress.DeviceId)?.DisplayName;
             AppServices.Notifications.ShowTransferCompleted(
-                normalized.DeviceId ?? "设备", normalized.FileName, normalized.TotalSize ?? 0);
+                deviceName ?? progress.DeviceId ?? string.Empty,
+                progress.TitleText,
+                progress.TotalSize ?? 0);
         }
+
+        // 等确认的接收任务：事件里没有 arrived 时，用 running/waiting 的 receive 刷新待确认卡片。
+        if (progress.Direction?.ToLowerInvariant() is "receive"
+            && progress.Status?.ToLowerInvariant() is "waiting" or "pending")
+        {
+            SetPending(
+                new TransferArrival
+                {
+                    OperationId = progress.OperationId ?? string.Empty,
+                    DeviceId = progress.DeviceId,
+                    FileName = progress.FileName,
+                    FileCount = progress.FileCount ?? 0,
+                },
+                notify: true);
+        }
+
+        OnPropertyChanged(nameof(TransferStatusText));
     }
 
-    private void ApplyArrival(TransferArrival? arrival)
+    private void SetPending(TransferArrival arrival, bool notify)
     {
-        if (arrival is null)
+        var next = new PendingTransfer(
+            arrival.OperationId,
+            arrival.DeviceId,
+            Math.Max(arrival.FileCount, 1),
+            arrival.FileName);
+
+        if (Pending is { } current
+            && string.Equals(current.OperationId, next.OperationId, StringComparison.Ordinal))
         {
             return;
         }
 
-        _session.Progress.TrackDevice(arrival.OperationId, arrival.DeviceId);
+        Pending = next;
+        AppLog.Write($"HC 收到互传请求：operation={next.OperationId}，文件 {next.FileCount} 个");
 
-        var fileCount = Math.Max(arrival.FileCount, 1);
-        Pending = new PendingTransfer(arrival.OperationId!, arrival.DeviceId ?? string.Empty, fileCount);
-
-        var names = arrival.FileNamesText;
-        IncomingText = names.Length == 0
-            ? $"{arrival.DeviceId ?? "设备"} 请求发送 {fileCount} 个文件"
-            : $"{arrival.DeviceId ?? "设备"} 请求发送 {fileCount} 个文件：{names}";
-
+        var deviceName = Devices.FirstOrDefault(d => d.Id == arrival.DeviceId)?.DisplayName;
+        if (string.IsNullOrWhiteSpace(deviceName))
+        {
+            deviceName = string.IsNullOrWhiteSpace(arrival.DeviceId) ? "设备" : arrival.DeviceId;
+        }
+        IncomingText = string.IsNullOrWhiteSpace(arrival.FileName)
+            ? $"{deviceName} 请求发送 {next.FileCount} 个文件"
+            : $"{deviceName} 请求发送 {next.FileCount} 个文件：{arrival.FileNamesText}";
         StatusMessage = "有新的传输请求待确认";
-        AppServices.Notifications.ShowTransferArrived(arrival.DeviceId ?? "设备", fileCount);
+
+        if (notify)
+        {
+            AppServices.Notifications.ShowTransferArrived(deviceName, next.FileCount);
+        }
     }
 
-    private void ApplyHotspot(string topic, HotspotTransferEvent? hotspot)
+    private static TransferProgress ToProgress(FileTransferItem item)
+        => new()
+        {
+            OperationId = item.OperationId,
+            DeviceId = item.DeviceId,
+            Direction = item.Direction ?? "send",
+            Status = item.Status,
+            Progress = item.Progress,
+            CurrentSize = item.CurrentSize,
+            TotalSize = item.TotalSize,
+            FileCount = item.FileCount,
+            FileName = item.FileName,
+            FileType = item.FileType,
+            Error = item.Message,
+        };
+
+    private void StartPolling()
     {
-        if (hotspot is null)
+        var dispatcher = AppServices.Dispatcher;
+        if (dispatcher is null)
         {
             return;
         }
 
-        var (canonicalId, deviceId) = _session.Progress.NormalizeHotspot(hotspot.OperationId, hotspot.DeviceId, hotspot.Role);
-        var normalized = hotspot with { OperationId = canonicalId, DeviceId = deviceId };
+        _pollTimer = dispatcher.CreateTimer();
+        _pollTimer.Interval = TimeSpan.FromSeconds(1);
+        _pollTimer.IsRepeating = true;
+        _pollTimer.Tick += OnPollTick;
+        _pollTimer.Start();
+    }
 
-        if (topic == InterconnectEvents.TransferHotspotConfirmRequired)
+    private void StopPolling()
+    {
+        if (_pollTimer is null)
         {
-            _session.Progress.TrackDevice(canonicalId, deviceId);
-
-            // 原生提示"需要确认热点"时先挂一条 running/0% 的进度，否则 UI 会停在等待态
-            ApplyProgress(FileTransferCodec.ComposeHotspotPending(normalized), notifyCompleted: false);
-            StatusMessage = "需要确认热点连接以继续传输";
             return;
         }
 
-        // role=send 且 success=false：额外合成一条 failed 进度，避免 UI 一直显示"传输中"
-        var failed = FileTransferCodec.ComposeHotspotFailure(normalized);
-        if (failed is not null)
+        _pollTimer.Stop();
+        _pollTimer.Tick -= OnPollTick;
+        _pollTimer = null;
+    }
+
+    private void OnPollTick(DispatcherQueueTimer sender, object args)
+    {
+        var client = _hc.Client;
+        if (client is null || !_hc.IsConnected || IsBusy || !Transfers.Any(item => item.IsActive))
         {
-            ApplyProgress(failed, notifyCompleted: false);
-            StatusMessage = $"热点连接失败：{hotspot.Error ?? "未知原因"}，传输已中止";
+            return;
         }
-        else if (hotspot.Success == true)
+
+        _ = PollAsync(client);
+    }
+
+    private async Task PollAsync(InterconnectClient client)
+    {
+        try
         {
-            StatusMessage = "热点连接成功，继续传输";
+            var status = await client.GetFileTransferStatusAsync().ConfigureAwait(true);
+            ApplySnapshot(status);
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            // 轮询失败不打断页面，下一次 Tick 会重试
+            _ = ex;
         }
     }
 
-    private TransferItem? Find(TransferProgress progress)
+    private static string DescribeReject(string? reason)
     {
-        var id = progress.OperationId ?? progress.NativeTaskId;
-        if (id is null)
+        if (!string.IsNullOrWhiteSpace(reason)
+            && reason.StartsWith("Invalid deviceId format", StringComparison.OrdinalIgnoreCase))
         {
-            return null;
+            return "设备 ID 格式不被原生宿主接受";
         }
 
-        return Transfers.FirstOrDefault(t => t.OperationId == id);
+        return reason switch
+        {
+            "FILE_TRANSFER_DEVICE_BUSY" => "目标设备正在传输，请等当前任务结束",
+            "Device not found or unavailable" => "目标设备不在线或不可用",
+            "No valid file paths provided" => "没有可发送的有效文件",
+            null or "" => "原生宿主未说明原因",
+            _ => $"原生未受理：{reason}",
+        };
+    }
+
+    private static string DescribeFailure(Exception ex)
+    {
+        if (ex is TransferRequestException request)
+        {
+            return request.Reason switch
+            {
+                "missing_device_id" => "未选择目标设备",
+                "empty_file_paths" => "没有选择任何文件",
+                "invalid_file_path" => "文件路径无效（需要绝对路径且指向普通文件）",
+                "unsupported_filename" => "文件名包含不支持的字符",
+                "folder_not_supported" => "不支持发送文件夹",
+                "file_not_found" => "文件不存在或不可读",
+                _ => request.Message,
+            };
+        }
+
+        if (ex is InterconnectException interconnect)
+        {
+            return interconnect.Code switch
+            {
+                InterconnectErrors.MethodNotFound => $"原生宿主不支持该操作（{interconnect.Code}）",
+                InterconnectErrors.NativeHostNotFound => "未找到 HyperConnect 原生宿主（MiPcContinuity.exe）",
+                InterconnectErrors.NativeHostNotReady => "HyperConnect 原生宿主未连接或已断开",
+                InterconnectErrors.NativeRpcDisconnected => "与 HyperConnect 原生宿主的连接已断开",
+                InterconnectErrors.NativeRpcTimeout => "调用 HyperConnect 原生宿主超时",
+                _ => interconnect.Message,
+            };
+        }
+
+        return ex.Message;
     }
 
     private void ShowError(Exception ex) => StatusMessage = ex.Message;
-
-    /// <summary>待确认的接收请求。</summary>
-    public sealed record PendingTransfer(string OperationId, string DeviceId, int FileCount);
 }

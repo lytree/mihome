@@ -1,0 +1,167 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace MiHome.Interconnect.Protocol;
+
+/// <summary>
+/// HyperConnect 互联 RPC 协议常量（主口径）。
+/// <para>
+/// 以 HC 协议为准（<c>docs/hyperconnect/03-interconnect-rpc.md</c>）；MiSmartShare 仅作补充后端，
+/// 不在此处定义任何 <c>smartshare.*</c> 语义。
+/// </para>
+/// </summary>
+public static class InterconnectProtocol
+{
+    public const string ServerName = "miclaw-desktop";
+    public const string ProtocolVersion = "1.0.0";
+    public const string DefaultClientId = "continuity-runtime";
+    public const string MainClientId = "miclaw-desktop-main";
+
+    /// <summary>单帧上限 16 MiB（超过视为协议错误）。</summary>
+    public const int MaxFrameBytes = 16 * 1024 * 1024;
+
+    public const int QueryTimeoutMs = 15_000;
+    public const int CommandTimeoutMs = 30_000;
+    public const int TaskStartTimeoutMs = 60_000;
+    public const int HelloTimeoutMs = 10_000;
+    public const int PingTimeoutMs = 5_000;
+    public const int HandshakeTimeoutMs = 30_000;
+    public const int HeartbeatIntervalMs = 15_000;
+    public const int EventSilenceLimitMs = 5 * 60_000;
+
+    public static readonly string[] ServerCapabilities = ["binary-channel", "interconnect-hosted-tools"];
+
+    public static readonly string[] HelloCapabilities = ["events", "tasks", "heartbeat"];
+
+    /// <summary>命名管道前缀：<c>\\.\pipe\miclaw-interconnect-&lt;md5(用户名)&gt;</c>。</summary>
+    public const string PipePrefix = @"\\.\pipe\miclaw-interconnect-";
+
+    /// <summary>按 HC 规则计算管道名（用户名 UTF-8 的 MD5 小写十六进制）。</summary>
+    public static string PipeNameFor(string? userName)
+    {
+        var user = userName ?? string.Empty;
+        var hash = MD5.HashData(Encoding.UTF8.GetBytes(user));
+        return PipePrefix + Convert.ToHexString(hash).ToLowerInvariant();
+    }
+}
+
+/// <summary>互联方法名（完整名，带 <c>interconnect.</c> 前缀）。</summary>
+public static class InterconnectMethods
+{
+    // query
+    public const string Hello = "interconnect.hello";
+    public const string Ping = "interconnect.ping";
+    public const string GetPlatformStatus = "interconnect.getPlatformStatus";
+    public const string GetAccountStatus = "interconnect.getAccountStatus";
+    public const string ListDevices = "interconnect.listDevices";
+    public const string GetFileTransferStatus = "interconnect.getFileTransferStatus";
+    public const string GetSharedDesktopStatus = "interconnect.getSharedDesktopStatus";
+    public const string GetSharedDesktopFocus = "interconnect.getSharedDesktopFocus";
+    public const string CheckEnv = "interconnect.checkEnv";
+    public const string GetLocationAuthorizationStatus = "interconnect.getLocationAuthorizationStatus";
+    public const string GetPrivateNetworkStatus = "interconnect.getPrivateNetworkStatus";
+    public const string GetRecentApps = "interconnect.getRecentApps";
+    public const string CheckAppIsValid = "interconnect.checkAppIsValid";
+    public const string GetFeatureSettings = "interconnect.getFeatureSettings";
+    public const string GetNetworkStatus = "interconnect.getNetworkStatus";
+    public const string GetHotspotAutoConnectEligibility = "interconnect.getHotspotAutoConnectEligibility";
+
+    // command
+    public const string SyncAccount = "interconnect.syncAccount";
+    public const string Login = "interconnect.login";
+    public const string Logout = "interconnect.logout";
+    public const string AcceptPrivacyConsent = "interconnect.acceptPrivacyConsent";
+    public const string WithdrawPrivacyConsent = "interconnect.withdrawPrivacyConsent";
+    public const string SwitchDevice = "interconnect.switchDevice";
+    public const string RemoveDevice = "interconnect.removeDevice";
+    public const string RequestAddDeviceQr = "interconnect.requestAddDeviceQr";
+    public const string CancelAddDeviceQr = "interconnect.cancelAddDeviceQr";
+    public const string RefreshFileTransferDiscovery = "interconnect.refreshFileTransferDiscovery";
+    public const string OpenFileTransfer = "interconnect.openFileTransfer";
+    public const string SendFileTransfer = "interconnect.sendFileTransfer";
+    public const string SendFileListConfirmed = "interconnect.sendFileListConfirmed";
+    public const string CancelFileTransfer = "interconnect.cancelFileTransfer";
+    public const string RespondToTransfer = "interconnect.respondToTransfer";
+    public const string RespondToHotspotConfirm = "interconnect.respondToHotspotConfirm";
+    public const string CancelReceiveTransfer = "interconnect.cancelReceiveTransfer";
+    public const string OpenSharedDesktop = "interconnect.openSharedDesktop";
+    public const string ActivateSharedDesktop = "interconnect.activateSharedDesktop";
+    public const string DisconnectSharedDesktop = "interconnect.disconnectSharedDesktop";
+    public const string SendNavigationCommand = "interconnect.sendNavigationCommand";
+    public const string RequestLocationPermission = "interconnect.requestLocationPermission";
+    public const string OpenRecentApp = "interconnect.openRecentApp";
+    public const string DisconnectRecentApp = "interconnect.disconnectRecentApp";
+    public const string SetFeatureSetting = "interconnect.setFeatureSetting";
+    public const string RequestHotspot = "interconnect.requestHotspot";
+    public const string DisconnectHotspot = "interconnect.disconnectHotspot";
+    public const string EnableHotspotAutoConnect = "interconnect.enableHotspotAutoConnect";
+    public const string RingDevice = "interconnect.ringDevice";
+    public const string StopRing = "interconnect.stopRing";
+
+    // task
+    public const string CheckUpdate = "interconnect.checkUpdate";
+    public const string SubmitFeedback = "interconnect.submitFeedback";
+
+    // system
+    public const string GetRemoteScreenAccessStatus = "system.getRemoteScreenAccessStatus";
+
+    // 契约外但原生会调
+    public const string NotifyAction = "interconnect.notifyAction";
+
+    private static readonly HashSet<string> QueryMethods = new(StringComparer.Ordinal)
+    {
+        Hello, Ping, GetPlatformStatus, GetAccountStatus, ListDevices, GetFileTransferStatus,
+        GetSharedDesktopStatus, GetSharedDesktopFocus, CheckEnv, GetLocationAuthorizationStatus,
+        GetPrivateNetworkStatus, GetRecentApps, CheckAppIsValid, GetFeatureSettings,
+        GetNetworkStatus, GetHotspotAutoConnectEligibility,
+    };
+
+    private static readonly HashSet<string> TaskMethods = new(StringComparer.Ordinal)
+    {
+        CheckUpdate, SubmitFeedback,
+    };
+
+    /// <summary>按 HC 契约返回调用超时（query 15s / command 30s / task 60s）。</summary>
+    public static int TimeoutFor(string method)
+    {
+        if (QueryMethods.Contains(method))
+        {
+            return InterconnectProtocol.QueryTimeoutMs;
+        }
+
+        return TaskMethods.Contains(method)
+            ? InterconnectProtocol.TaskStartTimeoutMs
+            : InterconnectProtocol.CommandTimeoutMs;
+    }
+}
+
+/// <summary>互联事件名（HC 契约）。</summary>
+public static class InterconnectEvents
+{
+    public const string DeviceListChanged = "interconnect.deviceListChanged";
+    public const string FileTransferDeviceListChanged = "interconnect.fileTransferDeviceListChanged";
+    public const string CachedDeviceSnapshotChanged = "interconnect.cachedDeviceSnapshotChanged";
+    public const string AccountChanged = "interconnect.accountChanged";
+    public const string TransferProgress = "interconnect.transferProgress";
+    public const string TransferArrived = "interconnect.transferArrived";
+    public const string TransferHotspotConfirmRequired = "interconnect.transferHotspotConfirmRequired";
+    public const string TransferHotspotConnectResult = "interconnect.transferHotspotConnectResult";
+    public const string SendFileListConfirmed = "interconnect.sendFileListConfirmed";
+    public const string SharedDesktopStatus = "interconnect.sharedDesktopStatus";
+    public const string RecentAppsChanged = "interconnect.recentAppsChanged";
+    public const string NetworkChanged = "interconnect.networkChanged";
+    public const string SettingsChanged = "interconnect.settingsChanged";
+    public const string PermissionRequired = "interconnect.permissionRequired";
+    public const string UpdateStatusChanged = "interconnect.updateStatusChanged";
+    public const string NativeError = "interconnect.nativeError";
+    public const string RingStatusChanged = "interconnect.ringStatusChanged";
+    public const string HotspotPhaseChanged = "interconnect.hotspotPhaseChanged";
+    public const string HotspotAutoConnected = "interconnect.hotspotAutoConnected";
+    public const string AddDeviceQrStatusChanged = "interconnect.addDeviceQrStatusChanged";
+    public const string ConnectionChanged = "interconnect.connectionChanged";
+    public const string NotifyShow = "interconnect.notify.show";
+    public const string NotifyProgress = "interconnect.notify.progress";
+    public const string NotifyClose = "interconnect.notify.close";
+    public const string DeviceImagesChanged = "deviceImagesChanged";
+    public const string RemoteScreenAccessDisabled = "system.remoteScreenAccessDisabled";
+}

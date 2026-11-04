@@ -1,60 +1,82 @@
-using System.Text;
+using Serilog;
+using Serilog.Events;
 
 namespace MiHome.Desktop.Services;
 
-/// <summary>极简运行日志：崩溃与后台异常落到用户数据目录，方便事后排查。</summary>
+/// <summary>
+/// 运行日志门面：所有 <c>AppLog.Write/Error</c> 统一走 Serilog，按天滚动落到
+/// <c>%LOCALAPPDATA%\MiHome.NET\logs\desktop-.log</c>。
 /// <remarks>
 /// 桌面程序崩在 XAML 或 WinRT 里时控制台什么都看不到，所以启动关键路径都记一行；
-/// 文件按天滚动，只保留最近 7 天，不会把用户磁盘塞满。
+/// 文件按天滚动、保留最近 7 天、单文件超过 10 MB 再切一个，不会把用户磁盘塞满。
 /// </remarks>
+/// </summary>
 public static class AppLog
 {
     private static readonly object Gate = new();
-    private static readonly string Path = System.IO.Path.Combine(SettingsStore.DataDirectory, "app.log");
+    private static ILogger? _logger;
 
-    /// <summary>写一行日志。</summary>
-    public static void Write(string message)
+    /// <summary>日志目录（设置页 / 排障时可直接打开）。</summary>
+    public static string LogDirectory { get; } = Path.Combine(SettingsStore.DataDirectory, "logs");
+
+    /// <summary>当前日志文件（按天滚动时文件名带日期后缀）。</summary>
+    public static string LogFilePath => Path.Combine(LogDirectory, "desktop-.log");
+
+    private static ILogger Logger
     {
-        var line = $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}";
-
-        lock (Gate)
+        get
         {
-            try
+            if (_logger is not null)
             {
-                Directory.CreateDirectory(SettingsStore.DataDirectory);
-                RollIfNeeded();
-                File.AppendAllText(Path, line, Encoding.UTF8);
+                return _logger;
             }
-            catch (Exception)
+
+            lock (Gate)
             {
-                // 日志写不进去不能反过来把程序搞崩
+                return _logger ??= CreateLogger();
             }
         }
     }
 
-    /// <summary>记录异常。</summary>
+    /// <summary>写一行信息日志。</summary>
+    public static void Write(string message) => Logger.Information("{Message}", message);
+
+    /// <summary>写一行警告日志。</summary>
+    public static void Warn(string message) => Logger.Warning("{Message}", message);
+
+    /// <summary>记录异常（带堆栈）。</summary>
     public static void Error(string context, Exception exception)
-        => Write($"[error] {context}: {exception.GetType().Name}: {exception.Message}\n{exception.StackTrace}");
+        => Logger.Error(exception, "{Context}", context);
 
-    private static void RollIfNeeded()
+    /// <summary>把缓冲写盘（退出前调用；未初始化时是空操作）。</summary>
+    public static void Flush() => Log.CloseAndFlush();
+
+    private static ILogger CreateLogger()
     {
-        if (!File.Exists(Path))
+        try
         {
-            return;
-        }
+            Directory.CreateDirectory(LogDirectory);
+            var logger = new LoggerConfiguration()
+                .MinimumLevel.Debug()
+                .WriteTo.File(
+                    LogFilePath,
+                    rollingInterval: RollingInterval.Day,
+                    retainedFileCountLimit: 7,
+                    fileSizeLimitBytes: 10 * 1024 * 1024,
+                    rollOnFileSizeLimit: true,
+                    outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
+                .CreateLogger();
 
-        var info = new FileInfo(Path);
-        if (info.Length < 2 * 1024 * 1024)
+            // 同时挂到 Serilog 静态门面，第三方库若直接用 Log.Information 也会进同一个文件
+            Log.Logger = logger;
+            Log.Write(LogEventLevel.Information, "日志已启动：{LogDirectory}", LogDirectory);
+            return logger;
+        }
+        catch (Exception ex)
         {
-            return;
+            // 日志初始化失败不能反过来把程序搞崩：退化成无输出
+            System.Diagnostics.Debug.WriteLine($"[AppLog] Serilog 初始化失败：{ex.Message}");
+            return Serilog.Core.Logger.None;
         }
-
-        var backup = Path + ".1";
-        if (File.Exists(backup))
-        {
-            File.Delete(backup);
-        }
-
-        File.Move(Path, backup);
     }
 }

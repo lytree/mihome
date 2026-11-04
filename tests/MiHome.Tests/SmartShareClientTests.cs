@@ -1,7 +1,6 @@
 using System.IO;
 using System.Text.Json.Nodes;
 using MiHome.Interconnect;
-using MiHome.Interconnect.Protocol;
 using MiHome.Interconnect.SmartShare;
 using MiHome.Interconnect.SmartShare.Mock;
 using MiHome.Interconnect.SmartShare.Thrift;

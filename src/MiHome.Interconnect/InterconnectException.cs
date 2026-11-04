@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace MiHome.Interconnect;
 
 /// <summary>互联 RPC 业务异常：带逆向契约里的错误码（NATIVE_HOST_NOT_READY 等）。</summary>
-public sealed class InterconnectException : Exception
+public class InterconnectException : Exception
 {
     public InterconnectException(string code, string message, JsonNode? data = null)
         : base($"[{code}] {message}")

@@ -126,9 +126,6 @@ public class SmartShareGatewayTests
         Assert.True(await gateway.GetClipboardSyncSwitchAsync());
         Assert.True(await gateway.SetClipboardSyncSwitchAsync(false));
         Assert.False(await gateway.GetClipboardSyncSwitchAsync());
-
-        Assert.True(await gateway.SetPadShareMonitorPositionAsync(3));
-        Assert.Equal(3, await gateway.GetPadShareMonitorPositionAsync());
     }
 
     [Fact]
@@ -177,7 +174,6 @@ public class SmartShareGatewayTests
             return method switch
             {
                 SmartShareMethods.PadShareIsRunning => new JsonObject { ["running"] = false },
-                SmartShareMethods.PadShareGetMonitorPosition => new JsonObject { ["position"] = 1 },
                 _ => new JsonObject { ["ok"] = true },
             };
         });
@@ -189,8 +185,6 @@ public class SmartShareGatewayTests
 
         Assert.True(await gateway.ExitPadShareAsync("pad-1"));
         Assert.False(await gateway.IsPadShareRunningAsync());
-        Assert.Equal(1, await gateway.GetPadShareMonitorPositionAsync());
-        Assert.True(await gateway.SetPadShareMonitorPositionAsync(0));
         Assert.True(await gateway.ConfirmPadShareMouseAsync("pad-1"));
     }
 

@@ -64,7 +64,7 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 | ⑤ | 单实例 argv 转交 | `127.0.0.1:<随机端口>` | 首行 token + 每行一个 JSON 数组 | 32 位十六进制 token（见 07 §7.5） | 客户端 3s | 原版有，重写未实现（后续阶段） |
 | ⑥ | 本机 HTTP | `127.0.0.1:0` | HTTP + JSON | dev driver 带 token | — | 原版有，重写未实现 |
 | ⑦ | 自定义深链 | `miclaw://` / `hyperConnect://` | URL（host 决定路由，query 带数据） | 系统协议注册 | — | 原版有，重写未实现 |
-| — | 进程内 Mock | `InMemoryTransport` / `MockSmartShareHost` | **与 ② / ③ 完全相同**的帧与分发 | — | — | `Mock/*`、`SmartShare/Mock/*` |
+| — | 进程内 Mock（**仅单元测试**） | `InMemoryTransport` / `MockSmartShareHost` | **与 ② / ③ 完全相同**的帧与分发（运行期不启用） | — | — | `Mock/*`、`SmartShare/Mock/*` |
 
 > ①②③ 是重写真正在用的三条通道；④⑤⑥⑦ 是原程序有、本重写未覆盖的（原因与缺口见 §10.9）。
 > 电脑管家侧另有一条 `mi_pc_ui_service_thrift` 的 `LaunchHosts`，只用来把 `MiSmartShareHost.exe` 拉起来
@@ -146,7 +146,7 @@ Thrift 层（TBinaryProtocol + 命名管道）
 - `MockInterconnectServer` 用 `InMemoryTransport` 走**真实的** 4 字节帧 + `system.handshake` + 方法分发，
   所以界面在 Mock 下测到的行为与真机一致（只有数据是假的）。
 - `MockSmartShareHost` 同样走真实的 Thrift 编解码与 `InvokeJson` 信封。
-- 回退判定：`InterconnectSession.AllowMockFallback` / `SmartShareSession.AllowSmartShareMockFallback`（默认开）。
+- 回退判定：**已移除**——运行期不回退 Mock（`InterconnectSession.AllowMockFallback` / `SmartShareSession.AllowSmartShareMockFallback` 在 `src/` 中已不存在；找不到宿主时会话保持未连接并显示原因）。
 
 ---
 
@@ -157,12 +157,12 @@ Thrift 层（TBinaryProtocol + 命名管道）
 | 层级 | 标签 | `Tag` | 页面 | 说明 |
 | --- | --- | --- | --- | --- |
 | 一级 | 首页 | `home` | `HomePage` | 本机名 + 两张功能卡片（纯跳转，无通讯） |
-| 一级 | 互联 | `dashboard` | `DevicesPage` | 设备面板（列表/切换/移除/响铃/扫码）+ 三张能力卡片 |
+| 一级 | 互联 | `dashboard` | `DevicesPage` | 设备面板（列表/切换/移除/响铃/扫码）+ 两张能力卡片（屏幕扩展卡片 2026-11-04 移出） |
 | 二级 | 设备互联 | `devices` | `ConnectPage` | 五个只存本地的开关 |
 | 二级 | 小米互传 | `transfers` | `TransfersPage` | 文件互传 |
 | 二级 | 妙享桌面 | `screen` | `ScreenPage` | 共享桌面 + 投屏画面宿主区 |
 | 二级 | 屏幕镜像 | `mirror` | `MirrorPage` | 平板镜像（`padshare.coop` Clone），独立 `MirrorViewModel` |
-| 二级 | 屏幕扩展 | `extension` | `CapabilitiesPage` | 同一页三个分区，由导航参数切换 |
+| 二级 | ~~屏幕扩展~~（**2026-11-04 移出范围**，依赖驱动、存在电脑崩溃风险，暂不考虑） | ~~`extension`~~ | ~~`CapabilitiesPage`~~ | 原为同页三分区，现只保留键鼠共享 / 跨设备剪贴板两个分区 |
 | 二级 | 键鼠共享 | `keyboard` | `CapabilitiesPage` | 同上 |
 | 二级 | 跨设备剪贴板 | `clipboard` | `CapabilitiesPage` | 同上 |
 | 二级 | 设置 | `settings` | `SettingsPage` | 账号 / 功能开关 / 外观 / 通知；高级 Expander：数据来源 / 宿主 / 诊断 / 更新 |
@@ -187,7 +187,7 @@ Thrift 层（TBinaryProtocol + 命名管道）
 | 应用接续 | 开关（`AppContinuity`） | 无 | 同上 |
 | 跨设备低电量通知 | 开关（`LowBatteryNotify`） | 无 | 同上 |
 | 自动连接汽车网络 | 开关（`AutoConnectCar`） | 无（电脑管家侧另有 `smartshare.netcollab.*`，本页未接） | 同上 |
-| 数据来源提示 | 只读文本："本机原生互联服务" / "演示数据（进程内 Mock）" | 读 `InterconnectSession.Mode` | — |
+| 数据来源提示 | 只读文本："本机原生互联服务" / "尚未连接原生宿主（不回退 Mock）" | 读 `InterconnectSession.StatusText` | — |
 
 ### 10.5.3 设备总览 `DevicesPage`
 
@@ -203,7 +203,7 @@ Thrift 层（TBinaryProtocol + 命名管道）
 | 设置为常用 | 胶囊按钮（`ShellPillActionButtonStyle`） | `interconnect.switchDevice` · `{deviceId}`；成功后写 `settings.RememberedDeviceId` | 重拉列表 | `SwitchAsync` |
 | 响铃查找 | 胶囊按钮（界面**没有**停止响铃入口） | `interconnect.ringDevice` · `{deviceId}` | `interconnect.ringStatusChanged`（VM 未消费） | `RingAsync(start:true)` |
 | 设备互联设置 | 胶囊按钮 → `SelectNav("connect")` | 无 | — | `DevicePanelControl.OnConnectSettingsClick` |
-| 能力卡片 | 三张：小米互传（提示随 `Capabilities.FileTransfer` 变化）/ 妙享桌面 / 屏幕扩展；整卡点击跳转 | 无（读当前设备能力位） | — | `CapabilityCardsControl` + `DevicesViewModel.FileTransferHint` |
+| 能力卡片 | 两张：小米互传（提示随 `Capabilities.FileTransfer` 变化）/ 妙享桌面（屏幕扩展卡片 2026-11-04 移出范围）；整卡点击跳转 | 无（读当前设备能力位） | — | `CapabilityCardsControl` + `DevicesViewModel.FileTransferHint` |
 
 ### 10.5.4 小米互传 `TransfersPage`
 
@@ -259,17 +259,18 @@ Thrift 层（TBinaryProtocol + 命名管道）
 
 > 电脑管家把「镜像」放在平板设备详情页；本重写把它独立成导航页，其余「妙享桌面」仍只处理手机共享桌面。
 
-### 10.5.7 屏幕扩展 / 键鼠共享 / 跨设备剪贴板 `CapabilitiesPage`
+### 10.5.7 键鼠共享 / 跨设备剪贴板 `CapabilitiesPage`
 
-一页三分区。**同一页里混用了两条通道**，这是最容易看错的地方：
+~~屏幕扩展~~ 已移出实现范围（2026-11-04：依赖 UMDF/IddCx 驱动，存在电脑崩溃风险，暂不考虑），
+本页现为**两分区**（键鼠共享 / 跨设备剪贴板）。**同一页里混用了两条通道**，这是最容易看错的地方：
 
 | 分区 | 功能项 | 通道 | 通讯调用 | 事件 |
 | --- | --- | --- | --- | --- |
 | 公共 | 数据来源 | — | 读 `SmartShareSession.Mode` | `StateChanged` |
 | 公共 | 设备下拉 | ③ Thrift | 列表 `deviceCenter.getDeviceList`（失败回落 `connection.getDeviceList`，形状同为 `{devices:[…]}`） | `smartshare.connection.event.*` |
 | 公共 | 设备管理（收进「设备管理（高级）」Expander：连接 / 断开 / 设为当前 / 响铃 / 停止响铃 / 置顶） | ③ Thrift | `connection.connectDevice` / `disconnectDevice` / `switchDeviceList`（载荷键 `idhash`）、`deviceRing.startRingingDevice` / `stopRingingDevice`、`devicepin.setDevicePinned` | `smartshare.connection.event.*` |
-| 屏幕扩展 | 控制栏位置 / 音频输出 | — | 只存本地（与「屏幕镜像」页分开） | — |
-| 屏幕扩展 | 扩展屏开始 / 停止 | ③ Thrift | `padshare.coop.dropToPad`（`projectStatus=1 Extend`）/ `castExit`；位置 `padshare.share.setMonitorPosition` / `getMonitorPosition` | `smartshare.padshare.event.*` |
+| ~~屏幕扩展~~（已移出范围，仅存证据） | 控制栏位置 / 音频输出 | — | 只存本地（与「屏幕镜像」页分开） | — |
+| ~~屏幕扩展~~（已移出范围，仅存证据） | 扩展屏开始 / 停止 | ③ Thrift | `padshare.coop.dropToPad`（`projectStatus=1 Extend`）/ `castExit`；位置 `padshare.share.setMonitorPosition` / `getMonitorPosition`（`padshare.share.*` 现只服务键鼠共享） | `smartshare.padshare.event.*` |
 | 键鼠共享 | 键鼠共享总开关 | **在设置页**，不在本页 | `interconnect.setFeatureSetting` · `{"keyboardMouseShareEnabled":true/false}` | — |
 | 键鼠共享 | 屏幕边缘快捷连接 / 跨屏布局 | — | 只存本地 | — |
 | 键鼠共享 | 确认键鼠接管 / 开始 / 退出 | ③ Thrift | `padshare.mouseTrigger.confirmShare`、`padshare.share.start` / `exit` | `smartshare.padshare.event.*` |
@@ -288,7 +289,7 @@ Thrift 层（TBinaryProtocol + 命名管道）
 | 账号卡片 | 账号名 + 网络状态 + 四个按钮：登录 / 退出登录 / 接受隐私协议 / 刷新 | `getAccountStatus`、`getNetworkStatus`；动作分别 `interconnect.login` / `logout` / `acceptPrivacyConsent` | `accountChanged` |
 | 功能开关组 | 四个 `ToggleSwitch`：文件互传 / 共享桌面 / 跨设备剪贴板 / 键鼠共享；写回后立即重读 | `getFeatureSettings`；`interconnect.setFeatureSetting` · `{key:bool}` | — |
 | 保存目录 | 只读路径 + "选择文件接收目录" | `interconnect.setFeatureSetting` · `{"fileTransferSaveDirectory":"…"}` | — |
-| 数据来源 | "使用 Mock 服务（演示数据）"开关 + "重新连接" | 无 RPC（`InterconnectSession.SwitchToMockAsync` / `ReconnectNativeAsync`） | `Session.StateChanged` |
+| 数据来源 | "重新连接"（**已移除 Mock 开关**：不提供演示数据与手动 Mock 开关） | 无 RPC（`InterconnectSession.ReconnectNativeAsync`） | `Session.StateChanged` |
 | 原生宿主 | 路径 + 命中来源（`configured/registry:app-paths/registry:install-path/scan`）；"探测 MiPcContinuity.exe" / "重新连接" | 无 RPC（`NativeHostLocator.Locate`） | — |
 | 投屏画面 | "嵌入到本窗口"开关 | 无（本地 `settings.EmbedMirrorWindow`） | — |
 | 环境自检 | "检查 Wi-Fi / 蓝牙 / 账号 / 互联开关" + 结果文案 | `interconnect.checkEnv` · `{autoFix?}` → `{wifiEnabled,bluetoothEnabled,accountLoggedIn,interconnectEnabled,allReady}` | — |
@@ -463,15 +464,15 @@ PERMISSION_REQUIRED / NATIVE_OPERATION_FAILED` 六个。
 
 | 场景 | 行为 |
 | --- | --- |
-| 原生宿主不存在 / 未握手 | ② 返回 `NATIVE_HOST_NOT_FOUND` / `-32600 Handshake required`；会话可回退 Mock |
-| 电脑管家未安装 / 管道不在 | ③ 连接失败 → 30s 退避 → `SmartShareSession` 回退 `MockSmartShareHost` |
+| 原生宿主不存在 / 未握手 | ② 返回 `NATIVE_HOST_NOT_FOUND` / `-32600 Handshake required`；会话保持未连接并显示原因（**不回退 Mock**） |
+| 电脑管家未安装 / 管道不在 | ③ 连接失败 → 30s 退避重试；仍失败则 `SmartShareSession` 保持未连接并显示原因（**不回退 `MockSmartShareHost`**） |
 | 宿主不支持某方法 | `refreshFileTransferDiscovery` 返回 `-32601` → `TryRefresh…` 返回 `null`，界面提示"不支持"而不是报错 |
 | 设备忙 | 返回 `FILE_TRANSFER_DEVICE_BUSY`，界面提示"设备正忙于其他传输" |
 | 业务错误 | **不降级、不重试**，错误原文进 `StatusMessage`（避免掩盖真实原因） |
 | 传输层错误 | 抛 `InterconnectException`，退避重连由 `JsonRpcClientLink` / Thrift 连接池负责 |
 | 通知不可用（未打包） | `NotificationService.IsAvailable=false`，只影响系统通知，不影响功能 |
 | 无 MiService 管道 | 记账在本地：门面照常维护账号态，管道连上后补发一次；连不上不影响登录与设备控制 |
-| 无原生服务但要看界面 | `useMockService` / `UseSmartShareMock` 开关强制 Mock |
+| 无原生服务但要看界面 | 只在单元测试里用 Mock 宿主（`MockInterconnectServer` / `MockSmartShareHost`）；运行期不提供 Mock 开关，界面保持未连接并显示原因 |
 
 ---
 

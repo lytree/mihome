@@ -1,14 +1,17 @@
 # 1. 总体架构
 
+
+> **路径提示（2026-11-04）**：文中 `_re/HyperConnect/...` 已重建到 `_re/HyperConnect/2.0.3.566/`（**8,650 文件 / 1,056.32 MB**，含 2026-11-04 从安装目录补入的 `MiSmartShareDLL.dll` 与 `04-decompiled/MiSmartShareDLL.c`；见 [README](README.md) 与 [00-re-index.md](00-re-index.md) §0.4.1）；`02-js` 本批次未重建，相关行已注明。
+
 ## 1.1 技术栈
 
 | 层 | 实现 | 证据 |
 | --- | --- | --- |
 | 容器 | Electron（Chromium + Node 22+） | `resources/app.asar`、`*.pak`、`ffmpeg.dll`、`LICENSE.electron.txt` |
-| 主进程 | TypeScript → esbuild 单文件 bundle（`dist-electron/main.js`，7.1 MB） | `_re/HyperConnect/02-js/src-main/_modules.json`（1665 个模块，保留原始 `packages/*/src/*.ts` 路径） |
+| 主进程 | TypeScript → esbuild 单文件 bundle（`dist-electron/main.js`，7.1 MB） | `_re/HyperConnect/2.0.3.566/01-asar/dist-electron/main.js`（直接可读；旧批次 `02-js/src-main/_modules.json` 记录的 1665 个模块本批次**未重建**，待验证） |
 | 预加载 | `preload.cjs`（62 KB，`contextBridge`）、`preload-passport-jsb.cjs`、`webview-aiSearch-preload.cjs`、`webview-knowledge-preload.cjs`、`findDevicePreload.cjs` | 同目录 |
-| 渲染层 | React 18 单 chunk（`dist/assets/index.js`，9 MB）+ Tailwind 类名进入 IPC 提取噪声 | `01-asar/dist/index.html` |
-| 原生扩展 | N-API 插件：`platform-native-addon.node`、`datastorage-addon.node`、`file-transfer-permission-addon.node` | `app.asar.unpacked/dist-electron/native/` |
+| 渲染层 | React 18 单 chunk（`dist/assets/index-*.js`，实测 `index-BlMd8QfA.js` 6.1 MB）+ Tailwind 类名进入 IPC 提取噪声 | `_re/HyperConnect/2.0.3.566/01-asar/dist/index.html`（4.3 KB） |
+| 原生扩展 | N-API 插件：`platform-native-addon.node`、`datastorage-addon.node`、`file-transfer-permission-addon.node` | 安装目录 `app.asar.unpacked/dist-electron/native/`（本批次只解包 `app.asar`，未复制 unpacked，待验证） |
 | 原生互联 | `micontinuity_sdk.dll`、`micont_rtm.dll`、`micont_service.exe`、`MiPcContinuity.exe`、`MiScreenShare.exe`、`MiDropTransfer.dll`、`libmirror.dll`、FFmpeg/OpenSSL/SDL2 等 | `resources/native-interconnect/win32/` |
 
 ## 1.2 进程与组件

@@ -6,6 +6,14 @@
 与 [04-roadmap.md](04-roadmap.md) 的区别：04 是"打算怎么做"，本文是**实测口径的差距清单**（哪些方法/能力在
 仓库里根本没有出现、哪些只到"登记常量"、哪些属于明确不做）。
 
+> **2026-11-03 口径收敛 + 2026-11-04 追加**：互联侧只保留 **6 项**（小米互传、妙享桌面、设备互联、屏幕镜像、键鼠共享、跨设备剪切板）。
+> 屏幕扩展**整项移出范围**：加载 / 依赖 UMDF / IddCx 虚拟显示驱动存在引发电脑崩溃的风险，本项目不承担，暂不考虑；
+> 技术事实是 HC 只有 `openNativePanel{panel:"padExtension"}` 未实现桩，真实落地要电脑管家装驱动。
+> 注意：`padshare.share.*` 现在**只服务键鼠共享**，不是扩展屏残留。
+> 本文按实测口径发现的 `padshare`（平板协同部分）、`handoff`（应用接续）、`earphone`、`telephoneCooperation`、
+> `nfcShare`、`cameraCooperation`、`lowPowerNotification`、SMB 远程文件管理等缺口，已随该决定归入**明确不做**；
+> 下文的数字与逐域清单仍作为逆向证据保留。清单见 [01-features.md](01-features.md) §1.1 **D**。
+
 ---
 
 ## 5.0 核对口径
@@ -56,7 +64,7 @@
 
 | 域 | PC | 已实现 | 缺 | 缺口性质 | 具体缺失方法 |
 | --- | ---: | ---: | ---: | --- | --- |
-| `padshare` | 33 | 12 | **21** | 用户可见（扩展屏细节） | `coop.{deviceChange,displayChange,get/setAudioSource,get/setDockerStatus,get/setPadResolution,screenLocked,takeOver}`、`dragdrop.{isUsingV10,isUsingV20,cancelV10,cancelV20}`、`mouseTrigger.{addDevice,lostDevice,padShareStatus,triggerWindowStatus}`、`share.{deviceChange,takeOver,takeOvS}` |
+| `padshare` | 33 | 12 | **21** | 用户可见（键鼠共享复用 `share.*`；扩展屏细节自 2026-11-04 移出，仅作证据） | `coop.{deviceChange,displayChange,get/setAudioSource,get/setDockerStatus,get/setPadResolution,screenLocked,takeOver}`、`dragdrop.{isUsingV10,isUsingV20,cancelV10,cancelV20}`、`mouseTrigger.{addDevice,lostDevice,padShareStatus,triggerWindowStatus}`、`share.{deviceChange,takeOver,takeOvS}` |
 | `desktop` | 27 | 9 | **18** | 用户可见（协同增强/开关）+ 内部 | `checkConcurrent`、`checkShortcut`、`updateShortcutKey`、`resetShortcuts`、`resetClipboardShortcuts`、`get/setTitleState`、`get/setCanSupportWlan`、`isSupportWlan`、`getPeerDeviceModel`、`get/setCloseWindowForConnecting`、`setActivelyClose`、`setCanSupportsettingPageStatus`、`show/closeEnterTaskbar`、`init` |
 | `relayBox` | 24 | 24 | 0 | —（P0-3 已完成，§5.2.3） | — |
 | `earphone` | 22 | 12 | **10** | 用户可见（TWS/自动流转） | `devices.{enableTws,getTwsSwitch,isShowTip2TwsOn,enable/disableMiPods,connectAutoFlow,disconnectRemote,reconnect,getCurAnim,clearAllPods}` |
@@ -96,7 +104,7 @@
 
 | 类 | 含域（方法数） | 说明 |
 | --- | --- | --- |
-| **A. 用户可见流程未闭环**（应做） | `padshare`(21)、`desktop`(17，不含 `init`)、`handoff`(10)、`earphone`(10)、`system`(3)、`update`(5)、`distributedFile`(5)、`miAccount`(4)、`featureSettings`(4)、`netcollab`(3)、`telephone`(3)、`nfcShare`(3)、`shareSearch`(3)、`lowPowerNotification`(2)、`cameraCooperation`(1)、`serviceChecker`(1)、`deviceInfo`(1)、`appManager`(1) = **97** | 这些是"界面点下去没有对应能力"的直接原因；其中 `update`(5) 属客户端自更新、`system`(3) 属系统工具/内部状态，按 AGENTS 归"不做"（§5.2.4） |
+| **A. 用户可见流程未闭环**（应做） | `padshare`(21)、`desktop`(17，不含 `init`)、`handoff`(10)、`earphone`(10)、`system`(3)、`update`(5)、`distributedFile`(5)、`miAccount`(4)、`featureSettings`(4)、`netcollab`(3)、`telephone`(3)、`nfcShare`(3)、`shareSearch`(3)、`lowPowerNotification`(2)、`cameraCooperation`(1)、`serviceChecker`(1)、`deviceInfo`(1)、`appManager`(1) = **97** | 这些是"界面点下去没有对应能力"的直接原因；其中 `update`(5) 属客户端自更新、`system`(3) 属系统工具/内部状态，按 AGENTS 归"不做"（§5.2.4）；`padshare` 的平板协同部分、`handoff`、`earphone`、`telephone`、`nfcShare`、`lowPowerNotification`、`cameraCooperation` 按 **2026-11-03 收敛**归"明确不做"；`padshare` 的扩展屏部分按 **2026-11-04** 移出（`padshare.share.*` 只服务键鼠共享） |
 | **B. 内部/生命周期**（按需） | `lifecycle`(3)、`trayControl`(3)、`common`(2)、`debug`(2)、`deviceRing`(2)、`callback`(1)、`hwRadio`(1)，以及 `desktop.init`、`handoff.init`、`netcollab.init`、`cameraCooperation.init`、`audioShare.init`(1) = **19** | 由电脑管家自己的 WPF 壳调用，第三方客户端通常不需要；`trayControl.updateTheme` 仅影响原生托盘外观 |
 | **C. 字面量损坏/上游拼写** | `miracast.resolveMiDropProcessing`、`miracast.resolveMiDroast.getWindowLisloginWay` = **2** | 宿主字符串粘连（[03](../xiaomipcmanager/03-smartshare-rpc.md) §3.5.1 已标注"原文如此"），不建议实现 |
 | **D. 埋点（隐私优先，建议不做）** | `onetrack` = **3** | 与 `MiHome` 的"默认关闭遥测"定位冲突 |
@@ -126,7 +134,7 @@
 
 ### 5.2.4 P0-4 落地（2026-11-01，显示 + 省电 6 条；update/shutdown 归"不做"）
 
-**已实现（6 条，属扩展屏/跨设备状态支撑）**
+**已实现（6 条，原属屏幕扩展页；2026-11-04 屏幕扩展移出范围，界面入口待代码会话移除，接口/测试保留为证据）**
 
 | 方法 | 证据 | 参数/返回 |
 | --- | --- | --- |
@@ -138,7 +146,7 @@
 | `power.setPowerSaveMode` | B 级：同族方法名，参数按 `powerSaveMode` 推断 | `{powerSaveMode}` |
 
 - 接口：`SmartShareDisplay.cs`（`DisplayResolution`/`DisplaySettings`/`DisplayProtocol`）+ `SmartShareGateway` 6 个方法。
-- 界面：`CapabilitiesPage`「屏幕扩展」新增「显示规格」卡（当前分辨率/缩放 + 分辨率/缩放下拉 + 应用按钮）；「更改」按钮改为先走宿主 `openDisplaySettings`，失败回退 `ms-settings:display`。
+- 界面：`CapabilitiesPage`「屏幕扩展」新增「显示规格」卡（当前分辨率/缩放 + 分辨率/缩放下拉 + 应用按钮）；「更改」按钮改为先走宿主 `openDisplaySettings`，失败回退 `ms-settings:display`。**2026-11-04 屏幕扩展移出范围后，该卡片随页签一并下架（驱动层崩溃风险，暂不考虑）**。
 - 测试：`tests/MiHome.Tests/SmartShareDisplayTests.cs` 10 例（设置解析、非法尺寸、参数形状、省电字段）。
 
 **明确不做（按 AGENTS §1）**
@@ -188,7 +196,7 @@
 | 资源管理器检查 | `Plugins/PluginCheckExplorer.dll` | ❌ 无 |
 | 手势/触控板 | `Plugins/PluginGesture.dll`、前端 `hapticScreen_*`/`touchpadEdge_*` 资源 | ❌ 无 |
 | 网络安全（netfilter） | `Plugins/netfilter2/`、`PluginNetProtect.dll` | ❌ 无 |
-| 驱动管理 | `modules/svrc/DriverManagementPopup.dll`、`MiSmartShare/Drivers/` 48 文件（**13 `.sys` + 14 `.inf`**） | ❌ 无（且**不分发**驱动） |
+| 驱动管理 | `modules/svrc/DriverManagementPopup.dll`、`MiSmartShare/Drivers/` 48 文件（**13 `.sys` + 14 `.inf`**） | ❌ 无（且**不分发**驱动）；**依赖驱动的能力存在电脑崩溃风险，暂不考虑**（屏幕扩展 2026-11-04 移出即此判断） |
 | 壁纸/屏保 | `modules/svrc/`（`MiScreenSaver.scr`、`gallery/` 39 文件、`ssres/` 238 文件） | ❌ 无 |
 | ICC 色彩 | `modules/svrc/icc/` 29 文件、`InstallIcc.exe`、`Color_Verification.dll` | ❌ 无 |
 | 字幕转录 | `modules/svrc/subtitle/` **460 文件**（WinUI 3 独立应用 + 自带 .NET 6 运行时） | ❌ 无 |
@@ -211,7 +219,7 @@
 | 页面 | 主程序 **39 XAML**（控制中心 18、设备子页 8、互传 2、投屏/弹窗 7、通知 6、托盘 1…）+ 剪贴板 9 XAML | **8 个页面**：Home / Devices / Transfers / Screen / Mirror / Connect / Capabilities / Settings |
 | 设备类型 | Phone / Pad / TV / Car / Earphone 五类卡片 | 只按 `SmartShareDevice` 统一列表；无 TV/Car/Earphone 专题页 |
 | 通知 | 6 个通知控件（音频/耳机/通话/提示） | 只有一个通用 `NotificationService` |
-| 设计文档目标 | — | [01-features.md](01-features.md) §1.3 规划 **11 页**（缺 应用接续、剪贴板、网络协同、外设协作、跨端媒体、远程文件、诊断 7 页） |
+| 设计文档目标 | — | [01-features.md](01-features.md) §1.3 规划 **11 页**（缺 应用接续、剪贴板、网络协同、外设协作、跨端媒体、远程文件、诊断 7 页；其中应用接续、外设协作、跨端媒体、远程文件随 **2026-11-03 收敛**取消） |
 
 ---
 
@@ -223,8 +231,8 @@
 | **P0-2** | `midrop.receiveTask/rejectTask` + 下载目录/设备名（13 条） ✅ **已完成 2026-11-01**（§5.2.2） | 互传"只能发不能收"是功能断点，`xpmcli` 也有同类语义可对照 | 参数形状 34 例 + Mock 端到端 |
 | **P0-3** | `relayBox.clipboardSync` 粘贴链（`startPaste/cancelPaste/setClipboardData/showClipboardList`） ✅ **已完成 2026-11-01**（§5.2.3） | 剪贴板页现在只有开关 | 参数形状 23 例 + 页面接线 |
 | **P0-4** | `system.display.*` / `power.setPowerSaveMode` / `update` 下载安装 | ✅ **已完成 2026-11-01**（§5.2.4）：显示 4 + 省电 2 条已接；`update` 5 条与本机关机等按 AGENTS 归"不做" | 解析/参数 10 例 + 页面接线 |
-| **P1** | `handoff` WPS/下载、`padshare.coop` 明细、`earphone` TWS、`nfcShare` 监听、`distributedFile`（需 Lyra 驱动） | PC 独有增量价值，但依赖驱动/子进程 | `checkEnv` 前置判定 |
-| **P2** | UI 补 7 页（应用接续/剪贴板/网络协同/外设协作/跨端媒体/远程文件/诊断） | 现有能力分散在 `CapabilitiesPage` 一个页面里 | 页面骨架 + Mock |
+| **P1** | `handoff` WPS/下载、`padshare.coop` 明细、`earphone` TWS、`nfcShare` 监听、`distributedFile`（需 Lyra 驱动，**依赖驱动，存在崩溃风险，暂不考虑**）**（2026-11-03 收敛：handoff/平板协同/earphone/nfcShare 明确不做；2026-11-04：屏幕扩展移出，`padshare.share.*` 只服务键鼠共享）** | PC 独有增量价值，但依赖驱动/子进程 | `checkEnv` 前置判定 |
+| **P2** | UI 补 7 页（应用接续/剪贴板/网络协同/外设协作/跨端媒体/远程文件/诊断）**（2026-11-03 收敛：仅剪贴板、网络协同、诊断保留；其余 4 页取消）** | 现有能力分散在 `CapabilitiesPage` 一个页面里 | 页面骨架 + 单测（Mock 宿主） |
 | **P3（建议不做）** | 系统工具（清理/加速/驱动/壁纸/ICC/字幕/商店/OSD）、`onetrack` 埋点、`xpmcli` 服务端 | 与"互联客户端"定位无关；埋点违背隐私优先 | 在 [01-features.md](01-features.md) §1.1D 保持"明确不做" |
 
 ---
@@ -299,7 +307,7 @@ Get-ChildItem "C:\Program Files\MI\XiaomiPCManager\6.0.0.39\Plugins","C:\Program
 | --- | --- | --- | --- |
 | 壳 | .NET 8 WPF + WebView2 | WinUI 3，深色单主题（`RequestedTheme="Dark"`） | WinUI 3，**Fluent 2**：Mica + `NavigationView` + Light/Dark/HighContrast 三套令牌 |
 | 导航 | 一级图标栏 + 二级列表（自绘） | 同左（手写胶囊按钮 + 代码切样式） | `NavigationView`（9 项 + 设置页脚 + 状态页脚） |
-| 页面数 | 39 XAML（主程序）+ 9 XAML（剪贴板）+ 18 WebView 路由 | 8 页（Home/Devices/Transfers/Screen/Mirror/Connect/Capabilities/Settings） | 仍 **8 页**（Capabilities 一页三分区），页面数量缺口不变（见 §5.5 / §5.6 P2） |
+| 页面数 | 39 XAML（主程序）+ 9 XAML（剪贴板）+ 18 WebView 路由 | 8 页（Home/Devices/Transfers/Screen/Mirror/Connect/Capabilities/Settings） | 仍 **8 页**（Capabilities 现为两分区：键鼠共享 / 跨设备剪贴板，屏幕扩展分区 2026-11-04 移出），页面数量缺口不变（见 §5.5 / §5.6 P2） |
 | 设备类型 | Phone / Pad / TV / Car / Earphone 五类卡片 | 统一 `SmartShareDevice` 列表 | 不变（与 §5.5 一致） |
 | 设计规范 | 自绘深色皮肤 | 硬编码 `#xxFFFFFF` + 9.5–13px 字号 | Fluent 2 令牌 + 12/14/20/24 四档字号 + 4/8 两档圆角，详见 [11-fluent2-ui.md](../hyperconnect/11-fluent2-ui.md) |
 
@@ -351,14 +359,14 @@ $f = Get-ChildItem 'C:\Program Files\MI\XiaomiPCManager\6.0.0.39' -Recurse -File
 | 文件 | 覆盖域 | 方法数 |
 | --- | --- | ---: |
 | `SmartShareGateway.Desktop.cs` | `desktop`（协同增强 / 快捷键 / WLAN 能力位 / 任务栏入口） | 18 |
-| `SmartShareGateway.PadShare.cs` | `padshare`（coop 音画/控制栏/比例、拖拽协议、鼠标触发、接管） | 21 |
+| `SmartShareGateway.PadShare.cs` | `padshare`（coop 音画/控制栏/比例、拖拽协议、鼠标触发、接管；**扩展屏部分 2026-11-04 移出，仅留证据**） | 21 |
 | `SmartShareGateway.Handoff.cs` | `handoff`（WPS/下载/任务栏/镜像检测）+ `nfcShare` | 14 |
 | `SmartShareGateway.Earphone.cs` | `earphone`（TWS/小米耳机/动画/能力）+ `telephoneCooperation`（ring/transfer/release） | 13 |
 | `SmartShareGateway.DistributedFile.cs` | `distributedFile`（Lyra 虚拟盘） | 5 |
 | `SmartShareGateway.Platform.cs` | 账号 / 特性开关 / 低电量 / 网络协同 / 无线 / 生命周期 / 托盘 / 调试 / 相机 / 响铃 / 扫码快捷 | 37 |
 | `SmartShareContract.cs` | 108 个 `smartshare.*` 常量登记 | — |
 | `SmartShareModels.cs` | `PadDockPosition`、`HwRadioType`、`EarphoneDeviceSupport` | — |
-| `Mock/MockSmartShareHost.cs` | 新增 getter/状态机（标题栏、扩展屏音频/控制栏/比例、耳机 TWS、特性开关、账号、无线） | — |
+| `Mock/MockSmartShareHost.cs` | 新增 getter/状态机（标题栏、扩展屏音频/控制栏/比例（**已移出范围，Mock 保留作证据**）、耳机 TWS、特性开关、账号、无线） | — |
 
 ### 5.10.2 证据分级（重要）
 
@@ -388,11 +396,12 @@ $f = Get-ChildItem 'C:\Program Files\MI\XiaomiPCManager\6.0.0.39' -Recurse -File
 | --- | --- | --- |
 | 平板镜像（开始 / 停止） | `屏幕镜像` — `MirrorViewModel` | `padshare.coop.dropToPad(Clone)` / `castExit` / `getCurMode` |
 | 镜像控制栏 / 比例 / 音频 | 同上 | `padshare.coop.setDockerStatus` / `setPadResolution` / `setAudioSource` |
-| 屏幕扩展开始 / 停止 | `屏幕扩展` — `CapabilitiesPage` | `padshare.coop.dropToPad(Extend)` / `castExit` |
+| 屏幕扩展开始 / 停止（**2026-11-04 移出范围**，仅留证据） | ~~`屏幕扩展` — `CapabilitiesPage`~~ | `padshare.coop.dropToPad(Extend)` / `castExit` |
 | 停止响铃 | `互联概览` 设备面板 / `CapabilitiesPage` 设备管理 | `deviceRing.stopRingingDevice` |
 | 扫码添加卡片 | `互联概览` 顶部 | `shareSearch` / `requestAddDeviceQr` 状态事件（HyperConnect 侧） |
 | 设备电量 / 在线态 | `屏幕镜像` / `CapabilitiesPage` | `deviceInfo.getDeviceBatteryLevel` + 设备快照 |
 | 主题 / 高级诊断 | `设置` | `SettingsService.ThemeMode`、`getPlatformStatus` 等（原 VM 已有，现补入口） |
 
 其余 `padshare.dragdrop`、`handoff`、`earphone.devices` 等协议方法仍只在契约层可用；
-按 AGENTS 的「只做互联」与保留 7 项能力，不为其新增界面入口。
+按 AGENTS 的「只做互联」与保留 **6 项**能力（2026-11-04 收敛，屏幕扩展移出），不为其新增界面入口。
+`padshare.share.*` 现在只服务键鼠共享。

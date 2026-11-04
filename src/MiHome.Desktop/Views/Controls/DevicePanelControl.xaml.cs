@@ -21,9 +21,6 @@ public sealed partial class DevicePanelControl : UserControl
     private void OnMirrorClick(object sender, RoutedEventArgs e)
         => App.Current.SelectNav("mirror");
 
-    private void OnExtensionClick(object sender, RoutedEventArgs e)
-        => App.Current.SelectNav("extension");
-
     private void OnKeyboardClick(object sender, RoutedEventArgs e)
         => App.Current.SelectNav("keyboard");
 }

@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace MiHome.Interconnect.SmartShare;
 
 /// <summary>
-/// <c>smartshare.padshare.*</c>（扩展屏 / 键鼠协同）补全。
+/// <c>smartshare.padshare.*</c>（键鼠共享 / 镜像协同）补全。
 /// 参数形状来源：
 /// - <c>coop.get/setPadResolution</c>、<c>coop.get/setAudioSource</c>、<c>coop.get/setDockerStatus</c>、
 ///   <c>dragdrop.isUsingV10/V20</c>、<c>cancelV10/V20</c>、<c>mouseTrigger.padShareStatus</c>、
@@ -13,7 +13,7 @@ namespace MiHome.Interconnect.SmartShare;
 /// </summary>
 public sealed partial class SmartShareGateway
 {
-    /// <summary>通知宿主扩展屏设备变化（B 级，参数 <c>deviceId</c>）。</summary>
+    /// <summary>通知宿主协同设备变化（B 级，参数 <c>deviceId</c>）。</summary>
     public Task<bool> NotifyPadCoopDeviceChangeAsync(string deviceId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
@@ -23,7 +23,7 @@ public sealed partial class SmartShareGateway
             cancellationToken);
     }
 
-    /// <summary>通知宿主扩展屏显示参数变化（B 级，参数 <c>deviceId</c>）。</summary>
+    /// <summary>通知宿主协同显示参数变化（B 级，参数 <c>deviceId</c>）。</summary>
     public Task<bool> NotifyPadCoopDisplayChangeAsync(string deviceId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
@@ -34,7 +34,7 @@ public sealed partial class SmartShareGateway
     }
 
     /// <summary>
-    /// 扩展屏音频是否走电脑输出（A 级：WebView <c>{projectStatus}</c> → <c>{usePcAudio}</c>）。
+    /// 协同音频是否走电脑输出（A 级：WebView <c>{projectStatus}</c> → <c>{usePcAudio}</c>）。
     /// </summary>
     public async Task<bool> GetPadCoopUsesPcAudioAsync(int projectStatus, CancellationToken cancellationToken = default)
     {
@@ -46,7 +46,7 @@ public sealed partial class SmartShareGateway
         return SmartShareJson.ReadToggle(result, "usePcAudio");
     }
 
-    /// <summary>设置扩展屏音频输出（A 级：<c>{projectStatus, usePcAudio}</c>）。</summary>
+    /// <summary>设置协同音频输出（A 级：<c>{projectStatus, usePcAudio}</c>）。</summary>
     public Task<bool> SetPadCoopUsesPcAudioAsync(
         int projectStatus,
         bool usePcAudio,
@@ -85,27 +85,27 @@ public sealed partial class SmartShareGateway
             cancellationToken);
 
     /// <summary>
-    /// 扩展屏比例是否跟随电脑（A 级：无参数 → <c>{followPc}</c>；
+    /// 协同画面比例是否跟随电脑（A 级：无参数 → <c>{followPc}</c>；
     /// WebView 里 <c>followPc</c> 为真时用 <c>pc_screen_ratio</c>）。
     /// </summary>
     public Task<bool> IsPadResolutionFollowingPcAsync(CancellationToken cancellationToken = default)
         => ReadToggleAsync(SmartShareMethods.PadCoopGetPadResolution, ["followPc"], cancellationToken);
 
-    /// <summary>设置扩展屏比例策略（A 级：<c>{followPc}</c>）。</summary>
+    /// <summary>设置协同画面比例策略（A 级：<c>{followPc}</c>）。</summary>
     public Task<bool> SetPadResolutionFollowPcAsync(bool followPc, CancellationToken cancellationToken = default)
         => InvokeOkAsync(
             SmartShareMethods.PadCoopSetPadResolution,
             new JsonObject { ["followPc"] = followPc },
             cancellationToken);
 
-    /// <summary>通知扩展屏锁屏状态（B 级，参数 <c>locked</c>）。</summary>
+    /// <summary>通知协同锁屏状态（B 级，参数 <c>locked</c>）。</summary>
     public Task<bool> NotifyPadCoopScreenLockedAsync(bool locked, CancellationToken cancellationToken = default)
         => InvokeOkAsync(
             SmartShareMethods.PadCoopScreenLocked,
             new JsonObject { ["locked"] = locked },
             cancellationToken);
 
-    /// <summary>接管扩展屏（B 级，参数 <c>deviceId</c>）。</summary>
+    /// <summary>接管协同（B 级，参数 <c>deviceId</c>）。</summary>
     public Task<bool> TakeOverPadCoopAsync(string deviceId, CancellationToken cancellationToken = default)
         => InvokePadShareDeviceAsync(SmartShareMethods.PadCoopTakeOver, deviceId, cancellationToken);
 
@@ -171,7 +171,7 @@ public sealed partial class SmartShareGateway
     public Task<bool> NotifyPadShareDeviceChangeAsync(string deviceId, CancellationToken cancellationToken = default)
         => InvokePadShareDeviceAsync(SmartShareMethods.PadShareDeviceChange, deviceId, cancellationToken);
 
-    /// <summary>扩展现有协同的接管（B 级，参数 <c>deviceId</c>）。</summary>
+    /// <summary>接管现有协同（B 级，参数 <c>deviceId</c>）。</summary>
     public Task<bool> TakeOverPadShareAsync(string deviceId, CancellationToken cancellationToken = default)
         => InvokePadShareDeviceAsync(SmartShareMethods.PadShareTakeOver, deviceId, cancellationToken);
 

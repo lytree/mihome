@@ -2,7 +2,6 @@ using MiHome.Desktop.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 
 namespace MiHome.Desktop.Views;
 
@@ -82,22 +81,22 @@ public sealed partial class TransfersPage : Page
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "发送到设备";
+            e.DragUIOverride.Caption = "发送文件";
             e.DragUIOverride.IsCaptionVisible = true;
-            DropHint.Visibility = Visibility.Visible;
+            DropHighlight.Visibility = Visibility.Visible;
             return;
         }
 
         e.AcceptedOperation = DataPackageOperation.None;
-        DropHint.Visibility = Visibility.Collapsed;
+        DropHighlight.Visibility = Visibility.Collapsed;
     }
 
     private void OnDragLeave(object sender, DragEventArgs e)
-        => DropHint.Visibility = Visibility.Collapsed;
+        => DropHighlight.Visibility = Visibility.Collapsed;
 
     private async void OnDrop(object sender, DragEventArgs e)
     {
-        DropHint.Visibility = Visibility.Collapsed;
+        DropHighlight.Visibility = Visibility.Collapsed;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             return;
@@ -107,13 +106,15 @@ public sealed partial class TransfersPage : Page
         try
         {
             var items = await e.DataView.GetStorageItemsAsync();
-            var paths = items.OfType<StorageFile>().Select(file => file.Path).ToArray();
-            if (paths.Length == 0)
-            {
-                return;
-            }
 
+            // 文件夹也要交给 ViewModel 判定：如果在这里只保留 StorageFile，文件夹会被静默丢弃，
+            // 用户看不到"为什么不发"。空路径（虚拟项）同样作为非法项上报。
+            var paths = items.Select(item => item.Path).ToArray();
             await ViewModel.SendFilesAsync(paths);
+        }
+        catch (Exception exception)
+        {
+            ViewModel.ReportError(exception);
         }
         finally
         {

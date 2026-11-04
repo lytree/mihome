@@ -125,33 +125,14 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
 
-                        <TextBlock
-                            Style="{StaticResource ShellCaptionStyle}"
-                            Text="{x:Bind ViewModel.PadShareRunningText, Mode=OneWay}" />
-
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <ComboBox Width="140" Header="扩展屏位置" SelectedIndex="{x:Bind ViewModel.SidebarPosition, Mode=TwoWay}">
-                                <ComboBoxItem Content="上方" />
-                                <ComboBoxItem Content="下方" />
-                                <ComboBoxItem Content="左上" />
-                                <ComboBoxItem Content="左侧" />
-                                <ComboBoxItem Content="左下" />
-                                <ComboBoxItem Content="右上" />
-                                <ComboBoxItem Content="右侧" />
-                                <ComboBoxItem Content="右下" />
-                            </ComboBox>
-                            <Button
-                                Command="{x:Bind ViewModel.SaveSidebarCommand}"
-                                Content="保存位置"
-                                VerticalAlignment="Bottom" />
-                        </StackPanel>
-
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button Content="刷新" Command="{x:Bind ViewModel.RefreshCommand}" />
                             <Button
                                 Command="{x:Bind ViewModel.OpenCommand}"
                                 Content="打开共享桌面"
                                 Style="{ThemeResource AccentButtonStyle}" />
+                            <Button Command="{x:Bind ViewModel.ActivateCommand}" Content="激活" />
+                            <Button Command="{x:Bind ViewModel.BackCommand}" Content="返回键" />
                             <Button Content="断开" Command="{x:Bind ViewModel.DisconnectCommand}" />
                             <ToggleSwitch
                                 MinWidth="0"

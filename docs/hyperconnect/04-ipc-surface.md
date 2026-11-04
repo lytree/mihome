@@ -1,9 +1,12 @@
 # 4. Electron IPC 面（渲染进程 ↔ 主进程）
 
+
+> **路径提示（2026-11-04）**：文中 `_re/HyperConnect/...` 已重建到 `_re/HyperConnect/2.0.3.566/`（**8,650 文件 / 1,056.32 MB**，含 2026-11-04 从安装目录补入的 `MiSmartShareDLL.dll`；见 [README](README.md) 与 [00-re-index.md](00-re-index.md) §0.4.1）；`07-data/ipc-channels-*.json` 本批次**未重建**，文中 647 条为旧批次数据（待验证）。
+
 全量清单见 [`generated/ipc-channels.md`](generated/ipc-channels.md)（**647** 条 / **139** 个命名空间，
 其中包含 CSS/Tailwind 类名与 XML 片段等正则噪声）。原始数据是
-`_re/HyperConnect/07-data/ipc-channels-all.json`（asar 647 / main 296 / renderer 47，合并去重后 647），
-提取器正则见 `_re/HyperConnect/06-tools/extract_ipc.js`：只认 `"ns:action"` / `"ns:action/sub"` 形式的字符串字面量，
+`_re/HyperConnect/2.0.3.566/07-data/ipc-channels-all.json`（**本批次未重建**，旧批次产物；asar 647 / main 296 / renderer 47，合并去重后 647），
+提取器正则见旧批次 `_re/HyperConnect/06-tools/extract_ipc.js`（**该脚本不在现有工具集**，本批次 `06-tools/extract.js` 只负责解包 asar）：只认 `"ns:action"` / `"ns:action/sub"` 形式的字符串字面量，
 并过滤 URL scheme、时间、盘符等。下面是**真实业务通道**的整理。
 
 > 这些 IPC 通道在 WinUI3 重写里已不存在：`interconnect:*` 去掉前缀即映射到 `interconnect.*` RPC 方法，
@@ -12,7 +15,7 @@
 
 ## 4.1 互联（`interconnect:*`，64 条，对应 `preload.cjs` 的 `interconnect` API）
 
-> 计数来源：`07-data/ipc-channels-all.json` 的 `namespaces.interconnect`，**64 条**（此前文档写 65 条，已按数据纠正）。
+> 计数来源：`_re/HyperConnect/2.0.3.566/07-data/ipc-channels-all.json`（**本批次未重建**，旧批次数据）的 `namespaces.interconnect`，**64 条**（此前文档写 65 条，已按数据纠正）。
 > 下面按"查询 / 动作 / 推送"三类全量列出，与 JSON 一一对应。
 
 查询（19）：`isReady`、`getNativeRuntimeStatus`、`getPlatformStatus`、`getAccountStatus`、
@@ -51,8 +54,8 @@
   `interconnect.onEvent(topic, cb)` 实际订阅 `interconnect:event:<topic>`（如
   `interconnect:event:interconnect.transferProgress`），渲染层还需要先调
   `interconnect:eventListenersReady` 通知主进程"可以开始推送了"。
-  因为 `extract_ipc.js` 的正则只允许**一个**冒号，这类双冒号通道**没有**被统计进 647 条
-  —— 用 `07-data/ipc-channels-all.json` 做"事件"清单时会漏，需单独按
+  因为旧批次 `extract_ipc.js` 的正则只允许**一个**冒号，这类双冒号通道**没有**被统计进 647 条
+  —— 用旧批次 `07-data/ipc-channels-all.json`（本批次未重建）做"事件"清单时会漏，需单独按
   `03-interconnect-rpc.md` §3.5 的事件表对照。
 
 ## 4.2 其它主要命名空间

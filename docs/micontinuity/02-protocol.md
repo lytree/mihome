@@ -195,7 +195,7 @@ public readonly record struct RpcResult(bool Ok, JsonNode? Result, ContinuityErr
 
 ```
 启动 → 并行探测（HC locator / PC 探测）→ 拉起可用宿主 → 建立两条 Backend 会话
-     → 全失败且 allowMockFallback → Mock（双协议 Mock，§2.8）
+     → 全失败 → 会话保持未连接并显示原因（不回退 Mock；双协议 Mock 仅用于单元测试，§2.8）
 ```
 
 路由决策（`CapabilityRegistry.Resolve(method, deviceId?)`）：
@@ -219,10 +219,10 @@ PC 独有键（如 `getRemoteFileManagement`、`getShowNotification`、
 `getEarphoneQuickConnectEntryVisibility`）按域前缀挂载；写目录类设置先落日志再调原生
 （沿用 HC 业务规则 6）。
 
-## 2.8 Mock 扩展
+## 2.8 Mock 扩展（仅单元测试）
 
 现有 `MockInterconnectServer`（HC 协议、进程内 JSON-RPC、InMemoryTransport）扩展为
-**双协议 Mock**：
+**双协议 Mock**。**这些 Mock 只用于测试，运行期不启用**（找不到原生宿主时会话保持未连接并显示原因）：
 
 - HC Mock：保持现状（2 台设备、扫码时序、十步传输进度）；
 - PC Mock：`MockSmartShareHost` —— Thrift 编码的 InMemory 传输 + `smartshare.*` 子集

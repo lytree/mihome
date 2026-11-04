@@ -30,13 +30,18 @@
 
 ## 8.2 V1｜HC 扩展屏驱动来源 —— 结论：**HC 自身不带、也不装任何驱动**
 
+> **本能力已移出实现范围（2026-11-04），以下为逆向证据。**
+> 产品判断先行：屏幕扩展要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
+> 本项目不承担这类风险，暂不考虑；技术事实是 HC 只有 `openNativePanel{panel:"padExtension"}` 未实现桩，
+> 真实落地要由电脑管家安装驱动。本节证据全部保留，用于回答「为什么不做」。
+
 ### 8.2.1 静态层（三层穷举，B 级）
 
 | 层 | 范围 | 关键字 | 命中 |
 | --- | --- | ---: | --- |
 | HC 原生字符串（既有产物） | `strings-hyperconnect/` 9 个文件 | `IddCx`、`WUDF`、`install_driver`、`pnputil`、`VirtualDisplay`、`driverUrl`、`SetupCopyOEMInf`、`DiInstallDriver` | **0**（`CreateService` 8 处全是服务） |
 | HC 原生二进制（本次新扫） | `resources/native-interconnect` **85 个** `.exe/.dll` | 同上 + `DriverStore`、`InfDefaultInstall` | **0** |
-| HC JS（本次新扫） | `_re/HyperConnect/02-js` **1667 个** js/cjs/mjs/json | 同上 | **0** |
+| HC JS（本次新扫） | `_re/HyperConnect/02-js` **1667 个** js/cjs/mjs/json（2026-11-04 重建未包含该模块树，记录保留，待验证） | 同上 | **0** |
 | HC 安装清单 | `04-diff/hyperconnect-index/files.csv` 6439 项 | 扩展名 `.sys`/`.inf` | `.sys` **0**、`.inf` **0**（唯一 `.cat` 是 `resources/python-win/python.cat`） |
 
 补充定位（ASCII 精确命中，A 级）：

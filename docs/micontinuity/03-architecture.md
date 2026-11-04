@@ -34,8 +34,8 @@ src/MiHome.Interconnect            net10.0，零第三方依赖（只 BCL），�
 │  ├─ CapabilityRegistry.cs            统一方法 → 后端映射表（生成自两份方法字典）
 │  ├─ EventNormalizer.cs               事件名归一化 + 同名合并 + 100ms 合帧
 │  ├─ UnifiedDevice.cs                 统一设备模型（01-features §1.2）
-│  └─ HostOrchestrator.cs              双宿主并行探测/拉起/健康监控/Mock 回退
-└─ Mock/…                          （扩展）MockSmartShareHost + 双后端聚合 Mock
+│  └─ HostOrchestrator.cs              双宿主并行探测/拉起/健康监控（找不到宿主时保持未连接，不回退 Mock）
+└─ Mock/…                          （扩展）MockSmartShareHost + 双后端聚合 Mock（**仅单元测试**）
 
 src/MiHome.Continuity              net8.0-windows10.0.19041.0，WinUI 3，不进 sln —— UI 层
 ├─ App.xaml(.cs) / MainWindow.xaml(.cs)   入口 + NavigationView（11 页）+ 底部状态栏
@@ -94,7 +94,7 @@ public sealed class ContinuitySession : IAsyncDisposable
     public ObservableCollection<TransferItemViewModel> Transfers { get; }
     public DesktopState Desktop { get; }           // 状态机：closed→opening→open→active…
     public AccountState Account { get; }
-    public bool IsMock { get; }
+    // 运行期没有 Mock 状态位：Mock 仅供单元测试（不暴露 IsMock）
 
     // 能力入口（ViewModel 只调这些）
     public ContinuityGateway Gateway { get; }
@@ -106,7 +106,7 @@ public sealed class ContinuitySession : IAsyncDisposable
 1. **事件 → 状态的映射全部在 Session**：`continuity.device.listChanged` → 合并刷新 Devices；
    `continuity.transfer.progress` → 经 `TransferProgressNormalizer`（代次、taskId 映射、
    热点合成，全部保留）→ 更新 Transfers；UI 不订阅原始事件。
-2. **双后端状态独立上报**：底部状态栏同时显示 HC / PC 两条通道灯（Mock 指示保留）。
+2. **双后端状态独立上报**：底部状态栏同时显示 HC / PC 两条通道灯（不再有 Mock 指示；Mock 仅单元测试）。
 3. **线程模型**：Gateway 回调在线程池，Session 统一经 `DispatcherQueue` 切主线程再改集合
   （沿用现有 Services 模式）。
 4. **高频进度节流**：`transfer.progress` 在 Gateway 已 100ms 合帧，VM 侧不再节流；
@@ -144,7 +144,7 @@ public sealed class ContinuitySession : IAsyncDisposable
 
 | 键 | 含义 |
 | --- | --- |
-| `useMockService` / `allowMockFallback` | Mock 强制 / 回退（保留） |
+| ~~`useMockService` / `allowMockFallback`~~ | 已移除：不提供手动 Mock 开关，运行期不回退 Mock（Mock 仅供单元测试） |
 | `backendPolicy` | `auto`（默认，能力路由）/ `hcOnly` / `pcOnly` |
 | `enablePcBackend` | 是否探测并使用电脑管家宿主（默认 true） |
 | `nativeHostPath` / `pcHostPath` | HC / PC 宿主路径覆盖（留空自动探测） |

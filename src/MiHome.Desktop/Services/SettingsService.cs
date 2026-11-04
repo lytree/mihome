@@ -1,4 +1,5 @@
 using System.IO;
+using MiHome.Interconnect.Client;
 
 namespace MiHome.Desktop.Services;
 
@@ -22,13 +23,6 @@ public sealed class SettingsService
 
     /// <summary>互联设备历史文件路径（跟随统一数据目录）。</summary>
     public string DeviceHistoryPath => Path.Combine(SettingsStore.DataDirectory, "device-history.json");
-
-    /// <summary>原生宿主不可用时是否自动回退到进程内服务。</summary>
-    public bool AllowMockFallback
-    {
-        get => Data.AllowMockFallback;
-        set => Update(d => d.AllowMockFallback = value);
-    }
 
     /// <summary>界面主题：与设备控制侧共用 <see cref="AppSettings.Theme"/>。</summary>
     public string ThemeMode
@@ -83,11 +77,11 @@ public sealed class SettingsService
         set => Update(d => d.RememberedDeviceId = value);
     }
 
-    /// <summary>电脑管家管道不可用时是否自动回退到进程内服务。</summary>
-    public bool AllowSmartShareMockFallback
+    /// <summary>本机是否已记录隐私协议同意。</summary>
+    public bool PrivacyConsentAccepted
     {
-        get => Data.AllowSmartShareMockFallback;
-        set => Update(d => d.AllowSmartShareMockFallback = value);
+        get => Data.PrivacyConsentAccepted;
+        set => Update(d => d.PrivacyConsentAccepted = value);
     }
 
     /// <summary>设备互联页：优先局域网互联。</summary>
@@ -195,20 +189,6 @@ public sealed class SettingsService
         set => Update(d => d.MirrorAudioOutput = value);
     }
 
-    /// <summary>屏幕扩展页：控制栏位置（0 隐藏 / 1 左侧 / 2 右侧）。</summary>
-    public int ExtensionControlBarPosition
-    {
-        get => Data.ExtensionControlBarPosition;
-        set => Update(d => d.ExtensionControlBarPosition = value);
-    }
-
-    /// <summary>屏幕扩展页：音频输出（0 平板 / 1 电脑）。</summary>
-    public int ExtensionAudioOutput
-    {
-        get => Data.ExtensionAudioOutput;
-        set => Update(d => d.ExtensionAudioOutput = value);
-    }
-
     /// <summary>键鼠共享页：屏幕边缘快捷连接。</summary>
     public bool KeyboardEdgeQuickConnect
     {
@@ -223,11 +203,11 @@ public sealed class SettingsService
         set => Update(d => d.KeyboardPadLayout = value);
     }
 
-    /// <summary>跨设备剪贴板页：总开关。</summary>
-    public bool ClipboardSyncEnabled
+    /// <summary>跨设备剪贴板：上次由原生回读确认的状态（含目标设备）。</summary>
+    public ClipboardSyncState ClipboardSync
     {
-        get => Data.ClipboardSyncEnabled;
-        set => Update(d => d.ClipboardSyncEnabled = value);
+        get => ClipboardSyncState.FromJson(Data.ClipboardSyncStateJson);
+        set => Update(d => d.ClipboardSyncStateJson = value.ToJson());
     }
 
     /// <summary>跨设备剪贴板页：显示托盘图标。</summary>
@@ -242,6 +222,13 @@ public sealed class SettingsService
     {
         get => Data.ClipboardShortcut;
         set => Update(d => d.ClipboardShortcut = value);
+    }
+
+    /// <summary>跨设备剪贴板：同步开关的全局热键（本机注册）。</summary>
+    public string ClipboardToggleShortcut
+    {
+        get => Data.ClipboardToggleShortcut;
+        set => Update(d => d.ClipboardToggleShortcut = value);
     }
 
     /// <summary>互传页展示用的默认保存目录（用户未指定时取 Downloads）。</summary>

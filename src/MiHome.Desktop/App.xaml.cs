@@ -79,6 +79,7 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         AppLog.Write("OnLaunched 开始");
+        AppLog.Write($"运行日志目录：{AppLog.LogDirectory}");
 
         Settings = SettingsStore.Load();
         Hub = new DeviceHub(Settings);
@@ -117,7 +118,11 @@ public partial class App : Application
         _tray = new TrayIconService(
             ShowMainWindow,
             OpenSettings,
-            ExitApplication);
+            ExitApplication,
+            () => AppServices.Clipboard.TrayStatusText);
+
+        // 剪贴板同步开关的全局热键：启动时按设置注册；改快捷键时由设置页再调一次
+        ApplyClipboardHotkey();
 
         // 先起主壳，再按需盖一层扫码对话框：米家账号是可选门，不登录也能用设备互联
         _window.RootFrameHost.Navigate(typeof(ShellPage));
@@ -207,16 +212,18 @@ public partial class App : Application
 
         _window?.AllowClose();
         _window?.Close();
+        AppLog.Write("主窗口已关闭，日志落盘后退出");
+        AppLog.Flush();
         Exit();
     }
 
-    /// <summary>连接互联会话；原生宿主不可用时按设置回退进程内服务，失败只记日志不阻断界面。</summary>
+    /// <summary>连接互联会话；原生宿主不可用时保持未连接，失败只记日志不阻断界面。</summary>
     private static async Task StartInterconnectAsync()
     {
         try
         {
             await AppServices.StartAsync();
-            AppLog.Write($"互联服务已启动：{AppServices.Session.StatusText}");
+            AppLog.Write($"互联服务已启动（HC）：{AppServices.Interconnect.StatusText}");
         }
         catch (Exception ex)
         {
@@ -273,6 +280,31 @@ public partial class App : Application
 
     /// <summary>在窗口底部弹一条提示。</summary>
     public void Notify(string message, bool error = false) => _window?.ShowNotification(message, error);
+
+    /// <summary>重新注册剪贴板同步开关的全局热键（启动与设置变更时调用）。</summary>
+    public void ApplyClipboardHotkey()
+    {
+        var ok = AppServices.ClipboardHotkeys.Apply(
+            AppServices.Settings.ClipboardToggleShortcut,
+            ToggleClipboardFromHotkey);
+        if (ok)
+        {
+            AppLog.Write($"剪贴板热键：{AppServices.ClipboardHotkeys.StatusText}");
+        }
+        else
+        {
+            AppLog.Warn($"剪贴板热键未注册：{AppServices.ClipboardHotkeys.StatusText}");
+        }
+    }
+
+    private void ToggleClipboardFromHotkey() => _ = ToggleClipboardAsync();
+
+    /// <summary>热键动作：走与界面开关同一条服务链路，结果用系统通知回显。</summary>
+    private async Task ToggleClipboardAsync()
+    {
+        var matched = await AppServices.Clipboard.ToggleAsync();
+        Notify(AppServices.Clipboard.StatusText, error: !matched);
+    }
 
     /// <summary>退出登录：清掉本机凭据、让设备页按空账号重读，再弹扫码对话框。</summary>
     public void SignOut()

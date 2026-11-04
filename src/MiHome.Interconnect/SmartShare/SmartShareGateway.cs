@@ -7,7 +7,7 @@ namespace MiHome.Interconnect.SmartShare;
 /// <c>XiaomiPCManager2.Services.SmartShare/SmartShareService.cs</c>（A 级）；返回值解析统一走
 /// <see cref="SmartShareJson"/>，因此数字/字符串、<c>result</c>/<c>{code,data}</c> 两种信封都能吃。
 /// <para>
-/// 只覆盖「设备互联」相关能力：设备/连接、平板协同（扩展屏）、投屏接收（Miracast）、耳机、
+/// 只覆盖「设备互联」相关能力：设备/连接、平板协同（键鼠共享 / 镜像）、投屏接收（Miracast）、耳机、
 /// 通话协作、NFC、分布式相机、剪贴板同步、应用接续、远程文件管理。系统工具类
 /// （清理/加速/驱动/商店）不在本门面内。
 /// </para>
@@ -315,7 +315,7 @@ public sealed partial class SmartShareGateway
     public Task<bool> ExecuteLastReceivedFileAsync(CancellationToken cancellationToken = default)
         => InvokeOkAsync(SmartShareMethods.ExecuteLastReceivedFile, null, cancellationToken);
 
-    // ---------------------------------------------------------------- 平板协同（扩展屏）
+    // ---------------------------------------------------------------- 平板协同（键鼠共享 / 镜像）
 
     public Task<bool> StartPadShareAsync(string deviceId, bool canPreemptOther = true, CancellationToken cancellationToken = default)
     {
@@ -336,18 +336,6 @@ public sealed partial class SmartShareGateway
     {
         var result = await _backend.InvokeAsync(SmartShareMethods.PadShareIsRunning, null, cancellationToken).ConfigureAwait(false);
         return SmartShareJson.ReadToggle(result, "running", "isRunning", "state");
-    }
-
-    public Task<bool> SetPadShareMonitorPositionAsync(int position, CancellationToken cancellationToken = default)
-        => InvokeOkAsync(
-            SmartShareMethods.PadShareSetMonitorPosition,
-            new JsonObject { ["position"] = position },
-            cancellationToken);
-
-    public async Task<int> GetPadShareMonitorPositionAsync(CancellationToken cancellationToken = default)
-    {
-        var result = await _backend.InvokeAsync(SmartShareMethods.PadShareGetMonitorPosition, null, cancellationToken).ConfigureAwait(false);
-        return SmartShareJson.ReadInt(result, 0, "position", "index");
     }
 
     /// <summary>确认键鼠共享（平板触控接管前的确认弹窗）。</summary>
@@ -663,11 +651,11 @@ public sealed partial class SmartShareGateway
         return InvokeOkAsync(SmartShareMethods.OpenUrl, new JsonObject { ["url"] = url }, cancellationToken);
     }
 
-    // ---------------------------------------------------- 本机显示 / 省电（扩展屏支撑，B 级为主）
+    // ---------------------------------------------------- 本机显示 / 省电（镜像画面支撑，B 级为主）
 
     /// <summary>
     /// 本机显示设置（<c>system.display.getSettings</c>）。宿主的 <c>resolutions[]</c>/<c>current</c>/
-    /// <c>scalePercent</c>/<c>scaleOptions</c> 决定了扩展屏可用规格；字段名来自宿主字符串表（B 级）。
+    /// <c>scalePercent</c>/<c>scaleOptions</c> 决定了镜像/协同画面的可用规格；字段名来自宿主字符串表（B 级）。
     /// </summary>
     public async Task<DisplaySettings> GetDisplaySettingsAsync(CancellationToken cancellationToken = default)
     {

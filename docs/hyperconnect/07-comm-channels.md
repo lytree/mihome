@@ -4,7 +4,7 @@ HyperConnect 里"通讯"不止一条线。这份文档把**所有进程间/跨�
 每条给出端点、帧格式、认证/重连策略和证据位置；协议细节按 [00-re-index.md](00-re-index.md)
 §0.7 的 A/B/C 分级标注。
 
-> 本文是**逆向侧的通道清单**；重写后实际在用的三条（② JSON-RPC / ③ 电脑管家 Thrift / Mock）以及
+> 本文是**逆向侧的通道清单**；重写后实际在用的两条（② JSON-RPC / ③ 电脑管家 Thrift）以及
 > 每条通道对应的界面控件、载荷字段与事件回写，见
 > [10-comm-and-ui-spec.md](10-comm-and-ui-spec.md)。
 
@@ -30,18 +30,18 @@ HyperConnect 里"通讯"不止一条线。这份文档把**所有进程间/跨�
 
 | # | 通道 | 端点 | 方向 | 帧格式 | 证据 |
 | --- | --- | --- | --- | --- | --- |
-| ① | Electron IPC | `ipcMain` / `ipcRenderer`（无端口） | 双向 | 通道名 + 结构化参数 | `01-asar/dist-electron/preload.cjs`、`main.js` 的 `ipcMain.handle` 注册 |
-| ② | 互联 JSON-RPC | `\\.\pipe\miclaw-interconnect-<md5(用户名)>` | 双向（主进程=服务端，原生宿主=客户端，同一连接上也反向调用） | `[u32 大端长度][UTF-8 JSON]`，上限 16 MiB | `02-js/src-main/packages/base/src/internal/ipc/*.js` + `main.js` 内联 `defaultEndpoint` |
-| ③ | MiService 登录通知 | `\\.\pipe\B582BD8E-707D-4B6A-A7DF-15819DB2C13C`（**固定 GUID**） | 主进程 → MiService 服务 | 4 字节 0 头 + protobuf-lite（varint 字段） | `02-js/src-main/src/main/libs/xiaomi/miservice-pipe.js` |
+| ① | Electron IPC | `ipcMain` / `ipcRenderer`（无端口） | 双向 | 通道名 + 结构化参数 | `_re/HyperConnect/2.0.3.566/01-asar/dist-electron/preload.cjs`、`main.js` 的 `ipcMain.handle` 注册 |
+| ② | 互联 JSON-RPC | `\\.\pipe\miclaw-interconnect-<md5(用户名)>` | 双向（主进程=服务端，原生宿主=客户端，同一连接上也反向调用） | `[u32 大端长度][UTF-8 JSON]`，上限 16 MiB | `_re/HyperConnect/2.0.3.566/01-asar/dist-electron/main.js` 内联 `defaultEndpoint`（旧批次 `02-js/src-main/packages/base/src/internal/ipc/*.js` 本批次未重建，待验证） |
+| ③ | MiService 登录通知 | `\\.\pipe\B582BD8E-707D-4B6A-A7DF-15819DB2C13C`（**固定 GUID**） | 主进程 → MiService 服务 | 4 字节 0 头 + protobuf-lite（varint 字段） | 旧批次 `02-js/src-main/src/main/libs/xiaomi/miservice-pipe.js`（`02-js` 未重建，待验证） |
 | ④ | 单实例 argv 转交 | `127.0.0.1:<临时端口>` | 第二实例 → 第一实例 | 首行 token + 每行一个 JSON 数组 | `main.js` 的 `windows-file-transfer-port.json` 相关函数 |
-| ⑤ | continuity / mitalk（A2A） | 由原生 continuity（Lyra）与 MiTalk SDK 承载，端点未定位 | 双向 | JSON-RPC 方法 + 事件 | `packages/interconnect-contract/src/continuity.js`、`MiSmartShareDLL.dll.strings.txt` |
-| ⑥ | 本机 HTTP | `127.0.0.1:0`（启动时随机端口） | 外部 → 应用 | HTTP + JSON | `src/main/platform/internalApiServer.js`、`devDriverServer.js` |
+| ⑤ | continuity / mitalk（A2A） | 由原生 continuity（Lyra）与 MiTalk SDK 承载，端点未定位 | 双向 | JSON-RPC 方法 + 事件 | 旧批次 `02-js/src-main/packages/interconnect-contract/src/continuity.js`（未重建，待验证）；`04-decompiled/MiSmartShareDLL.c` 已复核 `continuity.event.*` 事件集与 `[ContinuityAdapter] continuity.init`（2026-11-04） |
+| ⑥ | 本机 HTTP | `127.0.0.1:0`（启动时随机端口） | 外部 → 应用 | HTTP + JSON | 旧批次 `02-js/src-main/src/main/platform/internalApiServer.js`、`devDriverServer.js`（未重建，待验证） |
 | ⑦ | 原生互联栈 | DLL 直连 + 私有协议（PPCS / Lyra / MiDrop） | 双向 | 私有 | `02-native-binaries.md`（B/C 级） |
 | ⑧ | 自定义 URL scheme（深链） | `miclaw://…` / `hyperConnect://…`（系统级协议客户端注册） | 外部 → 应用（Windows 走 `second-instance` argv，macOS 走 `open-url`） | URL，`host` 决定路由、查询参数带数据 | `main.js` 的 `routeProtocolUrl`（`VLi`）、`legacyHyperConnectTransferUrl`（`kgr`）、super-xiaoai 协议解析（`jLi`） |
 
 ## 7.2 ① 渲染进程 ↔ 主进程（Electron IPC）
 
-- 规模：`07-data/ipc-channels-all.json` 去重后 **647 条 / 139 个命名空间**，其中互联相关 64 条。
+- 规模：旧批次 `07-data/ipc-channels-all.json`（**本批次未重建**，待验证）去重后 **647 条 / 139 个命名空间**，其中互联相关 64 条。
 - 形状：`interconnect:<动作>`（无子路径），参数为对象；主进程侧统一用
   `ipcMain.handle(channel, handler)` 注册、渲染层用 `ipcRenderer.invoke` 调用。
 - 事件方向另有 `interconnect:emitAccountChanged`、`interconnect:pcManagerConflictChanged`、
@@ -65,7 +65,8 @@ HyperConnect 里"通讯"不止一条线。这份文档把**所有进程间/跨�
    主进程的 `notifyActionPort` 里出现。
 3. **原生侧实现位置**：`MiSmartShareDLL.dll` 的 Adapter 层
    （`QrCodeAdapter` / `AccountAdapter` / `DeviceAdapter` / `FileAdapter` / `ContinuityAdapter`），
-   证据是该 DLL 的日志字符串与 `\\.\pipe\miclaw-interconnect-` 前缀（B 级；
+   证据是该 DLL 的日志字符串与 `\\.\pipe\miclaw-interconnect-` 前缀（2026-11-04 已全量反编译，
+   26 226 函数；函数级入口与键鼠 / 剪贴板映射见 [02-native-binaries.md](02-native-binaries.md) §2.4；
    `micont_rtm` / `micontinuity_sdk` 中零命中，见 [00-re-index.md](00-re-index.md) §0.3）。
 
 ## 7.4 ③ MiService 登录通知管道

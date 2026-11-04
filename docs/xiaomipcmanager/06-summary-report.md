@@ -25,7 +25,9 @@
    反向新增 `SharedDesktop` 0→109、`RecentApps` 0→50。**（B/C）**
 7. **产品定位分叉。** PC 是"PC 全能工具箱"（WPF + WebView2 + 驱动/清理/壁纸/字幕/商店）；
    HC 是"互联 + miclaw Agent"（Electron + 1665 个 TS 模块，互联只占 30 个模块）。**（A/C）**
-8. **扩展屏能力只在电脑管家一侧。** HC 2.0.3.566 既不自带驱动（包内 `.inf`/`.sys` = 0）也不自装
+8. **屏幕扩展已移出实现范围（2026-11-04），以下为逆向证据。** 产品判断先行：屏幕扩展要加载 / 依赖
+   UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，本项目不承担这类风险，暂不考虑；
+   技术事实是 HC 2.0.3.566 既不自带驱动（包内 `.inf`/`.sys` = 0）也不自装
    （原生 85 + JS 1667 个文件对 `pnputil`/`devcon`/`DiInstallDriver` 全 0，启动与交互期驱动/设备零变化），
    扩展入口 `openNativePanel("padExtension")` 是"未实现"桩；驱动与设备节点由电脑管家安装器建立
    （`setupapi.dev.log` 原文：`devcon install …Root\XiaomiBusEnumerator`、`pnputil /add-driver …VirtualDisplayDriver.inf`）。**（A）**
@@ -70,7 +72,7 @@
 
 | 方向 | 能力 | 证据 |
 | --- | --- | --- |
-| **HC 完全裁掉** | 耳机（`Earphone` 462→0、`libMiPods.dll` 仅 PC）、通话协作（`Telephone` 71→0、`MiTelephone.dll`）、NFC 触碰（41→0）、分布式相机（40→0）、SMB 远程文件（`Samba` 7→0、`SambaServer.exe` 15.46 MB 仅 PC）、Miracast 接收（409→4）、平板协同（`PadShare` 210→12 / `PadCoop` 116→5）、**平板扩展**（`padExtension` 原生为"未实现"桩，[08](08-v1-v2-execution-report.md) §8.2.4）、IoT（无 `iot.*`） | B/A |
+| **HC 完全裁掉** | 耳机（`Earphone` 462→0、`libMiPods.dll` 仅 PC）、通话协作（`Telephone` 71→0、`MiTelephone.dll`）、NFC 触碰（41→0）、分布式相机（40→0）、SMB 远程文件（`Samba` 7→0、`SambaServer.exe` 15.46 MB 仅 PC）、Miracast 接收（409→4）、平板协同（`PadShare` 210→12 / `PadCoop` 116→5）、**平板扩展**（`padExtension` 原生为"未实现"桩，[08](08-v1-v2-execution-report.md) §8.2.4；已在 2026-11-04 移出实现范围）、IoT（无 `iot.*`） | B/A |
 | **HC 大幅精简** | 文件互传 741→559、接续 415→246、网络协同 235→97、剪贴板 206→69、分布式文件底座 `Lyra` 935→619 | B |
 | **HC 新增** | 共享桌面 0→109、最近应用 0→50、`capabilities` 统一能力位、`dist_clipboard.dll`、CEF 登录（`SSO_*` 6 个）、miclaw Agent（MCP/Skills/A2A） | B/A |
 | **仅 PC** | **13 个 `.sys` + 14 个 `.inf`** 驱动（`Drivers/` 48 文件：虚拟显示/相机/HID/音频/VFS、Realtek BT/WLAN，另有 `Plugins/netfilter2.sys`）、`xpmcli.exe`（38 条 CLI 映射）、系统工具（Qt `SvrCModule.dll` 21.4 MB、`CleanerEngine`、ICC、OSD、`XaAppStore`）；**安装期由电脑管家安装器建立**（`setupapi.dev.log` 原文：`devcon install …Root\XiaomiBusEnumerator`、`pnputil /add-driver …VirtualDisplayDriver.inf`） | A |
@@ -125,7 +127,7 @@
 | 2 | PC 侧 273 个 `smartshare.*` 是**能力字典**，覆盖 HC 契约缺口 | 扩展 `MiHome.Interconnect` 时按域补齐（`handoff`/`padshare`/`netcollab` 优先） |
 | 3 | 事件名有稳定规律 `smartshare.<域>.event.<名>` | 事件族可按前缀生成，无需逐个硬编码 |
 | 4 | PC 的 `CallbackBridge`（随机 nonce 管道 + 客户端当服务端） | 可作 HC 单管道多路复用失败时的 fallback 方案 |
-| 5 | HC 安装包内 **`.sys` 0 个、`.inf` 0 个**（唯一 `.cat` 是 Python 发行包签名），但契约有 `padExtensionStatusChanged` | 若重写要真做扩展屏，必须解决驱动来源（当前静态无解） |
+| 5 | HC 安装包内 **`.sys` 0 个、`.inf` 0 个**（唯一 `.cat` 是 Python 发行包签名），但契约有 `padExtensionStatusChanged` | 屏幕扩展已移出范围（2026-11-04）：依赖 UMDF/IddCx 虚拟显示驱动，存在电脑崩溃风险，暂不考虑；证据保留 |
 | 6 | PC 侧 CLI：**映射表 38 条（含 12 条别名）**，但 `xpmcli help` 实际只暴露 **21 条命令**（19 个 RPC + 13 个参数名，带 `readonly/exclusive`） | 可作为"最小可用命令集"设计参考（`GetState` 未实现，说明官方也没做完）；参数级 schema 比反编译更权威（[09](09-v5-v6-v7-execution-report.md) §9.3.2） |
 | 7 | 重写入站方法面已与原生对齐（**26/27**，仅 `system.*` 来源校验缺失）；写类方法在原生侧一律 `-32601`，只能由主进程反向调用 | 重写时**不要**把 50 个方法都挂到服务端分发表；`system.*` 需补 `-32603` 分支（[09](09-v5-v6-v7-execution-report.md) §9.1） |
 
@@ -165,7 +167,7 @@
 
 | 项 | 现状 | 风险 | 下一步 |
 | --- | --- | --- | --- |
-| ~~HC 扩展屏驱动来源~~ | **已收敛（A 级）**："自带/自装"被证伪——包内 `.sys` 0、`.inf` 0；原生 85 + JS 1667 个文件对安装关键字**全 0 命中**；本机驱动仓库 5 个 Xiaomi 包与 PC 快照**逐字节一致**（落盘仅比 PCManager 安装晚 70 秒）；HC GUI 启动与交互尝试期驱动/设备**零变化**；`padExtension` 为"未实现"桩 | 若假设"HC 自行安装驱动"会误判；HC 的扩展屏**不可用** | **H1/H2 排除、H4（电脑管家侧实现）为唯一实现方**；仅剩 `HC-only` 快照机的可选闭环（[08](08-v1-v2-execution-report.md) §8.2.4） |
+| ~~HC 扩展屏驱动来源~~（**屏幕扩展已移出实现范围，2026-11-04，以下为逆向证据**：驱动层存在电脑崩溃风险，暂不考虑） | **已收敛（A 级）**："自带/自装"被证伪——包内 `.sys` 0、`.inf` 0；原生 85 + JS 1667 个文件对安装关键字**全 0 命中**；本机驱动仓库 5 个 Xiaomi 包与 PC 快照**逐字节一致**（落盘仅比 PCManager 安装晚 70 秒）；HC GUI 启动与交互尝试期驱动/设备**零变化**；`padExtension` 为"未实现"桩 | 若假设"HC 自行安装驱动"会误判；HC 的扩展屏**不可用**；驱动依赖本身有崩溃风险，故不做 | **H1/H2 排除、H4（电脑管家侧实现）为唯一实现方**；仅作证据保留，不再作为待办 |
 | ~~PC `mi_pc_iot_thrift` 服务端~~ | **已关闭**：555 个 PC 二进制 + 85 个 HC 二进制 + 142 个 `MiService` 二进制穷举，该管道**只存在于托管代码**、运行期不存在 | 判定"客户端孤儿端点"，`IotService` 走 timeout 分支 | 见 [08](08-v1-v2-execution-report.md) §8.3 |
 | ~~`MiScreenShare.exe` 体积翻倍~~ | **已关闭**：`.rsrc` 占增量 98.9%、`.text` +6.2%、符号族持平 | —— | 可选子项：解包 `ZIPRES`/`RCDATA` 看资源内容（07 §7.3 V3-b） |
 | 功能等价性 | 静态证据 + **只读 RPC 探针**（`hello`/`ping` 正常、5 个 `interconnect.*` 回 `-32601`） | 方法名/符号 ≠ 行为一致 | 只能运行期验证（本次未发任何写类调用）→ 07 §7.3 V5 |
@@ -174,11 +176,12 @@
 > **完整验证方案**（7 条未决项 × 阶段 × 判据 × 工具 × 回写位置）见 [07-verification-plan.md](07-verification-plan.md)；
 > 其中 V3/V4 已在 [07 §7.9](07-verification-plan.md#79-首轮静态结果已在起草阶段跑完可直接引用的证据清单) 跑完，证据级别从 C 升到 **A**；
 > **V2 与 V1 在 2026-11-01 执行完毕**（[08](08-v1-v2-execution-report.md)），V2 已关闭；
-> V1 已完成"静态 + 非交互动态 + 交互触发尝试"三段，判定收敛为 **H4（电脑管家是扩展屏唯一实现方）**，
-> 仅剩 `HC-only` 快照机上的可选闭环确认（§8.2.4 的 K1–K6 说明本机为何无法真实点击）。
+> V1 已完成"静态 + 非交互动态 + 交互触发尝试"三段，判定收敛为 **H4（电脑管家是扩展屏唯一实现方）**；
+> 屏幕扩展已于 **2026-11-04 移出实现范围**（驱动层存在电脑崩溃风险，暂不考虑），§8.2.4 的 `HC-only` 可选闭环
+> 不再执行，相关证据只作逆向留存（§8.2.4 的 K1–K6 说明本机为何无法真实点击）。
 > **V5（L1）/V6/V7 已在 2026-11-01 三轮执行中完成**（[09](09-v5-v6-v7-execution-report.md)）：
 > V5 入站方法面 26/27 与原生一致（1 条 `system.*` 偏差）、V6 覆盖度精确化、V7 六个子项全部完成；
-> 只剩 **V5 L2（行为级，需真机）** 与 **V1 的可选 `HC-only` 闭环**。
+> 只剩 **V5 L2（行为级，需真机）**；V1 的可选 `HC-only` 闭环随屏幕扩展移出（2026-11-04）不再执行。
 > 另：安装目录 `C:\Program Files\MI\XiaomiPCManager\6.0.0.39` 已被清理（4410 → 93 文件），
 > 静态分析改用本地快照 `_re/XiaomiPCManager/6.0.0.39/`（4409/4410 命中），见 07 §7.0.1。
 

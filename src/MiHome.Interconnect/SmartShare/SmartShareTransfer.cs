@@ -193,10 +193,18 @@ public sealed record MiDropMenuSelection(
 /// </summary>
 public static class MiDropProtocol
 {
-    /// <summary>解析 <c>devices[]</c>（<c>getCachedDeviceList</c> / <c>deviceAdded</c> 同款形状）。</summary>
+    /// <summary>
+    /// 解析设备列表：<c>getCachedDeviceList</c> 的 <c>devices[]</c>、
+    /// <c>deviceAdded/deviceUpdated</c> 的单台 <c>device</c> 对象、或裸数组。
+    /// </summary>
     public static IReadOnlyList<MiDropDevice> ParseDevices(JsonNode? payload)
     {
         var node = SmartShareJson.Unwrap(payload);
+        if (node is JsonObject single && single["device"] is JsonObject deviceOnly)
+        {
+            return new[] { ParseDevice(deviceOnly) };
+        }
+
         var array = node switch
         {
             JsonArray direct => direct,

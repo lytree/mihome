@@ -130,7 +130,7 @@ MiHome.Desktop（唯一 WinUI 3 应用，assembly: mihome-desktop，不进 sln�
 
 ### D3 设置：单文件 + 嵌套节 + 门面
 - `AppSettings` 新增 `public InterconnectSettings Interconnect { get; set; } = new();`（原 `SettingsData` 的 35 个字段整体搬入）。
-- `SettingsService` 降级为**门面**：属性 API（`UseMockService` / `AllowMockFallback` / `ThemeMode`…）原样保留，读写转发到 `App.Current.Settings.Interconnect`，写后经 `SettingsStore.Save` 落盘 —— 互联侧 8 个消费方（Session ×2 / Notification / 7 个 VM）**零改动**。
+- `SettingsService` 降级为**门面**：属性 API（`ThemeMode`…）原样保留，读写转发到 `App.Current.Settings.Interconnect`，写后经 `SettingsStore.Save` 落盘 —— 互联侧 8 个消费方（Session ×2 / Notification / 7 个 VM）**零改动**。（`UseMockService` / `AllowMockFallback` 两个属性随后已移除：AGENTS §3 要求运行期不回退 Mock，Mock 宿主只用于单元测试。）
 - 落盘格式沿用 Desktop 的 PascalCase + `UnsafeRelaxedJsonEscaping`；旧 HyperConnect 文件是 camelCase，只在**迁移读取**时用 camelCase 选项（见 §6）。
 
 ### D4 主题与资源
@@ -173,7 +173,7 @@ Desktop 的 `ApplyTheme` / `AccentColorService` / `UiScale` 是超集，沿用�
 | --- | --- | --- |
 | **P1 MVVM 统一** | HyperConnect 版 `Mvvm/` 进 Desktop，删 `Infrastructure/ObservableObject.cs`，5 个 Desktop VM 适配 | `dotnet build src/MiHome.Desktop` 过；现有 VM 相关测试不受影响 |
 | **P2 服务移植** | 6 个互联 Service + `AppServices` 生命周期挂接（D2）+ csproj 加 Interconnect 引用、WinAppSDK 统一 | 编译过；`dotnet build`（sln）不受影响 |
-| **P3 页面与导航** | 8 页 + 2 控件 + 7 VM 迁移改名，`ShellPage` 加互联分组，D5/D6 桥接 | 编译过；Mock 模式下 9 个导航项全部点通（无原生服务也能跑的硬约束保持） |
+| **P3 页面与导航** | 8 页 + 2 控件 + 7 VM 迁移改名，`ShellPage` 加互联分组，D5/D6 桥接 | 编译过；单测 Mock 模式下 9 个导航项全部点通（运行期不启用 Mock，缺失宿主时保持未连接） |
 | **P4 设置与迁移** | D3 门面 + §6 迁移矩阵 + 设置页「设备互联」分区 | 三种来源目录组合手动核对；互联设置改动即时落盘到新根 |
 | **P5 收尾** | 删 `src/MiHome.HyperConnect`；改 `build/build.cs`（删 `BuildHyperConnect`）、ci.yml（合并 job）、README、AGENTS.md、docs 落点注记 | `dotnet run build/build.cs -- --target=Ci` 过；全仓 `grep MiHome.HyperConnect` 仅剩 docs 历史文档与 `_re/` |
 
@@ -213,7 +213,7 @@ Desktop 的 `ApplyTheme` / `AccentColorService` / `UiScale` 是超集，沿用�
 | --- | --- | --- |
 | 设置 UI（R3） | 风险项：692 行 VM + 264 行 XAML 并入 381 行设置页，工期超预期则降级为独立页 | **未降级**：改成 `InterconnectSettingsControl`（UserControl）整块嵌入桌面端设置页「设备互联」分区；页头、主题卡与嵌套 `ScrollViewer` 移除，主题统一由桌面端设置页管理 |
 | 旧数据目录 | 原样保留作回滚安全网 | 按用户追加要求**迁移成功后删除**旧设置/历史/崩溃日志，并回收空目录（`SettingsStore.MigrateLegacy`） |
-| 导航 | 8 个互联入口 | 7 个：概览 / 设备互联 / 互联设备 / 文件互传 / 妙享桌面 / 屏幕镜像 / 更多协同（扩展屏·键鼠·剪贴板共用一页） |
+| 导航 | 8 个互联入口 | 7 个：概览 / 设备互联 / 互联设备 / 文件互传 / 妙享桌面 / 屏幕镜像 / 更多协同（键鼠·剪贴板共用一页）；扩展屏分区随 2026-11-04 移出范围下架 |
 | `ShellViewModel` | 未明确 | 删除（只服务旧壳的状态栏） |
 | WinAppSDK | 统一到 2.6.4 | 已统一；`MiHome.Desktop` 编译 0 警告 0 错误 |
 
@@ -237,5 +237,5 @@ Desktop 的 `ApplyTheme` / `AccentColorService` / `UiScale` 是超集，沿用�
 | `dotnet build src/MiHome.Desktop` | ✅ 0 警告 0 错误 |
 | `dotnet build MiHome.sln` | ✅ 0 警告 0 错误 |
 | `dotnet test --filter "Interconnect\|NativeHost\|FileTransfer\|SmartShare"` | ✅ 267 通过 / 0 失败 |
-| GUI 启动冒烟 | ⏳ 未执行：本环境未启动桌面窗口，需在目标机 `dotnet run --project src/MiHome.Desktop` 验证互联 7 页与 Mock 回退 |
+| GUI 启动冒烟 | ⏳ 未执行：本环境未启动桌面窗口，需在目标机 `dotnet run --project src/MiHome.Desktop` 验证互联 7 页与"找不到宿主时保持未连接并显示原因"（不回退 Mock） |
 | 迁移分支 | ⏳ 未执行：需用真实旧目录（`%LOCALAPPDATA%\MiHome.NET\desktop`、`%LOCALAPPDATA%\MiHome.HyperConnect`）跑一次首次启动验证 |

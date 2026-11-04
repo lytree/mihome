@@ -237,6 +237,32 @@ public sealed record DeviceListEvent : SmartShareEvent
 }
 
 /// <summary>
+/// 互传设备列表事件（<c>smartshare.midrop.event.deviceAdded / deviceUpdated / deviceRemoved</c>）。
+/// <para>
+/// 电脑管家在 <c>SmartShareService.HandleMiDropEvent</c> 里按这些事件维护互传设备列表
+/// （<c>deviceAdded/deviceUpdated</c> 读 <c>device</c> 对象、<c>deviceRemoved</c> 读 <c>deviceId</c>），
+/// 互传页因此不需要重新拉快照就能看到附近设备。
+/// </para>
+/// </summary>
+public sealed record MiDropDeviceListEvent : SmartShareEvent
+{
+    /// <summary>事件里的单台设备（<c>device</c> 对象，<c>deviceAdded/deviceUpdated</c>）。</summary>
+    public MiDropDevice? Device { get; init; }
+
+    /// <summary>事件里的设备 id（<c>deviceRemoved</c> 的数字 <c>deviceId</c>）。</summary>
+    public string? DeviceId { get; init; }
+
+    /// <summary><c>deviceRssiChanged</c>：信号强度。</summary>
+    public int? Rssi { get; init; }
+
+    /// <summary>事件里带的完整设备列表（<c>devices[]</c>，没有时为空）。</summary>
+    public IReadOnlyList<MiDropDevice> Devices { get; init; } = Array.Empty<MiDropDevice>();
+
+    /// <summary><c>deviceRemoved</c>：设备已离开。</summary>
+    public bool IsRemoval => EventName == "deviceRemoved";
+}
+
+/// <summary>
 /// 设备信息（<c>deviceInfo</c>，11 个事件、8 个带字段）：电量、锁屏、前台应用、NFC 提示。
 /// 字段来源 <c>event-fields.csv</c> 第 93–101 行。
 /// </summary>

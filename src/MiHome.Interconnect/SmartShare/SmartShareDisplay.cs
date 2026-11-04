@@ -13,8 +13,8 @@ public sealed record DisplayResolution(int Width, int Height, int? Frequency = n
 }
 
 /// <summary>
-/// 本机显示设置（<c>system.display.getSettings</c>）。分辨率/缩放直接决定扩展屏与协同画面的渲染规格，
-/// 因此归在「屏幕扩展」支撑层，而不是系统工具。
+/// 本机显示设置（<c>system.display.getSettings</c>）。分辨率/缩放直接决定镜像/协同画面的渲染规格，
+/// 因此归在「设备互联」支撑层，而不是系统工具。
 /// <para>
 /// 逆向证据：宿主字符串表里 <c>getSettings</c> 紧邻 <c>resolutions</c>/<c>scalePercent</c>/<c>scaleOptions</c>/
 /// <c>monitorId</c>/<c>current</c>（B 级，无客户端调用点，字段名比结构更确定）。

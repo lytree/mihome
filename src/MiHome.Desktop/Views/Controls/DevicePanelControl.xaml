@@ -76,14 +76,14 @@
                                                 FontSize="12"
                                                 Foreground="{ThemeResource ShellStatusOnlineBrush}"
                                                 Text="在线"
-                                                Visibility="{Binding Online, Converter={StaticResource BoolToVisibility}}" />
+                                                Visibility="{Binding IsOnline, Converter={StaticResource BoolToVisibility}}" />
                                             <TextBlock
                                                 Grid.Column="1"
                                                 VerticalAlignment="Center"
                                                 FontSize="12"
                                                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                 Text="离线"
-                                                Visibility="{Binding Online, Converter={StaticResource InverseBoolToVisibility}}" />
+                                                Visibility="{Binding IsOnline, Converter={StaticResource InverseBoolToVisibility}}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
@@ -290,9 +290,6 @@
                     Visibility="{Binding ShowPadHero, Converter={StaticResource BoolToVisibility}}">
                     <Button Click="OnMirrorClick" Style="{StaticResource ShellPillActionButtonStyle}">
                         <TextBlock Text="屏幕镜像" />
-                    </Button>
-                    <Button Click="OnExtensionClick" Style="{StaticResource ShellPillActionButtonStyle}">
-                        <TextBlock Text="屏幕扩展" />
                     </Button>
                     <Button Click="OnKeyboardClick" Style="{StaticResource ShellPillActionButtonStyle}">
                         <TextBlock Text="键鼠共享" />

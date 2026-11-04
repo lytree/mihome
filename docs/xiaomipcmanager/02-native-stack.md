@@ -188,7 +188,7 @@ PC 侧是 **x64 单套**，HC 侧在 `win32/` 与 `win32/x86/` **双套并存**�
 | --- | --- |
 | 虚拟音频 | `Audio/VirtualAudio.sys` + `.inf/.cat` |
 | 虚拟相机 | `Camera/VirtualCamera.sys`、`VirtualCameraMft0.dll`（Media Foundation 变换） |
-| 虚拟显示器 | `Display/VirtualDisplayDriver.dll/.inf`（扩展屏/副屏） |
+| 虚拟显示器 | `Display/VirtualDisplayDriver.dll/.inf`（扩展屏/副屏；**2026-11-04 已移出范围**：依赖 UMDF/IddCx 驱动，存在电脑崩溃风险，暂不考虑，证据保留） |
 | 虚拟 HID | `HID/VirtualHID.sys`、`VHID/VHid.sys`、`VirtualControlHID/VirtualControlHID.sys`（跨设备键鼠/触控） |
 | 虚拟文件系统 | `distfile/VirtualFileSystem2.sys`（395 KB，配合 `dokan2.dll` → 对端文件直接挂成盘符） |
 | EC/总线 | `EcIo/XiaomiEcIo.sys`、`Bus/XiaomiBusEnumerator.sys` |
@@ -196,6 +196,11 @@ PC 侧是 **x64 单套**，HC 侧在 `win32/` 与 `win32/x86/` **双套并存**�
 | WLAN | `RTWlan/rtwlane601.sys`（8.5 MB）、`WLAN/mtkwl6ex.sys`（1.6 MB）、`mtkwlan.dat`（13 MB） |
 
 推论（标注 **A** 者已读原文，其余为 **C** 级、需运行期验证）：
+
+> **屏幕扩展已移出实现范围（2026-11-04），以下驱动证据保留为逆向证据。**
+> 产品判断先行：屏幕扩展要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
+> 本项目不承担这类风险，暂不考虑；技术事实是 HC 只有 `openNativePanel{panel:"padExtension"}` 未实现桩，
+> 真实落地要由电脑管家安装驱动。下面关于虚拟显示器 / INF 的内容只用于回答「为什么不做」。
 
 - PCManager 具备**扩展屏 / 虚拟相机 / 虚拟 HID / 远端文件系统挂载**的原生条件；
   HyperConnect 装机包**没有**这些驱动，但它的契约里有 `openSharedDesktop`、`padExtensionStatusChanged`、

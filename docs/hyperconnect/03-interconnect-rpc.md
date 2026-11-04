@@ -1,14 +1,17 @@
 # 3. 互联服务 JSON-RPC 契约
 
+
+> **路径提示（2026-11-04）**：文中 `_re/HyperConnect/...` 已重建到 `_re/HyperConnect/2.0.3.566/`（**8,650 文件 / 1,056.32 MB**，含 2026-11-04 从安装目录补入的 `MiSmartShareDLL.dll` 与其 `04-decompiled/MiSmartShareDLL.c`；见 [README](README.md) 与 [00-re-index.md](00-re-index.md) §0.4.1）；`02-js` 本批次未重建，涉及它的引用已标「待验证」。
+
 重写的**唯一权威契约**来自 `packages/interconnect-contract/src/*.ts`（还原后为
-`_re/HyperConnect/02-js/src-main/packages/interconnect-contract/src/*.js` —— esbuild 产物是 `.js`，
+`_re/HyperConnect/02-js/src-main/packages/interconnect-contract/src/*.js`（**本批次未重建**，旧批次留存，待验证）；esbuild 产物是 `.js`，
 每个文件首行注释保留原 `.ts` 模块路径），
 加上 `packages/base/src/internal/ipc/{FrameCodec,JsonRpcServer,JsonRpcBridge}.ts` 的传输层
 （同样还原为 `.js`）。
 
 > 证据级别：[`00-re-index.md`](00-re-index.md) §0.7 的 **A｜源码级**。
 > 例外：`endpoint.js` 在还原树里是空壳，`defaultEndpoint` 被内联进
-> `_re/HyperConnect/01-asar/dist-electron/main.js`（约 offset 58 121），本节按内联代码核对。
+> `_re/HyperConnect/2.0.3.566/01-asar/dist-electron/main.js`（约 offset 58 121），本节按内联代码核对。
 
 ## 3.1 传输
 
@@ -51,7 +54,7 @@
 
 > 推论：主进程**只把"原生宿主会回调的那几个方法"注册进服务端分发表**，其余方法只能由主进程自己作为
 > 客户端发出；`system.*` 还额外做了来源白名单。→ `MiHome.Interconnect` 要兼容，必须把
-> "入站方法面"与"出站方法面"**分开建模**，而不是把 50 个方法都当成可被外部调用的 API。
+> "入站方法面"与"出站方法面"**分开建模**，而不是把契约里的全部方法都当成可被外部调用的 API。
 
 ## 3.2 报文信封
 
@@ -144,6 +147,11 @@ TS 的 `InterconnectMethods` 没有登记，重写时按"未登记即 command（
 
 ### 3.4.1 `openNativePanel`：契约里有，原生侧是"未实现"桩
 
+> **屏幕扩展已移出实现范围（2026-11-04），以下为逆向证据。**
+> 产品判断先行：屏幕扩展要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
+> 本项目不承担这类风险，暂不考虑；技术事实是 HC 只有 `openNativePanel{panel:"padExtension"}` 未实现桩，
+> 真实落地要由电脑管家安装驱动。本节字符串与能力位证据保留。
+
 `openNativePanel` 登记为 `command`，渲染层用 `Bn.openNativePanel({panel:"padExtension", deviceId})`
 发起"平板扩展"。实测（2026-11-01，A 级字符串原文 + 运行期能力位）它在本版本**不落地**：
 
@@ -157,6 +165,8 @@ TS 的 `InterconnectMethods` 没有登记，重写时按"未登记即 command（
 "未实现/不支持"并回退系统显示设置，**不要**把它等价于 PC 的 `padshare.*`。扩展屏的真实实现（
 UMDF 2.25 + IddCx0102 驱动、`SwDeviceCreate`、`SetDisplayConfig`、安装期 `pnputil`/`devcon`）全在电脑管家侧，
 详见 [../xiaomipcmanager/08-v1-v2-execution-report.md](../xiaomipcmanager/08-v1-v2-execution-report.md) §8.2.4。
+**2026-11-04 起屏幕扩展整项移出实现范围**（驱动依赖有电脑崩溃风险，暂不考虑），上述处置只作实现参考，
+本项目不实现该能力；`padshare.share.*` 现只服务键鼠共享。
 
 ## 3.5 事件表（`InterconnectEvents`）
 
@@ -332,15 +342,15 @@ RPC 层的业务错误用它包裹：`InterconnectRpcError`（`code` + `data` + 
 
 契约（方法名、事件名、超时、错误码）在 JS 里是 **A 级**；"原生宿主由谁实现"是 **B 级**：
 
-| 证据 | 出处（`_re/HyperConnect/04-decompiled/`） | 说明 |
+| 证据 | 出处（`_re/HyperConnect/2.0.3.566/04-decompiled/`） | 说明 |
 | --- | --- | --- |
-| `\\.\pipe\miclaw-interconnect-` | `MiSmartShareDLL.dll.strings.txt` | 管道前缀（后半段 md5 运行时拼接） |
+| `\\.\pipe\miclaw-interconnect-` | `04-decompiled/MiSmartShareDLL.c`（2026-11-04 补入并全量反编译，26 226 函数；二进制 SHA-256 `2CB0E0…9F6F79`） | 管道前缀（后半段 md5 运行时拼接） |
 | `jsonrpc` / `system.handshake` / `continuity-runtime` / `handshake timed out` / `handshake complete in %lldms` | 同上 | 原生侧确实是 JSON-RPC 客户端（握手日志与主进程 `JsonRpcBridge` 的行为一一对应） |
 | `mi_ipc::MiIpcClient::performHandshake`、`[ipc_client] Connected & handshaked (attempt #` | 同上 | 原生侧的客户端实现类名与重连日志 |
 | 源码路径 `src\MiSmartShareDLL\continuity_rpc_host\rpc_host.cpp`、`…\EventBus.cpp` | 同上 | RPC 宿主与事件总线，模块名就叫 `continuity_rpc_host` |
 | `[ContinuityRpcHost] All adapters installed` | 同上 | 启动时一次性装载全部 Adapter |
 | Adapter 名单（每个都有独立源码路径 + `[XxxAdapter]` 日志）：`QrCode`、`Account`、`Device`、`File`、`Continuity`、`Interconnect`、`InterconnectNotifyBridge`、`SharedDesktop`、`SharedDesktopTaskScheduler`、`Settings` | 同上 | 方法域 ↔ Adapter 的对应关系：扫码配对 / 账号 / 设备列表 / 文件互传 / continuity A2A / 互联杂项 / 通知按钮 / 屏幕协同 / 协同任务调度 / 设置项 |
-| `interconnect.*` 共 76 条 + `interconnect.notifyAction` | 同上 | 方法/事件名逐步对照契约 |
+| `interconnect.*` 共 **76 条唯一 ASCII 字符串**，归并为 **45 个不同方法/事件名**（2026-11-04 从哈希一致的复制二进制逐串提取复核；其中 `interconnect.analytics.*` 4 条、`interconnect.notify.*` 4 条为子键） | `04-decompiled/MiSmartShareDLL.c` + `03-bin/MiSmartShareDLL.dll` | 方法/事件名逐步对照契约；`interconnect.notifyAction`、`interconnect.ping` 在其中 |
 
 **缺口（写实现前需知道）**：
 
@@ -359,3 +369,17 @@ RPC 层的业务错误用它包裹：`InterconnectRpcError`（`code` + `data` + 
 [09-file-transfer.md](09-file-transfer.md)。
 另外：**判断 `-32601` 前先确认方法名带了 `interconnect.` 前缀**——无前缀调用会得到同样的
 `method not found`，容易被误判成"原生未实现"。
+
+## 3.11 特性开关与跨设备剪贴板的边界（2026-11-04 实测）
+
+- `setFeatureSetting` 的参数是 **`{key, value}`**，不是部分对象：
+  直接传 `{"crossDeviceClipboardEnabled":true}` 会回 `Missing or invalid required field: key`；
+  传 `{"key":"crossDeviceClipboardEnabled","value":true}` 回 `{accepted:true}`。
+- `getFeatureSettings` 回读含 5 项（见 §3.8），其中 `crossDeviceClipboardEnabled` 可做写后确认。
+  实测往返：`True → set false（accepted=true）→ 回读 False → set true → 回读 True`。
+- 边界：HC RPC 面只有开关（`setFeatureSetting{crossDeviceClipboardEnabled}` + 设备能力位 `clipboard`），
+  **没有剪贴板内容 / 历史条目的读写接口**。内容同步与推送都在原生
+  （`MiSmartShareDLL.dll` 的 `ClipboardSyncServiceMgr` / `dist_clipboard.dll`）。因此 C# 侧只做
+  「控制 + 观测」：不监听剪贴板、不转发内容、不维护本地历史；跨 HC 的「条目粘贴链」
+  **原生未暴露，本层不做**（已有的电脑管家推送条目只作展示与原生操作入口）。
+

@@ -10,9 +10,6 @@ namespace MiHome.Desktop.Services;
 /// </remarks>
 public sealed class InterconnectSettings
 {
-    /// <summary>原生宿主不可用时是否自动回退到进程内服务（关掉后界面会停在未连接）。</summary>
-    public bool AllowMockFallback { get; set; } = true;
-
     /// <summary>收到文件时弹系统通知。</summary>
     public bool NotifyOnTransfer { get; set; } = true;
 
@@ -31,8 +28,8 @@ public sealed class InterconnectSettings
     /// <summary>上次选中的互联设备 id（启动时自动选中）。</summary>
     public string? RememberedDeviceId { get; set; }
 
-    /// <summary>电脑管家管道不可用时是否自动回退到进程内服务。</summary>
-    public bool AllowSmartShareMockFallback { get; set; } = true;
+    /// <summary>本机是否已记录隐私协议同意（电脑管家侧没有隐私上报通道，纯本地状态）。</summary>
+    public bool PrivacyConsentAccepted { get; set; }
 
     /// <summary>优先局域网互联（同一网络内优先走局域网直连）。</summary>
     public bool PreferLanInterconnect { get; set; } = true;
@@ -79,24 +76,21 @@ public sealed class InterconnectSettings
     /// <summary>屏幕镜像：音频输出（0 平板 / 1 电脑）。</summary>
     public int MirrorAudioOutput { get; set; }
 
-    /// <summary>屏幕扩展：控制栏在平板上的位置（0 隐藏 / 1 左侧 / 2 右侧）。</summary>
-    public int ExtensionControlBarPosition { get; set; } = 1;
-
-    /// <summary>屏幕扩展：音频输出（0 平板 / 1 电脑）。</summary>
-    public int ExtensionAudioOutput { get; set; }
-
     /// <summary>键鼠共享：屏幕边缘快捷连接。</summary>
     public bool KeyboardEdgeQuickConnect { get; set; }
 
     /// <summary>键鼠共享：跨屏布局（0 左 / 1 右 / 2 上 / 3 下）。</summary>
     public int KeyboardPadLayout { get; set; } = 1;
 
-    /// <summary>跨设备剪贴板：总开关。</summary>
-    public bool ClipboardSyncEnabled { get; set; } = true;
+    /// <summary>跨设备剪贴板：上次原生回读确认的状态（JSON：enabled / deviceId / deviceName）。</summary>
+    public string? ClipboardSyncStateJson { get; set; }
 
     /// <summary>跨设备剪贴板：显示托盘图标。</summary>
     public bool ClipboardTrayIcon { get; set; } = true;
 
     /// <summary>跨设备剪贴板：打开剪贴板快捷键。</summary>
     public string ClipboardShortcut { get; set; } = "Alt+V";
+
+    /// <summary>跨设备剪贴板：同步开关的全局热键（本机 RegisterHotKey，至少包含一个修饰键）。</summary>
+    public string ClipboardToggleShortcut { get; set; } = "Ctrl+Alt+V";
 }

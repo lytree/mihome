@@ -67,7 +67,7 @@ public enum TelephoneCallState
 }
 
 /// <summary>
-/// 扩展屏控制栏（docker）位置（<c>padshare.coop.get/setDockerStatus</c>）。
+/// 协同控制栏（docker）位置（<c>padshare.coop.get/setDockerStatus</c>）。
 /// 枚举值取自电脑管家 WebView 打包脚本里的 <c>sp={conceal:0,left:1,right:2}</c>（A 级）。
 /// </summary>
 public enum PadDockPosition
@@ -165,6 +165,14 @@ public sealed record SmartShareDevice
 
     public bool HasFeature(SmartShareFeatures feature) => (Features & feature) == feature;
 
+    /// <summary>
+    /// 妙享桌面（<c>desktop.open</c>）可用：手机且带 <see cref="SmartShareFeatures.Mirror"/> 能力位。
+    /// 对齐电脑管家 <c>DeviceCenterListViewModel.ForSmartshareDesktop</c>
+    /// （<c>DeviceType == Phone &amp;&amp; HasFeature(Mirror)</c>）；宿主没下发能力位时按手机兜底。
+    /// </summary>
+    public bool SupportsDesktopShare => Kind == SmartShareDeviceKind.Phone
+        && (!HasExplicitFeatures || HasFeature(SmartShareFeatures.Mirror));
+
     public bool IsOnline => HasConnectionStateSnapshot
         ? ConnectedDevice || ConnectStatus is 2 or 3
         : true;
@@ -174,6 +182,59 @@ public sealed record SmartShareDevice
 
     /// <summary>UI 用：在线态文本。</summary>
     public string OnlineText => IsOnline ? "在线" : "离线";
+
+    /// <summary>设备选择器的第二行摘要：类型 · 电量 · 能力位（无能力位时只显示类型）。</summary>
+    public string CapabilitiesText
+    {
+        get
+        {
+            var parts = new List<string>(4)
+            {
+                Kind switch
+                {
+                    SmartShareDeviceKind.Phone => "手机",
+                    SmartShareDeviceKind.Pad => "平板",
+                    SmartShareDeviceKind.Car => "车机",
+                    SmartShareDeviceKind.Tv => "电视",
+                    SmartShareDeviceKind.Earphone => "耳机",
+                    SmartShareDeviceKind.Camera => "相机",
+                    _ => "设备",
+                },
+            };
+
+            if (HasBatterySnapshot)
+            {
+                parts.Add($"{BatteryPercent}%{(IsCharging ? " 充电中" : string.Empty)}");
+            }
+
+            if (HasFeature(SmartShareFeatures.RingDevice))
+            {
+                parts.Add("响铃");
+            }
+
+            if (HasFeature(SmartShareFeatures.Mirror))
+            {
+                parts.Add("妙享桌面");
+            }
+
+            if (HasFeature(SmartShareFeatures.PadShare))
+            {
+                parts.Add("平板协同");
+            }
+
+            if (HasFeature(SmartShareFeatures.PadMirror))
+            {
+                parts.Add("屏幕镜像");
+            }
+
+            if (HasFeature(SmartShareFeatures.Hotspot))
+            {
+                parts.Add("网络协同");
+            }
+
+            return string.Join(" · ", parts);
+        }
+    }
 }
 
 /// <summary>投屏可选窗口（<c>miracast.getWindowList</c> 的真实形状 <c>{windows:[{hwnd,...}]}</c>）。</summary>

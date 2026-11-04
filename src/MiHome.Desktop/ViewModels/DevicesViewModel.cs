@@ -1,41 +1,52 @@
 using System.Collections.ObjectModel;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
+using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
-using MiHome.Interconnect.Protocol;
+using MiHome.Interconnect.SmartShare;
 
 namespace MiHome.Desktop.ViewModels;
 
-/// <summary>设备页：设备列表、选中/移除、响铃、扫码添加。</summary>
+/// <summary>
+/// 设备页：设备列表、常用、移除、响铃、扫码添加。
+/// <para>
+/// 主口径是 HyperConnect（<see cref="InterconnectClient"/>）：
+/// 列表 = <c>listDevices</c>、常用 = <c>switchDevice</c>、移除 = <c>removeDevice</c>、
+/// 扫码 = <c>requestAddDeviceQr</c> / <c>cancelAddDeviceQr</c>。
+/// 响铃在本版本 HC 原生未实现（<c>ringDevice</c> 回 <c>-32601</c>），按能力回退到
+/// MiSmartShare（电脑管家 <c>deviceRing.*</c>）——仅补充，不反向覆盖 HC 语义。
+/// </para>
+/// </summary>
 public sealed class DevicesViewModel : ObservableObject
 {
-    private readonly InterconnectSession _session = AppServices.Session;
+    private readonly InterconnectSession _hc = AppServices.Interconnect;
+    private readonly SmartShareSession _smart = AppServices.SmartShare;
+
+    /// <summary>本机隐藏的设备（扫码重新添加后恢复）。</summary>
+    private readonly HashSet<string> _hiddenDeviceIds = new(StringComparer.Ordinal);
 
     private InterconnectDevice? _selectedDevice;
     private string _statusMessage = "正在加载设备…";
     private bool _isBusy;
-    private AddDeviceQrSession? _qrSession;
+    private bool _qrActive;
     private string _qrStatus = string.Empty;
     private string _qrValue = string.Empty;
+    private string? _qrSessionId;
 
     public DevicesViewModel()
     {
         Devices = [];
-        _session.EventReceived += OnEvent;
-
-        // 页面先于会话初始化创建：连上之后（含回退内置服务）再拉一次设备列表，否则首屏永远是空的
-        _session.StateChanged += OnSessionStateChanged;
+        _hc.DevicesChanged += OnDevicesChanged;
+        _hc.StateChanged += OnSessionStateChanged;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
-        SwitchCommand = TrackAsync(SwitchAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
-        RemoveCommand = TrackAsync(RemoveAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
-        RingCommand = TrackAsync(() => RingAsync(start: true), () => SelectedDevice is not null && !IsBusy, ShowError);
-        StopRingCommand = TrackAsync(() => RingAsync(start: false), () => SelectedDevice is not null && !IsBusy, ShowError);
+        SwitchCommand = TrackAsync(PinAsync, () => HasSelectedDevice && !IsBusy, ShowError);
+        RemoveCommand = TrackAsync(RemoveAsync, () => HasSelectedDevice && !IsBusy, ShowError);
+        RingCommand = TrackAsync(() => RingAsync(start: true), () => HasSelectedDevice && !IsBusy, ShowError);
+        StopRingCommand = TrackAsync(() => RingAsync(start: false), () => HasSelectedDevice && !IsBusy, ShowError);
         AddDeviceCommand = TrackAsync(AddDeviceAsync, () => !IsBusy, ShowError);
-        CancelAddDeviceCommand = TrackAsync(CancelAddDeviceAsync, () => QrSession is not null, ShowError);
+        CancelAddDeviceCommand = TrackAsync(CancelAddDeviceAsync, () => IsQrActive, ShowError);
     }
 
     public ObservableCollection<InterconnectDevice> Devices { get; }
@@ -44,24 +55,23 @@ public sealed class DevicesViewModel : ObservableObject
 
     public bool HasDevices => Devices.Count > 0;
 
-    /// <summary>左侧设备卡片的标题（原版这里显示设备名 + 下拉箭头）。</summary>
     public string CurrentDeviceName => SelectedDevice?.DisplayName ?? "未连接设备";
 
-    /// <summary>设备类型中文名（手机 / 平板；其余类型按原值展示）。</summary>
-    public string DeviceKindText => SelectedDevice?.Type?.ToLowerInvariant() switch
+    public string DeviceKindText => SelectedDevice?.Type.ToLowerInvariant() switch
     {
         "phone" => "手机",
-        "pad" => "平板",
+        "pad" or "tablet" => "平板",
         "tv" => "电视",
         "car" => "车机",
-        "earphone" => "耳机",
+        "earphone" or "earbuds" => "耳机",
+        "camera" => "相机",
         null or "" => "设备",
-        var type => type,
+        _ => "设备",
     };
 
-    public bool IsPadDevice => string.Equals(SelectedDevice?.Type, "pad", StringComparison.OrdinalIgnoreCase);
+    public bool IsPadDevice => SelectedDevice?.Type.ToLowerInvariant() is "pad" or "tablet";
 
-    public bool IsPhoneDevice => !IsPadDevice && SelectedDevice is not null;
+    public bool IsPhoneDevice => SelectedDevice?.Type.ToLowerInvariant() == "phone";
 
     public bool ShowPhoneHero => HasSelectedDevice && IsPhoneDevice;
 
@@ -69,10 +79,11 @@ public sealed class DevicesViewModel : ObservableObject
 
     public bool ShowEmptyState => !HasSelectedDevice;
 
-    /// <summary>小米互传卡片里的提示：能力位关掉时按原版给出开启路径。</summary>
-    public string FileTransferHint => SelectedDevice?.Capabilities.FileTransfer == true
-        ? "小米互传已就绪，点击卡片即可发送文件"
-        : "小米互传功能已关闭 请前往“手机设置-设备互联-小米互传”开启权限";
+    public string FileTransferHint => SelectedDevice is null
+        ? "先选择一台设备，再发送文件"
+        : SelectedDevice.Capabilities.FileTransfer
+            ? "小米互传已就绪，点击卡片即可发送文件"
+            : "当前设备不支持小米互传";
 
     public bool HasSelectedDevice => SelectedDevice is not null;
 
@@ -99,7 +110,7 @@ public sealed class DevicesViewModel : ObservableObject
 
     public string SelectedDeviceSummary => SelectedDevice is null
         ? "未选择设备"
-        : $"{SelectedDevice.DisplayName} · {DeviceKindText} · {(SelectedDevice.Online ? "在线" : "离线")}";
+        : $"{SelectedDevice.DisplayName} · {DeviceKindText} · {(SelectedDevice.IsOnline ? "在线" : "离线")}";
 
     public string StatusMessage
     {
@@ -113,19 +124,11 @@ public sealed class DevicesViewModel : ObservableObject
         private set => SetProperty(ref _isBusy, value);
     }
 
-    public AddDeviceQrSession? QrSession
+    public bool IsQrActive
     {
-        get => _qrSession;
-        private set
-        {
-            if (SetProperty(ref _qrSession, value))
-            {
-                OnPropertyChanged(nameof(IsQrActive));
-            }
-        }
+        get => _qrActive;
+        private set => SetProperty(ref _qrActive, value);
     }
-
-    public bool IsQrActive => QrSession is not null;
 
     public string QrStatus
     {
@@ -133,7 +136,6 @@ public sealed class DevicesViewModel : ObservableObject
         private set => SetProperty(ref _qrStatus, value);
     }
 
-    /// <summary>二维码内容（text 类型直接展示文本；image 类型展示提示）。</summary>
     public string QrValue
     {
         get => _qrValue;
@@ -154,53 +156,64 @@ public sealed class DevicesViewModel : ObservableObject
 
     public ICommand CancelAddDeviceCommand { get; }
 
-    /// <summary>页面卸载时解绑会话事件（页面每次导航都会新建，不解绑会重复收事件并泄漏）。</summary>
+    /// <summary>页面卸载时解绑事件（页面每次导航都会新建）。</summary>
     public void Detach()
     {
-        _session.EventReceived -= OnEvent;
-        _session.StateChanged -= OnSessionStateChanged;
+        _hc.DevicesChanged -= OnDevicesChanged;
+        _hc.StateChanged -= OnSessionStateChanged;
     }
 
     private void OnSessionStateChanged()
     {
-        if (_session.Client is null)
-        {
-            return;
-        }
-
         AppServices.Post(() =>
         {
-            if (Devices.Count == 0)
+            if (!_hc.IsConnected)
+            {
+                StatusMessage = _hc.LastError ?? _hc.StatusText;
+                return;
+            }
+
+            if (Devices.Count == 0 && !IsBusy)
             {
                 _ = RefreshAsync();
             }
         });
     }
 
+    private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
+        => AppServices.Post(() => ApplyDevices(devices));
+
     public async Task RefreshAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        await _hc.InitializeAsync().ConfigureAwait(true);
+
+        var client = _hc.Client;
+        if (client is null || !_hc.IsConnected)
         {
-            StatusMessage = "尚未连接互联服务";
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
         IsBusy = true;
         try
         {
+            var previousId = SelectedDevice?.Id;
             var devices = await client.ListDevicesAsync().ConfigureAwait(true);
             ApplyDevices(devices);
 
             var remembered = AppServices.Settings.RememberedDeviceId;
-            SelectedDevice = Devices.FirstOrDefault(d => d.Selected)
-                ?? Devices.FirstOrDefault(d => d.Id == remembered)
-                ?? Devices.FirstOrDefault(d => d.Online);
+            SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.Id == previousId))
+                ?? (remembered is null ? null : Devices.FirstOrDefault(d => d.Id == remembered))
+                ?? Devices.FirstOrDefault(d => d.Selected)
+                ?? Devices.FirstOrDefault(d => d.IsOnline)
+                ?? Devices.FirstOrDefault();
 
             StatusMessage = Devices.Count == 0 ? "暂无设备，可扫码添加" : $"已发现 {Devices.Count} 台设备";
+            AppLog.Write($"HC 设备列表刷新完成：{Devices.Count} 台（选中={SelectedDevice?.DisplayName ?? "无"}）");
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
+            AppLog.Error("刷新 HC 设备列表失败", ex);
             StatusMessage = ex.Message;
         }
         finally
@@ -209,33 +222,33 @@ public sealed class DevicesViewModel : ObservableObject
         }
     }
 
-    private async Task SwitchAsync()
+    /// <summary>设为常用 = HC <c>switchDevice</c>（切换当前互联设备）。</summary>
+    private async Task PinAsync()
     {
-        var client = _session.Client;
+        var client = _hc.Client;
         var device = SelectedDevice;
-        if (client is null || device is null)
+        if (client is null || !_hc.IsConnected || device is null)
         {
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
         IsBusy = true;
         try
         {
-            var result = await client.SwitchDeviceAsync(device.Id).ConfigureAwait(true);
-            var message = result is { Accepted: true }
-                ? $"已切换到 {device.DisplayName}"
-                : $"切换失败：{result?.Reason ?? "未知原因"}";
-
-            if (result is { Accepted: true })
+            var receipt = await client.SwitchDeviceAsync(device.Id).ConfigureAwait(true);
+            if (!receipt.Accepted)
             {
-                AppServices.Settings.RememberedDeviceId = device.Id;
-                await RefreshAsync().ConfigureAwait(true);
+                StatusMessage = $"设置常用失败：{receipt.Reason ?? "原生未受理"}";
+                return;
             }
 
-            // RefreshAsync 会写入「已发现 N 台设备」，这里补回切换结果，避免用户看不到反馈
-            StatusMessage = message;
+            AppServices.Settings.RememberedDeviceId = device.Id;
+            AppLog.Write($"设为常用（switchDevice）：{device.DisplayName}（{device.Id}）");
+            await RefreshAsync().ConfigureAwait(true);
+            StatusMessage = $"已设为常用：{device.DisplayName}";
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             StatusMessage = ex.Message;
         }
@@ -247,26 +260,36 @@ public sealed class DevicesViewModel : ObservableObject
 
     private async Task RemoveAsync()
     {
-        var client = _session.Client;
+        var client = _hc.Client;
         var device = SelectedDevice;
-        if (client is null || device is null)
+        if (client is null || !_hc.IsConnected || device is null)
         {
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
         IsBusy = true;
         try
         {
-            var result = await client.RemoveDeviceAsync(device.Id).ConfigureAwait(true);
-            StatusMessage = result is { Accepted: true } ? $"已移除 {device.DisplayName}" : $"移除失败：{result?.Reason}";
-
-            if (result is { Accepted: true })
+            var receipt = await client.RemoveDeviceAsync(device.Id).ConfigureAwait(true);
+            if (!receipt.Accepted)
             {
-                _session.History.Remove("default", device.Id);
-                await RefreshAsync().ConfigureAwait(true);
+                StatusMessage = $"移除失败：{receipt.Reason ?? "原生未受理"}";
+                return;
             }
+
+            if (string.Equals(AppServices.Settings.RememberedDeviceId, device.Id, StringComparison.Ordinal))
+            {
+                AppServices.Settings.RememberedDeviceId = null;
+            }
+
+            _hiddenDeviceIds.Add(device.Id);
+            SelectedDevice = null;
+            await RefreshAsync().ConfigureAwait(true);
+            AppLog.Write($"移除设备（removeDevice）：{device.DisplayName}（{device.Id}）");
+            StatusMessage = $"已移除 {device.DisplayName}";
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             StatusMessage = ex.Message;
         }
@@ -276,36 +299,89 @@ public sealed class DevicesViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 响铃：先走 HC <c>ringDevice</c>；本版本原生未实现时（返回 null）再走电脑管家
+    /// <c>deviceRing.*</c> 补充。冲突时以 HC 为准，MiSmartShare 仅作补充。
+    /// </summary>
     private async Task RingAsync(bool start)
     {
-        var client = _session.Client;
         var device = SelectedDevice;
-        if (client is null || device is null)
+        if (device is null)
         {
             return;
         }
 
         try
         {
-            var result = start
-                ? await client.RingDeviceAsync(device.Id).ConfigureAwait(true)
-                : await client.StopRingAsync(device.Id).ConfigureAwait(true);
+            var client = _hc.Client;
+            NativeReceipt? receipt = null;
+            if (client is not null)
+            {
+                receipt = start
+                    ? await client.RingDeviceAsync(device.Id).ConfigureAwait(true)
+                    : await client.StopRingAsync(device.Id).ConfigureAwait(true);
+            }
 
-            StatusMessage = result is { Accepted: true }
-                ? (start ? $"正在响铃：{device.DisplayName}" : "已停止响铃")
-                : $"操作失败：{result?.Reason}";
+            if (receipt is not null)
+            {
+                StatusMessage = receipt.Accepted
+                    ? (start ? $"正在响铃：{device.DisplayName}" : "已停止响铃")
+                    : $"响铃失败：{receipt.Reason ?? "原生未受理"}";
+                return;
+            }
+
+            await RingThroughSmartShareAsync(device, start).ConfigureAwait(true);
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.FeatureNotSupported)
+        {
+            StatusMessage = "当前设备/宿主不支持响铃";
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             StatusMessage = ex.Message;
         }
     }
 
+    /// <summary>补充实现：电脑管家 <c>deviceRing.start/stopRingingDevice</c>，按设备名匹配。</summary>
+    private async Task RingThroughSmartShareAsync(InterconnectDevice device, bool start)
+    {
+        await _smart.InitializeAsync().ConfigureAwait(true);
+        var gateway = _smart.Gateway;
+        if (gateway is null)
+        {
+            StatusMessage = "响铃需要 HyperConnect 原生宿主或小米电脑管家，当前都不可用";
+            return;
+        }
+
+        var target = (await gateway.GetDevicesAsync().ConfigureAwait(true))
+            .FirstOrDefault(d => string.Equals(d.DisplayName, device.DisplayName, StringComparison.OrdinalIgnoreCase));
+        if (target is null)
+        {
+            StatusMessage = $"响铃失败：电脑管家未找到「{device.DisplayName}」";
+            return;
+        }
+
+        if (start)
+        {
+            await gateway.RingAsync(target.IdHash).ConfigureAwait(true);
+            AppLog.Write($"响铃查找（SmartShare 补充）：{device.DisplayName}（{target.IdHash}）");
+            StatusMessage = $"正在响铃：{device.DisplayName}";
+        }
+        else
+        {
+            await gateway.StopRingAsync(target.IdHash).ConfigureAwait(true);
+            AppLog.Write($"停止响铃（SmartShare 补充）：{device.DisplayName}（{target.IdHash}）");
+            StatusMessage = "已停止响铃";
+        }
+    }
+
+    /// <summary>扫码添加：HC <c>requestAddDeviceQr</c> 返回二维码内容与会话 id。</summary>
     private async Task AddDeviceAsync()
     {
-        var client = _session.Client;
-        if (client is null)
+        var client = _hc.Client;
+        if (client is null || !_hc.IsConnected)
         {
+            StatusMessage = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主，无法扫码添加";
             return;
         }
 
@@ -313,13 +389,26 @@ public sealed class DevicesViewModel : ObservableObject
         try
         {
             var session = await client.RequestAddDeviceQrAsync().ConfigureAwait(true);
-            QrSession = session;
-            QrStatus = "waiting";
-            QrValue = session?.Qr.Kind == "text" ? session.Qr.Value : "（二维码图片）";
-            StatusMessage = "请用手机相机扫描二维码";
+            if (string.IsNullOrWhiteSpace(session.QrValue))
+            {
+                IsQrActive = false;
+                StatusMessage = "原生未返回二维码内容，请稍后重试";
+                return;
+            }
+
+            _qrSessionId = session.SessionId;
+            _hiddenDeviceIds.Clear();
+            QrValue = session.QrValue;
+            QrStatus = session.ExpiresAt is { } expiresAt
+                ? $"有效期至 {DateTimeOffset.FromUnixTimeMilliseconds(expiresAt):HH:mm:ss}"
+                : "请用小米手机相机扫描";
+            IsQrActive = true;
+            StatusMessage = "请在手机上确认添加设备";
+            AppLog.Write($"HC 扫码会话已创建：{session.SessionId}");
         }
-        catch (MiHome.Interconnect.InterconnectException ex)
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
+            IsQrActive = false;
             StatusMessage = ex.Message;
         }
         finally
@@ -330,68 +419,24 @@ public sealed class DevicesViewModel : ObservableObject
 
     private async Task CancelAddDeviceAsync()
     {
-        var client = _session.Client;
-        var session = QrSession;
-        if (client is null || session is null)
+        var client = _hc.Client;
+        if (client is not null && _qrSessionId is not null)
         {
-            return;
-        }
-
-        try
-        {
-            await client.CancelAddDeviceQrAsync(session.SessionId).ConfigureAwait(true);
-            QrSession = null;
-            QrStatus = "cancelled";
-            StatusMessage = "已取消扫码添加";
-        }
-        catch (MiHome.Interconnect.InterconnectException ex)
-        {
-            StatusMessage = ex.Message;
-        }
-    }
-
-    private void OnEvent(string topic, JsonNode? payload)
-    {
-        if (topic == InterconnectEvents.DeviceListChanged)
-        {
-            AppServices.Post(() =>
+            try
             {
-                var devices = payload?["devices"]?.Deserialize<List<InterconnectDevice>>(InterconnectJson.Options);
-                if (devices is not null)
-                {
-                    ApplyDevices(devices);
-                }
-            });
-
-            return;
-        }
-
-        if (topic == InterconnectEvents.AddDeviceQrStatusChanged)
-        {
-            AppServices.Post(() =>
+                await client.CancelAddDeviceQrAsync(_qrSessionId).ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
             {
-                var status = payload?.Deserialize<AddDeviceQrStatusEvent>(InterconnectJson.Options);
-                if (status is null)
-                {
-                    return;
-                }
-
-                QrStatus = status.Status;
-                if (status.Status == "success")
-                {
-                    StatusMessage = status.Device is null
-                        ? "设备已添加"
-                        : $"已添加 {status.Device.DisplayName}";
-                    QrSession = null;
-                    _ = RefreshAsync();
-                }
-                else if (status.Status is "cancelled" or "expired")
-                {
-                    QrSession = null;
-                    StatusMessage = status.Status == "expired" ? "二维码已过期" : "已取消扫码添加";
-                }
-            });
+                AppLog.Warn($"取消扫码会话失败：{ex.Message}");
+            }
         }
+
+        _qrSessionId = null;
+        IsQrActive = false;
+        QrStatus = "cancelled";
+        QrValue = string.Empty;
+        StatusMessage = "已取消扫码添加";
     }
 
     private void ApplyDevices(IReadOnlyList<InterconnectDevice> devices)
@@ -399,7 +444,10 @@ public sealed class DevicesViewModel : ObservableObject
         Devices.Clear();
         foreach (var device in devices)
         {
-            Devices.Add(device);
+            if (!_hiddenDeviceIds.Contains(device.Id))
+            {
+                Devices.Add(device);
+            }
         }
 
         OnPropertyChanged(nameof(DeviceCountText));

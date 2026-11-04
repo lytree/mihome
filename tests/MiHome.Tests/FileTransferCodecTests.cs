@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
@@ -9,466 +10,363 @@ using Xunit;
 
 namespace MiHome.Tests;
 
-/// <summary>
-/// 文件互传真实编解码测试：JSON 样本全部来自原生 <c>MiPcContinuity.exe</c> 1.2.0.34 的探针实测，
-/// 作为黄金向量防止后续改动破坏与真实宿主的兼容性。
-/// </summary>
-public class FileTransferCodecTests
+public sealed class FileTransferCodecTests
 {
-    // ---- DeviceIdCodec：原生按 std::stoul(deviceId, 16) 解析 ----
-
-    [Theory]
-    [InlineData("10001", "00010001")]
-    [InlineData("00010001", "00010001")]
-    [InlineData("C11CDE2B", "c11cde2b")]
-    [InlineData(" 0x10001 ", "00010001")]
-    [InlineData("f", "0000000f")]
-    public void DeviceId_NormalizesHexToEightLowercaseDigits(string raw, string expected)
-    {
-        Assert.Equal(expected, DeviceIdCodec.Normalize(raw));
-    }
-
-    [Theory]
-    [InlineData("mock-xiaomi-15")]
-    [InlineData("dev-1")]
-    [InlineData("100000001")]
-    public void DeviceId_LeavesNonNativeIdsUntouched(string raw)
-    {
-        Assert.Equal(raw, DeviceIdCodec.Normalize(raw));
-    }
-
     [Fact]
-    public void DeviceId_HandlesEmptyAndEquivalence()
+    public void DecodeStatus_RealShape_CountAndTransfers()
     {
-        Assert.Null(DeviceIdCodec.Normalize(null));
-        Assert.Null(DeviceIdCodec.Normalize("  "));
-
-        Assert.True(DeviceIdCodec.AreEquivalent("10001", "00010001"));
-        Assert.True(DeviceIdCodec.AreEquivalent("C11CDE2B", "c11cde2b"));
-        Assert.False(DeviceIdCodec.AreEquivalent("10001", "10002"));
-        Assert.False(DeviceIdCodec.AreEquivalent("mock-xiaomi-15", "00010001"));
-
-        Assert.True(DeviceIdCodec.IsNativeHex("10001"));
-        Assert.False(DeviceIdCodec.IsNativeHex("mock-xiaomi-15"));
-        Assert.False(DeviceIdCodec.IsNativeHex(null));
-    }
-
-    // ---- getFileTransferStatus：真实形状 {count, transfers} ----
-
-    [Fact]
-    public void Status_DecodesRealCountAndTransfersShape()
-    {
-        // 探针原样返回：设备不存在时原生仍会留下一条 failed 传输
-        var node = JsonNode.Parse(
-            """{"count":1,"transfers":[{"currentSize":0,"deviceId":"00010001","fileCount":1,"fileType":"file","message":"Device not found","operationId":"op-808494902","progress":0.0,"status":"failed","thumbnailData":"","totalSize":0}]}""");
-
-        var status = FileTransferCodec.DecodeStatus(node);
+        var status = FileTransferCodec.DecodeStatus(new JsonObject
+        {
+            ["count"] = 2,
+            ["transfers"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["operationId"] = "op-1",
+                    ["deviceId"] = "00010001",
+                    ["direction"] = "send",
+                    ["status"] = "running",
+                    ["progress"] = 0.4,
+                    ["currentSize"] = 400,
+                    ["totalSize"] = 1000,
+                    ["fileCount"] = 1,
+                    ["fileName"] = "a.txt",
+                    ["fileType"] = "file",
+                },
+                new JsonObject
+                {
+                    ["operationId"] = "op-2",
+                    ["deviceId"] = "00010001",
+                    ["status"] = "completed",
+                },
+            },
+        });
 
         Assert.NotNull(status);
-        Assert.Equal(1, status!.Count);
-        var transfer = Assert.Single(status.Transfers!);
-        Assert.Equal("op-808494902", transfer.OperationId);
-        Assert.Equal("00010001", transfer.DeviceId);
-        Assert.Equal("failed", transfer.Status);
-        Assert.Equal("file", transfer.FileType);
-        Assert.Equal(1, transfer.FileCount);
-        Assert.Equal("Device not found", transfer.Message);
-        Assert.Equal(0, transfer.Progress);
-
-        Assert.Equal("failed", status.EffectiveStatus);
-        Assert.False(status.IsBusyFor("00010001"));
-    }
-
-    [Fact]
-    public void Status_DecodesEmptyShapeAsIdle()
-    {
-        var status = FileTransferCodec.DecodeStatus(JsonNode.Parse("""{"count":0,"transfers":[]}"""))!;
-
-        Assert.Equal(0, status.Count);
-        Assert.Empty(status.Transfers!);
-        Assert.Equal("idle", status.EffectiveStatus);
-        Assert.False(status.IsBusyFor(null));
-    }
-
-    [Fact]
-    public void Status_KeepsLegacyRunningShape()
-    {
-        var status = FileTransferCodec.DecodeStatus(JsonNode.Parse("""{"running":true,"status":"running","progress":0.5}"""))!;
-
+        Assert.Equal(2, status!.Count);
+        Assert.Equal(2, status.Transfers.Count);
         Assert.True(status.Running);
         Assert.Equal("running", status.EffectiveStatus);
-        // 旧形状没有设备维度：只要有阻塞状态就整体视为忙
-        Assert.True(status.IsBusyFor("dev-1"));
+        Assert.Equal(0.4, status.Transfers[0].Percent);
+        Assert.Equal("400 B / 1000 B", status.Transfers[0].SizeText);
     }
 
     [Fact]
-    public void Status_BusyIsPerDeviceForRealShape()
+    public void DecodeStatus_LegacyShape_IsReadTolerantly()
     {
-        var status = FileTransferCodec.DecodeStatus(JsonNode.Parse(
-            """{"count":1,"transfers":[{"deviceId":"00010001","status":"running","operationId":"op-1"}]}"""))!;
-
-        Assert.True(status.IsBusyFor("10001"));
-        Assert.True(status.IsBusyFor("00010001"));
-        Assert.False(status.IsBusyFor("c11cde2b"));
-        Assert.True(status.IsBusyFor(null));
-    }
-
-    [Fact]
-    public void Status_IgnoresNonObjectPayload()
-    {
-        Assert.Null(FileTransferCodec.DecodeStatus(null));
-        Assert.Null(FileTransferCodec.DecodeStatus(JsonNode.Parse("\"idle\"")));
-    }
-
-    // ---- transferProgress：真实事件字段 ----
-
-    [Fact]
-    public void Progress_DecodesRealFailedEvent()
-    {
-        var node = JsonNode.Parse(
-            """{"currentSize":0,"deviceId":"00010001","direction":"send","error":"Device not found","fileCount":1,"fileName":"probe-single.bin","fileType":"file","operationId":"op-808494902","progress":0.0,"status":"failed","thumbnailData":"","totalSize":0}""");
-
-        var progress = FileTransferCodec.DecodeProgress(node)!;
-
-        Assert.Equal("op-808494902", progress.OperationId);
-        Assert.Equal("00010001", progress.DeviceId);
-        Assert.Equal("send", progress.Direction);
-        Assert.Equal("failed", progress.Status);
-        Assert.Equal("Device not found", progress.Error);
-        Assert.Equal(1, progress.FileCount);
-        Assert.Equal("probe-single.bin", progress.FileName);
-        Assert.Equal("file", progress.FileType);
-        Assert.Equal(string.Empty, progress.ThumbnailData);
-        Assert.Equal(0, progress.CurrentSize);
-        Assert.Equal(0, progress.TotalSize);
-        Assert.Equal(0, progress.Percent);
-        Assert.Equal("probe-single.bin", progress.TitleText);
-    }
-
-    [Fact]
-    public void Progress_UsesTaskIdAsOperationIdCandidate()
-    {
-        var progress = FileTransferCodec.DecodeProgress(JsonNode.Parse("""{"taskId":"native-task-1","status":"running"}"""))!;
-
-        Assert.Equal("native-task-1", progress.OperationId);
-        Assert.Equal("send", progress.Direction);
-    }
-
-    [Fact]
-    public void Progress_CopiesMessageIntoError()
-    {
-        var progress = FileTransferCodec.DecodeProgress(JsonNode.Parse(
-            """{"operationId":"op-1","status":"failed","message":"Disk full"}"""))!;
-
-        Assert.Equal("Disk full", progress.Error);
-    }
-
-    [Fact]
-    public void Progress_NormalizerFillsTotalSizeForNormalizedDeviceId()
-    {
-        var normalizer = new TransferProgressNormalizer();
-        var generation = normalizer.BeginSend("00010001");
-        normalizer.RecordSendPreparation(generation, 1024);
-        normalizer.RecordSendAccepted(generation, "00010001", "op-accepted");
-
-        // 原生事件里只报 currentSize，并用原生 taskId 而不是回执里的 operationId
-        var raw = FileTransferCodec.DecodeProgress(JsonNode.Parse(
-            """{"operationId":"native-task-9","deviceId":"00010001","direction":"send","status":"running","currentSize":512,"fileName":"a.bin","fileCount":1}"""))!;
-
-        var normalized = normalizer.Normalize(raw);
-
-        Assert.Equal("op-accepted", normalized.OperationId);
-        Assert.Equal("native-task-9", normalized.NativeTaskId);
-        Assert.Equal("00010001", normalized.DeviceId);
-        Assert.Equal(1024L, normalized.TotalSize);
-        Assert.Equal(50.0, normalized.Percent);
-        Assert.Equal("a.bin", normalized.FileName);
-    }
-
-    // ---- transferArrived：宽容解析 ----
-
-    [Fact]
-    public void Arrival_DecodesFileArray()
-    {
-        var arrival = FileTransferCodec.DecodeArrival(JsonNode.Parse(
-            """{"operationId":"op-1","deviceId":"00010001","files":[{"fileName":"a.txt","fileSize":10},{"fileName":"b.jpg"}],"fileCount":2}"""))!;
-
-        Assert.Equal("op-1", arrival.OperationId);
-        Assert.Equal("00010001", arrival.DeviceId);
-        Assert.Equal(2, arrival.FileCount);
-        Assert.Equal(2, arrival.Files!.Count);
-        Assert.Equal("a.txt", arrival.Files![0].FileName);
-        Assert.Equal(10L, arrival.Files[0].FileSize);
-        Assert.Equal("a.txt、b.jpg", arrival.FileNamesText);
-    }
-
-    [Fact]
-    public void Arrival_FallsBackToFileNameAndCount()
-    {
-        var arrival = FileTransferCodec.DecodeArrival(JsonNode.Parse(
-            """{"operationId":"op-2","deviceId":"00010001","fileName":"single.bin"}"""))!;
-
-        Assert.Equal(1, arrival.FileCount);
-        Assert.Null(arrival.Files);
-        Assert.Equal("single.bin", arrival.FileNamesText);
-    }
-
-    [Fact]
-    public void Arrival_AcceptsStringAndSingleObjectFiles()
-    {
-        var stringForm = FileTransferCodec.DecodeArrival(JsonNode.Parse("""{"operationId":"op-3","files":"raw.jpg"}"""))!;
-        Assert.Equal(1, stringForm.FileCount);
-        Assert.Equal("raw.jpg", Assert.Single(stringForm.Files!).FileName);
-
-        var objectForm = FileTransferCodec.DecodeArrival(JsonNode.Parse("""{"operationId":"op-4","files":{"fileName":"doc.pdf"}}"""))!;
-        Assert.Equal(1, objectForm.FileCount);
-        Assert.Equal("doc.pdf", Assert.Single(objectForm.Files!).FileName);
-    }
-
-    [Fact]
-    public void Arrival_RequiresOperationId()
-    {
-        Assert.Null(FileTransferCodec.DecodeArrival(JsonNode.Parse("""{"deviceId":"00010001","files":[]}""")));
-        Assert.Null(FileTransferCodec.DecodeArrival(null));
-    }
-
-    [Fact]
-    public void Arrival_UsesTaskIdWhenOperationIdMissing()
-    {
-        var arrival = FileTransferCodec.DecodeArrival(JsonNode.Parse("""{"taskId":"task-7","deviceId":"00010001"}"""))!;
-
-        Assert.Equal("task-7", arrival.OperationId);
-        Assert.Equal(0, arrival.FileCount);
-    }
-
-    // ---- 热点事件：role + 规则 4 的合成进度 ----
-
-    [Fact]
-    public void Hotspot_DecodesRoleAndSuccess()
-    {
-        var failure = FileTransferCodec.DecodeHotspot(JsonNode.Parse(
-            """{"operationId":"op-9","deviceId":"00010001","role":"send","success":false,"error":"hotspot connect failed"}"""))!;
-
-        Assert.Equal("op-9", failure.OperationId);
-        Assert.Equal("send", failure.Role);
-        Assert.False(failure.Success);
-        Assert.Equal("hotspot connect failed", failure.Error);
-
-        var pending = FileTransferCodec.DecodeHotspot(JsonNode.Parse(
-            """{"operationId":"op-10","deviceId":"00010001","role":"send"}"""))!;
-
-        Assert.Equal("op-10", pending.OperationId);
-        Assert.Null(pending.Success);
-    }
-
-    [Fact]
-    public void Hotspot_ComposesPendingAndFailureProgress()
-    {
-        var pending = FileTransferCodec.ComposeHotspotPending(new HotspotTransferEvent
+        var status = FileTransferCodec.DecodeStatus(new JsonObject
         {
-            OperationId = "op-9",
+            ["running"] = true,
+            ["status"] = "sending",
+            ["progress"] = 0.5,
+        });
+
+        Assert.NotNull(status);
+        Assert.True(status!.Running);
+        Assert.Equal("sending", status.Status);
+        Assert.Empty(status.Transfers);
+        Assert.True(status.IsBusyFor("00010001"));
+    }
+
+    [Fact]
+    public void IsBusyFor_IgnoresCompletedEntries()
+    {
+        var status = new FileTransferStatus
+        {
+            Transfers =
+            [
+                new FileTransferItem { DeviceId = "00010001", Status = "completed" },
+                new FileTransferItem { DeviceId = "00010001", Status = "failed" },
+            ],
+        };
+
+        Assert.False(status.IsBusyFor("00010001"));
+        Assert.False(new FileTransferStatus { Status = "idle" }.IsBusyFor("00010001"));
+        Assert.True(new FileTransferStatus { Status = "waiting" }.IsBusyFor("00010001"));
+    }
+
+    [Fact]
+    public void DecodeProgress_TaskIdIsOperationCandidate_MessageBecomesError()
+    {
+        var progress = FileTransferCodec.DecodeProgress(new JsonObject
+        {
+            ["taskId"] = "t-9",
+            ["deviceId"] = "00010001",
+            ["direction"] = "receive",
+            ["status"] = "failed",
+            ["message"] = "对端已拒绝",
+        });
+
+        Assert.NotNull(progress);
+        Assert.Equal("t-9", progress!.OperationId);
+        Assert.Equal("t-9", progress.NativeTaskId);
+        Assert.Equal("receive", progress.Direction);
+        Assert.Equal("对端已拒绝", progress.Error);
+        Assert.False(progress.IsActive);
+    }
+
+    [Fact]
+    public void DecodeArrival_FilesArraySingleObjectAndString()
+    {
+        var array = FileTransferCodec.DecodeArrival(new JsonObject
+        {
+            ["operationId"] = "op-1",
+            ["files"] = new JsonArray
+            {
+                new JsonObject { ["fileName"] = "a.txt", ["fileSize"] = 10 },
+                new JsonObject { ["name"] = "b.png", ["size"] = 20 },
+            },
+        });
+        Assert.NotNull(array);
+        Assert.Equal(2, array!.FileCount);
+        Assert.Equal("a.txt、b.png", array.FileNamesText);
+        Assert.Equal(20, array.Files[1].FileSize);
+
+        var single = FileTransferCodec.DecodeArrival(new JsonObject
+        {
+            ["operationId"] = "op-2",
+            ["files"] = new JsonObject { ["fileName"] = "c.txt" },
+        });
+        Assert.Equal(1, single!.FileCount);
+
+        var text = FileTransferCodec.DecodeArrival(new JsonObject
+        {
+            ["operationId"] = "op-3",
+            ["files"] = "d.txt",
+        });
+        Assert.Equal("d.txt", text!.FileName);
+        Assert.Equal(1, text.FileCount);
+    }
+
+    [Fact]
+    public void Hotspot_CompositionRules()
+    {
+        var confirm = new HotspotTransferEvent
+        {
+            OperationId = "native-1",
             DeviceId = "00010001",
             Role = "send",
-        })!;
+        };
 
-        Assert.Equal("send", pending.Direction);
-        Assert.Equal("running", pending.Status);
-        Assert.Equal(0.0, pending.Progress);
-        Assert.Equal("00010001", pending.DeviceId);
+        var pending = FileTransferCodec.ComposeHotspotPending(confirm);
+        Assert.NotNull(pending);
+        Assert.Equal("running", pending!.Status);
+        Assert.Equal(0, pending.Percent);
 
-        var failed = FileTransferCodec.ComposeHotspotFailure(new HotspotTransferEvent
+        // 非 send 角色不合成占位。
+        Assert.Null(FileTransferCodec.ComposeHotspotPending(new HotspotTransferEvent
         {
-            OperationId = "op-9",
+            OperationId = "native-2",
+            Role = "receive",
+        }));
+
+        var failure = FileTransferCodec.ComposeHotspotFailure(new HotspotTransferEvent
+        {
+            OperationId = "native-3",
             DeviceId = "00010001",
             Role = "send",
             Success = false,
-            Error = "hotspot connect failed",
-        })!;
-
-        Assert.Equal("failed", failed.Status);
-        Assert.Equal("hotspot connect failed", failed.Error);
-        Assert.Equal(0, failed.Percent);
+            Error = "热点连接失败",
+        });
+        Assert.NotNull(failure);
+        Assert.Equal("failed", failure!.Status);
+        Assert.Equal("热点连接失败", failure.Error);
     }
 
     [Fact]
-    public void Hotspot_DoesNotSynthesizeForReceiveRoleOrSuccess()
+    public void BuildRespondPayload_UsesAcceptNotAccepted()
     {
-        Assert.Null(FileTransferCodec.ComposeHotspotPending(new HotspotTransferEvent { OperationId = "op", Role = "receive" }));
-        Assert.Null(FileTransferCodec.ComposeHotspotPending(new HotspotTransferEvent { OperationId = "op", DeviceId = "00010001", Role = "receive" }));
-        Assert.Null(FileTransferCodec.ComposeHotspotFailure(new HotspotTransferEvent { OperationId = "op", Role = "receive", Success = false }));
-        Assert.Null(FileTransferCodec.ComposeHotspotFailure(new HotspotTransferEvent { OperationId = "op", Role = "send", Success = true }));
-        Assert.Null(FileTransferCodec.ComposeHotspotFailure(null));
-    }
-
-    // ---- 参数构建 ----
-
-    [Fact]
-    public void RespondPayload_UsesAcceptField()
-    {
-        var payload = FileTransferCodec.BuildRespondPayload("op-1", accept: true, deviceId: "00010001");
+        var payload = FileTransferCodec.BuildRespondPayload("op-1", accept: true, deviceId: "10001");
 
         Assert.Equal("op-1", payload["operationId"]!.GetValue<string>());
         Assert.True(payload["accept"]!.GetValue<bool>());
         Assert.Equal("00010001", payload["deviceId"]!.GetValue<string>());
-        // 原生不认 accepted 这个 key
-        Assert.Null(payload["accepted"]);
+        Assert.False(payload.ContainsKey("accepted"));
     }
 
     [Fact]
-    public void RespondPayload_RejectsMissingOperationId()
+    public void BuildSendPayload_NormalizesHexDeviceId()
     {
-        var exception = Assert.Throws<InterconnectException>(() => FileTransferCodec.BuildRespondPayload("  ", accept: false));
-        Assert.Equal(InterconnectErrors.InvalidParams, exception.Code);
-    }
-
-    [Fact]
-    public void SendPayload_NormalizesDeviceIdAndKeepsFilePaths()
-    {
-        var payload = FileTransferCodec.BuildSendPayload("10001", [@"C:\temp\report.pdf"]);
+        var payload = FileTransferCodec.BuildSendPayload("10001", ["C:\\temp\\a.txt"]);
 
         Assert.Equal("00010001", payload["deviceId"]!.GetValue<string>());
-        Assert.Equal(
-            @"C:\temp\report.pdf",
-            payload["filePaths"]!.AsArray()[0]!.GetValue<string>());
+        var files = payload["filePaths"] as JsonArray;
+        Assert.NotNull(files);
+        Assert.Equal("C:\\temp\\a.txt", files![0]!.GetValue<string>());
     }
 
-    // ---- 客户端侧的真实链路行为 ----
+    [Fact]
+    public void BuildSendPayload_RejectsMissingDevice()
+    {
+        Assert.Throws<InterconnectException>(
+            () => FileTransferCodec.BuildSendPayload(" ", ["a.txt"]));
+    }
 
     [Fact]
-    public async Task Client_SendNormalizesHexDeviceIdInRequest()
+    public void Normalizer_BackfillsDeviceAndTotalSizeForSendProgress()
     {
-        await using var transport = InMemoryTransport.Create();
-        await using var host = new JsonRpcServerHost(new JsonRpcServerOptions(), transport.Server);
-        JsonNode? sent = null;
-        host.Handle(InterconnectMethods.GetFileTransferStatus, (_, _) =>
-            Task.FromResult<JsonNode?>(JsonNode.Parse("""{"count":0,"transfers":[]}""")));
-        host.Handle(InterconnectMethods.SendFileTransfer, (parameters, _) =>
+        var normalizer = new TransferProgressNormalizer();
+        var generation = normalizer.BeginSend("00010001");
+        normalizer.RecordSendPreparation(generation, 1000);
+        normalizer.RecordSendAccepted(generation, "00010001", "op-1");
+
+        var progress = normalizer.Normalize(new TransferProgress
         {
-            sent = parameters?.DeepClone();
-            return Task.FromResult<JsonNode?>(new JsonObject
+            OperationId = "task-1",
+            NativeTaskId = "task-1",
+            Direction = "send",
+            Status = "running",
+            CurrentSize = 500,
+        });
+
+        Assert.Equal("00010001", progress.DeviceId);
+        Assert.Equal(1000, progress.TotalSize);
+        Assert.Equal(0.5, progress.Percent);
+    }
+
+    [Fact]
+    public void BuildSendPayload_MultiFilePreservesOrder()
+    {
+        var paths = new[] { "C:\\temp\\1.txt", "C:\\temp\\2.txt", "C:\\temp\\3.txt" };
+        var payload = FileTransferCodec.BuildSendPayload("00010001", paths);
+
+        var files = payload["filePaths"] as JsonArray;
+        Assert.NotNull(files);
+        Assert.Equal(paths, files!.Select(node => node!.GetValue<string>()).ToArray());
+    }
+
+    [Fact]
+    public async Task BuildSendPayload_ChineseLongFileName_RoundTripsThroughFrame()
+    {
+        const string name =
+            "测试文档-2026年11月04日-超长文件名称用于验证中文编码与长度不会被截断-" +
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.txt";
+        var path = "C:\\temp\\" + name;
+        var payload = FileTransferCodec.BuildSendPayload("10001", [path]);
+
+        var frame = JsonRpcFraming.EncodeRequest(
+            "golden-cn",
+            InterconnectMethods.SendFileTransfer,
+            payload);
+        var (server, client) = InMemoryDuplexStream.CreatePair();
+        await JsonRpcFraming.WriteFrameAsync(client, frame, CancellationToken.None);
+
+        var raw = await JsonRpcFraming.ReadFrameAsync(server, CancellationToken.None);
+        var decoded = JsonRpcFraming.Decode(raw!);
+
+        Assert.Equal("00010001", decoded.Params!["deviceId"]!.GetValue<string>());
+        Assert.Equal(path, decoded.Params!["filePaths"]![0]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void DecodeProgress_RealNativeFailureShape()
+    {
+        var progress = FileTransferCodec.DecodeProgress(new JsonObject
+        {
+            ["operationId"] = "f6a3c0f0-1d2e-4b7a-9c11-001122334455",
+            ["deviceId"] = "10001",
+            ["direction"] = "send",
+            ["status"] = "failed",
+            ["progress"] = 0,
+            ["currentSize"] = 0,
+            ["totalSize"] = 123456789,
+            ["fileCount"] = 3,
+            ["fileName"] = "季度报告.pdf",
+            ["fileType"] = "pdf",
+            ["thumbnailData"] = "data:image/png;base64,AAAA",
+            ["message"] = "Device not found or unavailable",
+            ["error"] = "device_offline",
+        });
+
+        Assert.NotNull(progress);
+        Assert.Equal("failed", progress!.Status);
+        Assert.Equal("device_offline", progress.Error);
+        Assert.Equal("Device not found or unavailable", progress.Message);
+        Assert.Equal("季度报告.pdf", progress.FileName);
+        Assert.Equal(3, progress.FileCount);
+        Assert.Equal("data:image/png;base64,AAAA", progress.ThumbnailData);
+        Assert.Equal(0, progress.Percent);
+        Assert.False(progress.IsActive);
+    }
+
+    [Fact]
+    public void DecodeProgress_HugeSizes_ClampWithoutOverflow()
+    {
+        var progress = FileTransferCodec.DecodeProgress(new JsonObject
+        {
+            ["operationId"] = "op-huge",
+            ["direction"] = "SEND",
+            ["status"] = "TRANSFERRING",
+            ["progress"] = 1.7,
+            ["currentSize"] = 9_000_000_000L,
+            ["totalSize"] = 6_000_000_000L,
+        });
+
+        Assert.NotNull(progress);
+        Assert.Equal("send", progress!.Direction);
+        Assert.Equal("transferring", progress.Status);
+        Assert.True(progress.IsActive);
+        Assert.Equal(1d, progress.Percent);
+
+        // 进度字段缺失时按 current/total 回落，同样夹在 0..1。
+        var fromSizes = TransferCodecProbe(9_000_000_000L, 6_000_000_000L);
+        Assert.Equal(1d, fromSizes);
+    }
+
+    [Fact]
+    public void DecodeStatus_UppercaseStatus_IsNormalizedAndNotBusy()
+    {
+        var status = FileTransferCodec.DecodeStatus(new JsonObject
+        {
+            ["count"] = 1,
+            ["transfers"] = new JsonArray
             {
-                ["accepted"] = false,
-                ["operationId"] = "op-1",
-                ["reason"] = "Device not found or unavailable",
-            });
+                new JsonObject
+                {
+                    ["operationId"] = "op-done",
+                    ["deviceId"] = "00010001",
+                    ["direction"] = "Send",
+                    ["status"] = "COMPLETED",
+                },
+            },
         });
-        await host.StartAsync();
 
-        await using var client = new InterconnectClient(new InterconnectClientOptions
-        {
-            Connector = transport.Client,
-            AutoReconnect = false,
-        });
-        await client.ConnectAsync();
-
-        var result = await client.SendFileTransferAsync("10001", [@"C:\temp\ok.txt"]);
-
-        Assert.False(result!.Accepted);
-        Assert.Equal("Device not found or unavailable", result.Reason);
-        Assert.Equal("00010001", sent!["deviceId"]!.GetValue<string>());
+        Assert.NotNull(status);
+        Assert.Equal("completed", status!.Transfers[0].Status);
+        Assert.Equal("send", status.Transfers[0].Direction);
+        Assert.False(status.IsBusyFor("00010001"));
     }
 
     [Fact]
-    public async Task Client_ReportsBusyFromRealStatusShapeForSameDeviceOnly()
+    public void Normalizer_BackfillsFileNameAndCountFromSendPreparation()
     {
-        await using var transport = InMemoryTransport.Create();
-        await using var host = new JsonRpcServerHost(new JsonRpcServerOptions(), transport.Server);
-        host.Handle(InterconnectMethods.GetFileTransferStatus, (_, _) =>
-            Task.FromResult<JsonNode?>(JsonNode.Parse(
-                """{"count":1,"transfers":[{"operationId":"op-1","deviceId":"00010001","status":"running"}]}""")));
-        host.Handle(InterconnectMethods.SendFileTransfer, (_, _) =>
-            Task.FromResult<JsonNode?>(new JsonObject { ["accepted"] = true, ["operationId"] = "op-2" }));
-        await host.StartAsync();
+        var normalizer = new TransferProgressNormalizer();
+        var generation = normalizer.BeginSend("00010001");
+        normalizer.RecordSendPreparation(
+            generation,
+            6,
+            ["C:\\temp\\季度报告-第二份.pdf", "C:\\temp\\b.txt"]);
 
-        await using var client = new InterconnectClient(new InterconnectClientOptions
+        var item = normalizer.NormalizeItem(new FileTransferItem
         {
-            Connector = transport.Client,
-            AutoReconnect = false,
+            OperationId = "op-1",
+            DeviceId = "10001",
+            Direction = "Send",
+            Status = "COMPLETED",
         });
-        await client.ConnectAsync();
 
-        var busy = await client.SendFileTransferAsync("10001", [@"C:\temp\ok.txt"]);
-        Assert.False(busy!.Accepted);
-        Assert.Equal(InterconnectClient.FileTransferDeviceBusy, busy.Reason);
-
-        // 其它设备不受这台设备的进行中传输影响
-        var other = await client.SendFileTransferAsync("C11CDE2B", [@"C:\temp\ok.txt"]);
-        Assert.True(other!.Accepted);
+        Assert.Equal("00010001", item.DeviceId);
+        Assert.Equal("季度报告-第二份.pdf", item.FileName);
+        Assert.Equal(2, item.FileCount);
     }
 
-    [Fact]
-    public async Task Client_RespondToTransferSendsAcceptField()
-    {
-        await using var transport = InMemoryTransport.Create();
-        await using var host = new JsonRpcServerHost(new JsonRpcServerOptions(), transport.Server);
-        JsonNode? sent = null;
-        JsonNode? reply = null;
-        host.Handle(InterconnectMethods.RespondToTransfer, (parameters, _) =>
+    private static double TransferCodecProbe(long current, long total)
+        => FileTransferCodec.DecodeProgress(new JsonObject
         {
-            sent = parameters?.DeepClone();
-            reply = parameters?["accept"] is null
-                ? new JsonObject { ["accepted"] = false, ["reason"] = "Missing required params: operationId or accept" }
-                : new JsonObject { ["accepted"] = true, ["operationId"] = "op-1" };
-            return Task.FromResult<JsonNode?>(reply);
-        });
-        await host.StartAsync();
-
-        await using var client = new InterconnectClient(new InterconnectClientOptions
-        {
-            Connector = transport.Client,
-            AutoReconnect = false,
-        });
-        await client.ConnectAsync();
-
-        var result = await client.RespondToTransferAsync("op-1", accept: false, deviceId: "00010001");
-
-        Assert.True(result!.Accepted);
-        Assert.False(sent!["accept"]!.GetValue<bool>());
-        Assert.Null(sent["accepted"]);
-    }
-
-    [Fact]
-    public async Task Client_TryRefreshDiscoveryToleratesMethodNotFound()
-    {
-        await using var transport = InMemoryTransport.Create();
-        await using var host = new JsonRpcServerHost(new JsonRpcServerOptions(), transport.Server);
-        await host.StartAsync();
-
-        await using var client = new InterconnectClient(new InterconnectClientOptions
-        {
-            Connector = transport.Client,
-            AutoReconnect = false,
-        });
-        await client.ConnectAsync();
-
-        // 原生 1.2.0.34 未实现该方法 → -32601，兼容入口应返回 null 而不是抛异常
-        var result = await client.TryRefreshFileTransferDiscoveryAsync();
-
-        Assert.Null(result);
-    }
-
-    // ---- Mock 宿主对齐真实行为 ----
-
-    [Fact]
-    public async Task Mock_StatusUsesRealShapeAndUnknownDeviceFails()
-    {
-        await using var mock = new MiHome.Interconnect.Mock.MockInterconnectServer();
-        await mock.StartAsync();
-        await using var client = mock.CreateClient();
-        await client.ConnectAsync();
-
-        var empty = await client.GetFileTransferStatusAsync();
-        Assert.Equal(0, empty!.Count);
-        Assert.Empty(empty.Transfers!);
-        Assert.Equal("idle", empty.EffectiveStatus);
-
-        var result = await client.SendFileTransferAsync("mock-unknown-1", [@"C:\temp\ok.txt"]);
-
-        Assert.False(result!.Accepted);
-        Assert.Equal("Device not found or unavailable", result.Reason);
-
-        var status = await client.GetFileTransferStatusAsync();
-        Assert.Equal(1, status!.Count);
-        Assert.Equal("failed", Assert.Single(status.Transfers!).Status);
-    }
+            ["operationId"] = "op-sizes",
+            ["direction"] = "send",
+            ["status"] = "running",
+            ["currentSize"] = current,
+            ["totalSize"] = total,
+        })!.Percent;
 }

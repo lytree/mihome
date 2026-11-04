@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using MiHome.Interconnect.Hosting;
 using MiHome.Interconnect.Transport;
 using Xunit;
@@ -277,7 +278,7 @@ public class MiServicePipeTests
         public static async Task<PipeHarness> StartAsync()
         {
             var transport = InMemoryTransport.Create();
-            var accept = transport.Server.AcceptAsync(CancellationToken.None);
+            var accept = transport.AcceptAsync(CancellationToken.None);
 
             var client = new MiServicePipeClient(
                 new MiServicePipeOptions { ReconnectDelay = TimeSpan.FromMilliseconds(50) },
@@ -348,7 +349,7 @@ public class MiServicePipeTests
 
             _cts.Dispose();
             _cts = new CancellationTokenSource();
-            _stream = await _transport.Server.AcceptAsync(CancellationToken.None).WaitAsync(Timeout);
+            _stream = await _transport.AcceptAsync(CancellationToken.None).WaitAsync(Timeout);
             _loop = Task.Run(() => ReadLoopAsync(_cts.Token));
         }
 
@@ -456,6 +457,55 @@ public class MiServicePipeTests
             await Task.WhenAny(_loop, Task.Delay(500));
             await _transport.DisposeAsync();
             _cts.Dispose();
+        }
+    }
+
+    /// <summary>测试用内存连接器：每次 Connect 生成一对双向流，服务端流排队等待 Accept。</summary>
+    private sealed class InMemoryTransport : IAsyncDisposable
+    {
+        private readonly Channel<Stream> _pending = Channel.CreateUnbounded<Stream>();
+        private readonly ConcurrentBag<Stream> _streams = new();
+
+        private InMemoryTransport() => Client = new InMemoryConnector(this);
+
+        public IRpcConnector Client { get; }
+
+        public static InMemoryTransport Create() => new();
+
+        public async Task<Stream> AcceptAsync(CancellationToken cancellationToken)
+            => await _pending.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+
+        public ValueTask DisposeAsync()
+        {
+            _pending.Writer.TryComplete();
+            while (_streams.TryTake(out var stream))
+            {
+                stream.Dispose();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        private Task<Stream> ConnectClientAsync(CancellationToken cancellationToken)
+        {
+            var pair = InMemoryDuplexStream.CreatePair();
+            _streams.Add(pair.Server);
+            _streams.Add(pair.Client);
+            if (!_pending.Writer.TryWrite(pair.Server))
+            {
+                throw new InvalidOperationException("内存传输已关闭");
+            }
+
+            return Task.FromResult<Stream>(pair.Client);
+        }
+
+        /// <summary>给 <see cref="MiServicePipeClient"/> 用的连接器；Dispose 不关闭服务端通道。</summary>
+        private sealed class InMemoryConnector(InMemoryTransport owner) : IRpcConnector
+        {
+            public Task<Stream> ConnectAsync(CancellationToken cancellationToken)
+                => owner.ConnectClientAsync(cancellationToken);
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 
