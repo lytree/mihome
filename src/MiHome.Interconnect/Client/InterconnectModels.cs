@@ -622,6 +622,166 @@ public sealed class AddDeviceQrSession
     }
 }
 
+/// <summary>
+/// HC <c>getRecentApps</c> 的一条最近应用（实测：<c>{id,name,packageName,iconUrl}</c>）。
+/// <para>
+/// <c>iconUrl</c> 实际是**裸 base64（PNG）**，不是 URL；渲染侧要自己拼 <c>data:</c> 或解码成位图。
+/// </para>
+/// </summary>
+public sealed record RecentApp
+{
+    public required string Id { get; init; }
+
+    public string Name { get; init; } = string.Empty;
+
+    public string PackageName { get; init; } = string.Empty;
+
+    public string? IconBase64 { get; init; }
+
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Id : Name;
+
+    public static IReadOnlyList<RecentApp> ListFromJson(JsonNode? payload)
+    {
+        var apps = payload as JsonArray ?? payload?["apps"] as JsonArray;
+        if (apps is null)
+        {
+            return [];
+        }
+
+        var list = new List<RecentApp>(apps.Count);
+        foreach (var item in apps)
+        {
+            if (item is not JsonObject obj)
+            {
+                // 宽松：也接受裸 id 字符串数组
+                var text = JsonHelpers.String(item);
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    list.Add(new RecentApp { Id = text });
+                }
+
+                continue;
+            }
+
+            var id = JsonHelpers.String(obj["id"]) ?? JsonHelpers.String(obj["appId"]);
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                continue;
+            }
+
+            list.Add(new RecentApp
+            {
+                Id = id,
+                Name = JsonHelpers.String(obj["name"]) ?? string.Empty,
+                PackageName = JsonHelpers.String(obj["packageName"]) ?? string.Empty,
+                IconBase64 = JsonHelpers.String(obj["iconUrl"]),
+            });
+        }
+
+        return list;
+    }
+}
+
+/// <summary>HC <c>recentAppsChanged</c> 事件载荷：<c>{deviceId, apps[]}</c>。</summary>
+public sealed record RecentAppsChange
+{
+    public string DeviceId { get; init; } = string.Empty;
+
+    public IReadOnlyList<RecentApp> Apps { get; init; } = [];
+
+    public static RecentAppsChange FromJson(JsonNode? payload)
+        => new()
+        {
+            DeviceId = JsonHelpers.String(payload?["deviceId"]) ?? string.Empty,
+            Apps = RecentApp.ListFromJson(payload?["apps"]),
+        };
+}
+
+/// <summary>
+/// HC <c>checkEnv</c> 的环境自检结果（实测：<c>{accountLoggedIn,wifiEnabled,bluetoothEnabled,
+/// interconnectEnabled,allReady,fixedItems[]}</c>）。
+/// </summary>
+public sealed record CheckEnvStatus
+{
+    public bool AccountLoggedIn { get; init; }
+
+    public bool WifiEnabled { get; init; }
+
+    public bool BluetoothEnabled { get; init; }
+
+    public bool InterconnectEnabled { get; init; }
+
+    public bool AllReady { get; init; }
+
+    public IReadOnlyList<string> FixedItems { get; init; } = [];
+
+    public static CheckEnvStatus FromJson(JsonNode? node)
+    {
+        if (node is not JsonObject obj)
+        {
+            return new CheckEnvStatus();
+        }
+
+        return new CheckEnvStatus
+        {
+            AccountLoggedIn = JsonHelpers.Bool(obj["accountLoggedIn"]),
+            WifiEnabled = JsonHelpers.Bool(obj["wifiEnabled"]),
+            BluetoothEnabled = JsonHelpers.Bool(obj["bluetoothEnabled"]),
+            InterconnectEnabled = JsonHelpers.Bool(obj["interconnectEnabled"]),
+            AllReady = JsonHelpers.Bool(obj["allReady"]),
+            FixedItems = JsonHelpers.StringList(obj["fixedItems"]),
+        };
+    }
+}
+
+/// <summary>
+/// HC <c>getNetworkStatus</c>（实测：<c>{connected,networkType,lanAvailable,hotspotActive}</c>）。
+/// </summary>
+public sealed record NetworkStatus
+{
+    public bool Connected { get; init; }
+
+    public string NetworkType { get; init; } = string.Empty;
+
+    public bool LanAvailable { get; init; }
+
+    public bool HotspotActive { get; init; }
+
+    public static NetworkStatus FromJson(JsonNode? node)
+    {
+        if (node is not JsonObject obj)
+        {
+            return new NetworkStatus();
+        }
+
+        return new NetworkStatus
+        {
+            Connected = JsonHelpers.Bool(obj["connected"]),
+            NetworkType = JsonHelpers.String(obj["networkType"]) ?? string.Empty,
+            LanAvailable = JsonHelpers.Bool(obj["lanAvailable"]),
+            HotspotActive = JsonHelpers.Bool(obj["hotspotActive"]),
+        };
+    }
+}
+
+/// <summary>
+/// 隐私协议回执（<c>acceptPrivacyConsent</c> / <c>withdrawPrivacyConsent</c>）。
+/// 原生只在明确拒绝时回 <c>accepted:false</c> + <c>reason</c>。
+/// </summary>
+public sealed record ConsentResult
+{
+    public bool Accepted { get; init; } = true;
+
+    public string? Reason { get; init; }
+
+    public static ConsentResult FromJson(JsonNode? node)
+        => new()
+        {
+            Accepted = node?["accepted"] is null || JsonHelpers.Bool(node["accepted"]),
+            Reason = JsonHelpers.String(node?["reason"]),
+        };
+}
+
 /// <summary>共用的 JsonNode 读取工具（不抛异常，宽容原生旧形状）。</summary>
 internal static class JsonHelpers
 {

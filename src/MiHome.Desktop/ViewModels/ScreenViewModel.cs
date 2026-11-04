@@ -23,16 +23,22 @@ public sealed class ScreenViewModel : ObservableObject
     private InterconnectDevice? _selectedDevice;
     private string _statusMessage = "就绪";
     private string _desktopStatus = "closed";
+    private string _recentAppsStatus = "选择设备后可查看手机最近使用的应用";
     private bool _isBusy;
     private bool _embedMirrorWindow;
     private string _mirrorStatusText = "未共享桌面（打开共享桌面后这里会显示投屏画面）";
+    private string? _recentAppsDeviceId;
+    private int _recentAppsSeq;
+    private bool _suppressRecentAppsReload;
 
     public ScreenViewModel()
     {
         Devices = [];
+        RecentApps = [];
         _embedMirrorWindow = _settings.EmbedMirrorWindow;
         _hc.DevicesChanged += OnDevicesChanged;
         _hc.SharedDesktopStatusChanged += OnSharedDesktopStatus;
+        _hc.RecentAppsChanged += OnRecentAppsChanged;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         OpenCommand = TrackAsync(OpenAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
@@ -40,6 +46,7 @@ public sealed class ScreenViewModel : ObservableObject
         DisconnectCommand = TrackAsync(DisconnectAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
         BackCommand = TrackAsync(SendBackAsync, () => DesktopStatus == "open" && !IsBusy, ShowError);
         ResetShortcutsCommand = TrackAsync(ResetShortcutsAsync, null, ShowError);
+        RefreshRecentAppsCommand = TrackAsync(LoadRecentAppsAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
     }
 
     /// <summary>可共享桌面的设备（HC 能力位 <c>sharedDesktop</c> / <c>screenMirroring</c>）。</summary>
@@ -48,7 +55,18 @@ public sealed class ScreenViewModel : ObservableObject
     public InterconnectDevice? SelectedDevice
     {
         get => _selectedDevice;
-        set => SetProperty(ref _selectedDevice, value);
+        set
+        {
+            if (SetProperty(ref _selectedDevice, value))
+            {
+                // 换设备就重新拉一次最近应用（HC 的 getRecentApps 必须带 deviceId）。
+                // 列表刷新时会由 RefreshAsync 统一拉一次，避免重复往返。
+                if (!_suppressRecentAppsReload)
+                {
+                    _ = LoadRecentAppsAsync();
+                }
+            }
+        }
     }
 
     /// <summary>共享桌面状态：closed / opening / open / interrupted / failed。</summary>
@@ -132,6 +150,22 @@ public sealed class ScreenViewModel : ObservableObject
     public ICommand BackCommand { get; }
 
     public ICommand ResetShortcutsCommand { get; }
+
+    // ---------------------------------------------------------------- 最近应用
+
+    /// <summary>当前设备的最近应用（HC <c>getRecentApps{deviceId}</c>）。</summary>
+    public ObservableCollection<RecentAppItem> RecentApps { get; }
+
+    /// <summary>列表为空 / 未加载时给界面用的一句话。</summary>
+    public string RecentAppsStatus
+    {
+        get => _recentAppsStatus;
+        private set => SetProperty(ref _recentAppsStatus, value);
+    }
+
+    public bool HasRecentApps => RecentApps.Count > 0;
+
+    public ICommand RefreshRecentAppsCommand { get; }
 
     // ---------------------------------------------------------------- 妙享桌面设置（本地持久化）
 
@@ -304,6 +338,7 @@ public sealed class ScreenViewModel : ObservableObject
     {
         _hc.DevicesChanged -= OnDevicesChanged;
         _hc.SharedDesktopStatusChanged -= OnSharedDesktopStatus;
+        _hc.RecentAppsChanged -= OnRecentAppsChanged;
     }
 
     public async Task RefreshAsync()
@@ -314,14 +349,26 @@ public sealed class ScreenViewModel : ObservableObject
         if (client is null)
         {
             StatusMessage = _hc.LastError ?? _hc.StatusText;
+            ApplyRecentApps([]);
+            RecentAppsStatus = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
             return;
         }
 
         IsBusy = true;
         try
         {
-            ApplyDevices(await client.ListDevicesAsync().ConfigureAwait(true));
+            _suppressRecentAppsReload = true;
+            try
+            {
+                ApplyDevices(await client.ListDevicesAsync().ConfigureAwait(true));
+            }
+            finally
+            {
+                _suppressRecentAppsReload = false;
+            }
+
             ApplySharedDesktopStatus(await client.GetSharedDesktopStatusAsync().ConfigureAwait(true));
+            await LoadRecentAppsAsync().ConfigureAwait(true);
 
             StatusMessage = Devices.Count == 0
                 ? "未发现可共享桌面的设备"
@@ -447,6 +494,150 @@ public sealed class ScreenViewModel : ObservableObject
             StatusMessage = ex.Message;
         }
     }
+
+    /// <summary>
+    /// 拉取当前设备的最近应用。
+    /// <para>
+    /// HC 的 <c>getRecentApps</c> **必须带 deviceId**（空参数实测一律回空列表），
+    /// 所以这里跟着 <see cref="SelectedDevice"/> 走，设备切换时旧结果直接丢弃。
+    /// </para>
+    /// </summary>
+    private async Task LoadRecentAppsAsync()
+    {
+        var client = _hc.Client;
+        var device = SelectedDevice;
+        var seq = ++_recentAppsSeq;
+        _recentAppsDeviceId = device?.Id;
+
+        ApplyRecentApps([]);
+
+        if (device is null)
+        {
+            RecentAppsStatus = "选择设备后可查看手机最近使用的应用";
+            return;
+        }
+
+        if (client is null)
+        {
+            RecentAppsStatus = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
+            return;
+        }
+
+        RecentAppsStatus = "正在读取最近应用…";
+        try
+        {
+            var apps = await client.GetRecentAppsAsync(device.Id).ConfigureAwait(true);
+            if (seq != _recentAppsSeq ||
+                !string.Equals(_recentAppsDeviceId, device.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            ApplyRecentApps(apps);
+            RecentAppsStatus = apps.Count == 0
+                ? $"{device.DisplayName} 当前没有可接续的最近应用"
+                : $"共 {apps.Count} 个最近应用";
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            RecentAppsStatus = $"最近应用读取失败：{ex.Message}";
+        }
+    }
+
+    private void ApplyRecentApps(IReadOnlyList<RecentApp> apps)
+    {
+        RecentApps.Clear();
+        foreach (var app in apps)
+        {
+            var item = new RecentAppItem(app, OpenRecentAppAsync, DisconnectRecentAppAsync);
+            RecentApps.Add(item);
+            _ = item.EnsureIconAsync();
+        }
+
+        OnPropertyChanged(nameof(HasRecentApps));
+    }
+
+    /// <summary>
+    /// 打开最近应用：先 <c>checkAppIsValid</c>，失效就回退到打开手机桌面（与 HC 的处理一致），
+    /// 有效才 <c>openRecentApp</c>。
+    /// </summary>
+    private async Task OpenRecentAppAsync(RecentAppItem? item)
+    {
+        var client = _hc.Client;
+        var device = SelectedDevice;
+        if (item is null || client is null || device is null)
+        {
+            return;
+        }
+
+        item.IsBusy = true;
+        try
+        {
+            if (!await client.CheckAppIsValidAsync(device.Id, item.Id).ConfigureAwait(true))
+            {
+                var fallback = await client.OpenSharedDesktopAsync(device.Id).ConfigureAwait(true);
+                StatusMessage = fallback.Accepted
+                    ? $"{item.Title} 已不可接续，已改为打开共享桌面"
+                    : $"{item.Title} 已不可接续，打开共享桌面失败：{fallback.Reason ?? "原生未受理"}";
+                return;
+            }
+
+            var receipt = await client.OpenRecentAppAsync(device.Id, item.Id).ConfigureAwait(true);
+            StatusMessage = receipt.Accepted
+                ? $"已在共享桌面打开 {item.Title}"
+                : $"打开 {item.Title} 失败：{receipt.Reason ?? "原生未受理"}";
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            StatusMessage = ex.Message;
+        }
+        finally
+        {
+            item.IsBusy = false;
+        }
+    }
+
+    private async Task DisconnectRecentAppAsync(RecentAppItem? item)
+    {
+        var client = _hc.Client;
+        var device = SelectedDevice;
+        if (item is null || client is null || device is null)
+        {
+            return;
+        }
+
+        item.IsBusy = true;
+        try
+        {
+            var receipt = await client.DisconnectRecentAppAsync(device.Id, item.Id).ConfigureAwait(true);
+            StatusMessage = receipt.Accepted
+                ? $"已断开 {item.Title}"
+                : $"断开 {item.Title} 未受理：{receipt.Reason ?? "未知"}";
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            StatusMessage = ex.Message;
+        }
+        finally
+        {
+            item.IsBusy = false;
+        }
+    }
+
+    private void OnRecentAppsChanged(RecentAppsChange change)
+        => AppServices.Post(() =>
+        {
+            var device = SelectedDevice;
+            if (device is null || !string.Equals(change.DeviceId, device.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            ApplyRecentApps(change.Apps);
+            RecentAppsStatus = change.Apps.Count == 0
+                ? $"{device.DisplayName} 当前没有可接续的最近应用"
+                : $"共 {change.Apps.Count} 个最近应用";
+        });
 
     private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
         => AppServices.Post(() => ApplyDevices(devices));

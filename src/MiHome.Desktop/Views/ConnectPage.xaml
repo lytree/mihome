@@ -118,111 +118,28 @@
                 Content="前往官网了解更多"
                 Style="{StaticResource ShellLinkButtonStyle}" />
 
-            <!-- 设备互联设置卡片 -->
+            <!-- 已接入能力：只列真实落到 HyperConnect 原生方法的入口，不放没有后端支撑的开关 -->
             <Border Style="{StaticResource ShellCardStyle}">
-                <StackPanel>
-                    <!-- 优先局域网互联 -->
-                    <Grid Margin="20,14" ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="优先局域网互联" />
-                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="互联设备处于同一网络时，优先通过局域网方式互联" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            IsOn="{x:Bind ViewModel.PreferLan, Mode=TwoWay}"
-                            OffContent=""
-                            OnContent="" />
-                    </Grid>
+                <StackPanel Padding="20,14" Spacing="10">
+                    <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="已接入的能力" />
+                    <TextBlock
+                        Style="{StaticResource ShellDescriptionStyle}"
+                        Text="以下入口都直接调用 HyperConnect 原生方法，状态以原生回执为准"
+                        TextWrapping="Wrap" />
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource ShellBodyStyle}" Text="· 设备互联：设备列表、切换、移除、扫码添加" />
+                        <TextBlock Style="{StaticResource ShellBodyStyle}" Text="· 小米互传：发送、取消、接收确认、进度与通知" />
+                        <TextBlock Style="{StaticResource ShellBodyStyle}" Text="· 妙享桌面：打开 / 激活 / 断开、画面嵌入、最近应用" />
+                        <TextBlock Style="{StaticResource ShellBodyStyle}" Text="· 跨设备剪贴板：开关、热键、托盘状态" />
+                    </StackPanel>
 
                     <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
 
-                    <!-- 互联节能模式 -->
-                    <Grid Margin="20,14" ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="互联节能模式" />
-                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="在未接入电源适配器时，仅支持发现和连接同一 WLAN 网络下的设备（可增加续航时间）" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            IsOn="{x:Bind ViewModel.PowerSaving, Mode=TwoWay}"
-                            OffContent=""
-                            OnContent="" />
-                    </Grid>
-
-                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
-
-                    <!-- 应用接续 -->
-                    <Grid Margin="20,14" ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="应用接续" />
-                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="在两台设备间，接续使用同一应用" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            IsOn="{x:Bind ViewModel.AppContinuity, Mode=TwoWay}"
-                            OffContent=""
-                            OnContent="" />
-                    </Grid>
-
-                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
-
-                    <!-- 跨设备低电量通知 -->
-                    <Grid Margin="20,14" ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="跨设备低电量通知" />
-                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="在本机展示来自附近其他同账号手机的通知" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            IsOn="{x:Bind ViewModel.LowBatteryNotify, Mode=TwoWay}"
-                            OffContent=""
-                            OnContent="" />
-                    </Grid>
-
-                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
-
-                    <!-- 自动连接汽车网络 -->
-                    <Grid Margin="20,14" ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="自动连接汽车网络" />
-                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="附近有同账号汽车时，自动连接同账号汽车热点" />
-                        </StackPanel>
-                        <ToggleSwitch
-                            Grid.Column="1"
-                            MinWidth="0"
-                            VerticalAlignment="Center"
-                            IsOn="{x:Bind ViewModel.AutoConnectCar, Mode=TwoWay}"
-                            OffContent=""
-                            OnContent="" />
-                    </Grid>
+                    <TextBlock
+                        Style="{StaticResource ShellDescriptionStyle}"
+                        Text="应用接续、通知镜像、跨设备低电量提醒、自动连接汽车网络、键鼠共享不在当前范围；本机原生宿主也不提供这些方法，因此这里不放对应开关。"
+                        TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 

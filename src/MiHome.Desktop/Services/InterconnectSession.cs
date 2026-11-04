@@ -48,6 +48,8 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     public event Action<SharedDesktopStatus>? SharedDesktopStatusChanged;
 
+    public event Action<RecentAppsChange>? RecentAppsChanged;
+
     public event Action<string, System.Text.Json.Nodes.JsonNode?>? UnhandledEvent;
 
     /// <summary>初始化（幂等）：已连接直接返回；失败只记录原因，不抛给界面。</summary>
@@ -152,6 +154,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         client.TransferArrived += arrival => TransferArrived?.Invoke(arrival);
         client.HotspotConfirmRequired += hotspot => HotspotConfirmRequired?.Invoke(hotspot);
         client.SharedDesktopStatusChanged += status => SharedDesktopStatusChanged?.Invoke(status);
+        client.RecentAppsChanged += change => RecentAppsChanged?.Invoke(change);
         client.UnhandledEvent += (topic, payload) => UnhandledEvent?.Invoke(topic, payload);
     }
 

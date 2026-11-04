@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:client="using:MiHome.Interconnect.Client"
+    xmlns:vm="using:MiHome.Desktop.ViewModels"
     Background="Transparent">
 
     <Grid Padding="24,12,24,20" RowSpacing="16">
@@ -155,6 +156,71 @@
                                 Text="{x:Bind ViewModel.MirrorStatusText, Mode=OneWay}"
                                 TextAlignment="Center" />
                         </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 最近应用：HC getRecentApps / openRecentApp / disconnectRecentApp -->
+                <Border Style="{StaticResource ShellCardStyle}">
+                    <StackPanel Padding="20,14" Spacing="10">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="最近应用" />
+                                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.RecentAppsStatus, Mode=OneWay}" />
+                            </StackPanel>
+                            <Button
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Command="{x:Bind ViewModel.RefreshRecentAppsCommand}"
+                                Content="刷新" />
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.RecentApps}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RecentAppItem">
+                                    <Grid Margin="0,3" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Grid Width="40" Height="40">
+                                            <Border Background="{ThemeResource ShellSurfaceBrush}" CornerRadius="10" />
+                                            <TextBlock
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource ShellBodyStyle}"
+                                                Text="{x:Bind Initial}" />
+                                            <Image
+                                                Width="40"
+                                                Height="40"
+                                                Source="{x:Bind Icon, Mode=OneWay}" />
+                                        </Grid>
+
+                                        <StackPanel
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Spacing="2">
+                                            <TextBlock Style="{StaticResource ShellBodyStyle}" Text="{x:Bind Title}" />
+                                            <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind Id}" />
+                                        </StackPanel>
+
+                                        <StackPanel
+                                            Grid.Column="2"
+                                            VerticalAlignment="Center"
+                                            Orientation="Horizontal"
+                                            Spacing="8">
+                                            <Button Command="{x:Bind OpenCommand}" Content="打开" />
+                                            <Button Command="{x:Bind DisconnectCommand}" Content="断开" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </Border>
             </StackPanel>

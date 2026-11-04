@@ -154,11 +154,7 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 
 | 功能项 | 界面格式 | 通讯调用 | 说明 |
 | --- | --- | --- | --- |
-| 优先局域网互联 | 开关（`PreferLanInterconnect`） | **无**（只写 `settings.json`） | 原版这项对应主进程本地策略，没有 RPC 方法 |
-| 互联节能模式 | 开关（`PowerSavingInterconnect`） | 无 | 同上 |
-| 应用接续 | 开关（`AppContinuity`） | 无 | 同上 |
-| 跨设备低电量通知 | 开关（`LowBatteryNotify`） | 无 | 同上 |
-| 自动连接汽车网络 | 开关（`AutoConnectCar`） | 无（只写本地设置） | 同上 |
+| 已接入能力清单 | 只读列表：设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板 | 无 | **2026-11-04 移除 5 个假开关**（优先局域网 / 节能 / 应用接续 / 低电量 / 汽车网络）：HC 侧没有对应 `setFeatureSetting` 键，拨了不影响任何行为 |
 | 数据来源提示 | 只读文本："本机原生互联服务" / "尚未连接原生宿主（不回退 Mock）" | 读 `InterconnectSession.StatusText` | — |
 
 ### 10.5.3 设备总览 `DevicesPage`
@@ -211,7 +207,7 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 | 投屏返回键（**宿主未实现**，2026-11-04 实测 `-32601`） | "发送返回键"；宿主自报不含该方法时置灰并提示 | 设计载荷 `{command:"back", down:true}` + `{…,down:false}`；当前宿主不发 | — | `SendBackKeyAsync` |
 | 投屏画面 | 内容岛 + 原生 `MiScreenShare.exe` 窗口嵌入；"嵌入到本窗口"可关（回退独立窗口） | **无 RPC**（HWND 互操作） | — | `Services/MirrorWindowHost.cs`、`WindowInterop.cs` |
 | 侧栏位置记忆 | **API 保留、界面未展示** | `interconnect.updateScreenExtensionSidebarPosition` · `{position}` → `{persisted,position}` | — | `SaveSidebarAsync`（未绑定） |
-| 最近应用接续 | **API 保留、界面未展示**（06 §7 已下线） | `getRecentApps` / `openRecentApp` / `disconnectRecentApp` | `recentAppsChanged` | `ScreenViewModel`（未绑定 UI） |
+| 最近应用 | 卡片列表：40px 图标（裸 base64 解码，失败回退首字母）+ 名称 + 包名 + "打开" / "断开"；顶部"刷新" | `interconnect.getRecentApps` · **必须带 `{deviceId}`**（空参数实测回 `{apps:[]}`）→ `{apps:[{id,name,packageName,iconUrl}]}`；打开前 `checkAppIsValid{deviceId,appId}` → `{valid}`，失效则回退 `openSharedDesktop{deviceId}`；`openRecentApp{deviceId,appId}` / `disconnectRecentApp{deviceId,appId}` | `recentAppsChanged` · `{deviceId,apps[]}`（按 `deviceId` 匹配当前设备才刷新） | `ScreenViewModel.LoadRecentAppsAsync` / `RecentAppItem` |
 
 ### 10.5.6 跨设备剪贴板 `CapabilitiesPage`
 
@@ -239,8 +235,9 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 | 数据来源 | "重新连接"（**已移除 Mock 开关**：不提供演示数据与手动 Mock 开关） | 无 RPC（`InterconnectSession.ReconnectNativeAsync`） | `Session.StateChanged` |
 | 原生宿主 | 路径 + 命中来源（`configured/registry:app-paths/registry:install-path/scan`）；"探测 MiPcContinuity.exe" / "重新连接" | 无 RPC（`NativeHostLocator.Locate`） | — |
 | 投屏画面 | "嵌入到本窗口"开关 | 无（本地 `settings.EmbedMirrorWindow`） | — |
-| 环境自检 | "检查 Wi-Fi / 蓝牙 / 账号 / 互联开关" + 结果文案 | `interconnect.checkEnv` · `{autoFix?}` → `{wifiEnabled,bluetoothEnabled,accountLoggedIn,interconnectEnabled,allReady}` | — |
-| 系统通知 | 可用性文案 + "同步手机通知到电脑"开关 + "发送测试通知" | 无 RPC（`AppNotificationManager` 注册状态；开关只写 `settings.json`；`interconnect.notify.show` 到达时转成 WinRT 通知） | `NotifyOnPhoneNotification` 即时提示 |
+| 一键体检（环境 + 网络） | "一键体检"按钮 + 四行环境结论（账号 / Wi-Fi / 蓝牙 / 互联开关）+ 一行网络（类型 / 局域网 / 热点） | `interconnect.checkEnv` · 无参 → `{accountLoggedIn,wifiEnabled,bluetoothEnabled,interconnectEnabled,allReady,fixedItems[]}`；`interconnect.getNetworkStatus` · 无参 → `{connected,networkType,lanAvailable,hotspotActive}` | — |
+| 互联隐私协议 | "同意" / "撤回"两个按钮 + 状态行；撤回先弹 `ContentDialog` 确认 | `interconnect.acceptPrivacyConsent` / `withdrawPrivacyConsent` · `{reason:"user",source:"settings",requestedAt}` → 只在明确拒绝时 `{accepted:false,reason}`；同意状态同时写本机 `PrivacyConsentAccepted` | — |
+| 系统通知 | 可用性文案 + "发送测试通知" | 无 RPC（`AppNotificationManager` 注册状态） | — |
 | 检查更新 | "检查更新"按钮 + 返回体（超过 800 字符截断） | **不走 HC**：`UpdateService`（GitHub Releases）；`interconnect.checkUpdate` 宿主未实现（`-32601`） | — |
 
 > 系统通知与检查更新入口已接入；诊断里只有平台状态可用——私网 / 定位授权两个方法在当前宿主上是 `-32601`，

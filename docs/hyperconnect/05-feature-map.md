@@ -14,7 +14,7 @@
 | 移除设备（历史） | `interconnect:removeDevice` / `removeCachedDevice` | 设备卡片菜单 |
 | 扫码添加设备（二维码 + 扫码/确认/成功状态流） | `interconnect:requestAddDeviceQr`、`cancelAddDeviceQr`、`addDeviceQrStatusChanged` | **添加设备对话框**（`AddDeviceDialog`） |
 | 响铃找设备 | `interconnect:ringDevice` / `stopRing` / `ringStatusChanged` | 设备卡片"响铃"按钮 |
-| 环境自检（Wi-Fi/蓝牙/账号/互联开关） | `interconnect.checkEnv` + `checkEnv` IPC | **诊断/设置页**"一键体检" |
+| 环境自检（Wi-Fi/蓝牙/账号/互联开关） | `interconnect.checkEnv` + `checkEnv` IPC | **设置页「设备互联」› 诊断 › 一键体检**（真实结果：`accountLoggedIn` / `wifiEnabled` / `bluetoothEnabled` / `interconnectEnabled` / `allReady` / `fixedItems`），同时读 `getNetworkStatus` 显示网络类型、局域网与热点状态 |
 
 ## 5.2 文件互传（MiDrop）
 
@@ -47,7 +47,7 @@
 | 状态（closed/opening/open/active/interrupted/failed） | `getSharedDesktopStatus` / `sharedDesktopStatus` | 状态卡片 |
 | 焦点查询 | `getSharedDesktopFocus` | 是否前台提示 |
 | 扩展屏侧栏位置（记忆）（**2026-11-04 移出范围**，仅存证据） | `updateScreenExtensionSidebarPosition` | ~~设置项~~ |
-| 最近应用接续（**2026-11-03 明确不做**） | `getRecentApps` / `openRecentApp` / `disconnectRecentApp` / `recentAppsChanged` | **屏幕协同页**最近应用列表（打开 / 断开 / 自动刷新） |
+| 最近应用接续 | `getRecentApps{deviceId}` / `checkAppIsValid` / `openRecentApp` / `disconnectRecentApp` / `recentAppsChanged` | **妙享桌面页**「最近应用」卡片：跟随选中设备拉列表（必须带 `deviceId`，空参数实测回空）、图标按裸 base64 解码、打开前先 `checkAppIsValid`（失效回退打开手机桌面）、断开单条；事件到达时按 `deviceId` 刷新 |
 | 键鼠/导航指令（**宿主未实现**，2026-11-04 实测 `-32601`） | `sendNavigationCommand`（`command` + `down`） | 屏幕协同页「发送返回键」保留按钮，宿主自报不含该方法时直接提示"未实现"，不发往返 |
 | 远端屏幕权限（**宿主未实现**） | `system.getRemoteScreenAccessStatus` | ~~权限提示~~（该版本无此方法） |
 
@@ -69,7 +69,8 @@
 | 登录/登出/账号状态 | `interconnect:login|logout`、`account:*`、`passport-jsb:*` | **账号区**（复用 `MiHome.Core` 的云登录，后续接 SSO 窗口） |
 | 特性开关（互传/共享桌面/剪贴板/音频/键鼠） | `getFeatureSettings` / `setFeatureSetting` / `settingsChanged` | **设置页** 开关组 |
 | 保存目录 | `fileTransferSaveDirectory`、`downloadPath` | 目录选择（Windows 文件夹选择器） |
-| 网络 | `getNetworkStatus` | 诊断卡片 |
+| 网络 | `getNetworkStatus` | 设置页诊断「一键体检」的网络行（`connected` / `networkType` / `lanAvailable` / `hotspotActive`） |
+| 隐私协议（同意 / 撤回） | `acceptPrivacyConsent` / `withdrawPrivacyConsent`（载荷 `{reason,source,requestedAt}`，只在明确拒绝时回 `accepted:false`） | 设置页「隐私与通知」：同意直接提交；撤回先弹确认框再提交；本机记录同意状态 |
 | 私有网络 / 位置授权（**宿主未实现**，2026-11-04 实测 `-32601`） | `getPrivateNetworkStatus`、`getLocationAuthorizationStatus` | 诊断卡片显示"宿主未实现" |
 | 更新/反馈（**宿主未实现**，2026-11-04 实测 `-32601`） | `checkUpdate`、`submitFeedback`、`ota:*` | 设置页「检查更新」走 GitHub Releases（`UpdateService`），不经 `interconnect.checkUpdate` |
 | 日志/诊断 | `log:*`、`diag:*`、`labs:*` | 设置页「诊断」：`getPlatformStatus`（含 `supportedMethods` 基线）+ 崩溃日志落盘 |

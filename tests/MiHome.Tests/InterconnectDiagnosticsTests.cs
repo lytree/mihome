@@ -1,0 +1,207 @@
+using System.Text.Json.Nodes;
+using MiHome.Interconnect;
+using MiHome.Interconnect.Client;
+using MiHome.Interconnect.Protocol;
+using MiHome.Interconnect.Rpc;
+using Xunit;
+
+namespace MiHome.Tests;
+
+/// <summary>
+/// 最近应用 / 环境自检 / 网络状态 / 隐私协议的形状用例。
+/// 载荷全部取自 2026-11-04 对 HC 2.0.3.566（宿主 1.0.0.100）的实测回包。
+/// </summary>
+public sealed class InterconnectDiagnosticsTests
+{
+    [Fact]
+    public async Task GetRecentApps_SendsDeviceId_AndParsesApps()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.GetRecentApps
+                ? new JsonObject
+                {
+                    ["apps"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["id"] = "com.miui.gallery",
+                            ["name"] = "相册",
+                            ["packageName"] = "com.miui.gallery",
+                            ["iconUrl"] = "UklGRjQfAABXRUJQ",
+                        },
+                        new JsonObject
+                        {
+                            ["id"] = "com.android.mms",
+                            ["name"] = "短信",
+                        },
+                    },
+                }
+                : null,
+        };
+        var client = new InterconnectClient(caller);
+
+        var apps = await client.GetRecentAppsAsync("D367017C");
+
+        var call = Assert.Single(caller.Calls, c => c.Method == InterconnectMethods.GetRecentApps);
+        Assert.Equal("d367017c", call.Parameters?["deviceId"]?.GetValue<string>());
+        Assert.Equal(2, apps.Count);
+        Assert.Equal("相册", apps[0].DisplayName);
+        Assert.Equal("UklGRjQfAABXRUJQ", apps[0].IconBase64);
+        // 缺 icon / packageName 时不能抛，也不能把 id 当名字丢掉
+        Assert.Null(apps[1].IconBase64);
+        Assert.Equal("短信", apps[1].DisplayName);
+    }
+
+    [Fact]
+    public async Task GetRecentApps_WithoutDevice_SendsEmptyObject()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (_, _) => new JsonObject { ["apps"] = new JsonArray() },
+        };
+        var client = new InterconnectClient(caller);
+
+        var apps = await client.GetRecentAppsAsync();
+
+        var call = Assert.Single(caller.Calls);
+        Assert.Empty(call.Parameters?.Select(kv => kv.Key) ?? []);
+        Assert.Empty(apps);
+    }
+
+    [Fact]
+    public async Task CheckAppIsValid_ReadsValidFlag()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.CheckAppIsValid
+                ? new JsonObject { ["valid"] = false }
+                : null,
+        };
+        var client = new InterconnectClient(caller);
+
+        Assert.False(await client.CheckAppIsValidAsync("d367017c", "com.miui.gallery"));
+
+        var call = Assert.Single(caller.Calls);
+        Assert.Equal("com.miui.gallery", call.Parameters?["appId"]?.GetValue<string>());
+        Assert.Equal("d367017c", call.Parameters?["deviceId"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task CheckEnv_ParsesRealPayload()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.CheckEnv
+                ? new JsonObject
+                {
+                    ["accountLoggedIn"] = false,
+                    ["allReady"] = false,
+                    ["bluetoothEnabled"] = true,
+                    ["fixedItems"] = new JsonArray(),
+                    ["interconnectEnabled"] = true,
+                    ["wifiEnabled"] = true,
+                }
+                : null,
+        };
+        var client = new InterconnectClient(caller);
+
+        var env = await client.CheckEnvAsync();
+
+        Assert.False(env.AccountLoggedIn);
+        Assert.True(env.WifiEnabled);
+        Assert.True(env.BluetoothEnabled);
+        Assert.True(env.InterconnectEnabled);
+        Assert.False(env.AllReady);
+        Assert.Empty(env.FixedItems);
+    }
+
+    [Fact]
+    public async Task GetNetworkStatus_ParsesRealPayload()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.GetNetworkStatus
+                ? new JsonObject
+                {
+                    ["connected"] = false,
+                    ["hotspotActive"] = false,
+                    ["lanAvailable"] = true,
+                    ["networkType"] = "wifi",
+                }
+                : null,
+        };
+        var client = new InterconnectClient(caller);
+
+        var network = await client.GetNetworkStatusAsync();
+
+        Assert.False(network.Connected);
+        Assert.True(network.LanAvailable);
+        Assert.False(network.HotspotActive);
+        Assert.Equal("wifi", network.NetworkType);
+    }
+
+    [Fact]
+    public async Task AcceptPrivacyConsent_SendsHcPayloadAndReadsRejection()
+    {
+        var caller = new FakeCaller
+        {
+            Responder = (method, _) => method == InterconnectMethods.AcceptPrivacyConsent
+                ? new JsonObject { ["accepted"] = false, ["reason"] = "policy-not-loaded" }
+                : null,
+        };
+        var client = new InterconnectClient(caller);
+
+        var result = await client.AcceptPrivacyConsentAsync();
+
+        var call = Assert.Single(caller.Calls);
+        Assert.Equal("settings", call.Parameters?["source"]?.GetValue<string>());
+        Assert.Equal("user", call.Parameters?["reason"]?.GetValue<string>());
+        Assert.True(call.Parameters?["requestedAt"] is JsonValue);
+        Assert.False(result.Accepted);
+        Assert.Equal("policy-not-loaded", result.Reason);
+    }
+
+    [Fact]
+    public void WithdrawPrivacyConsent_DefaultsToAccepted()
+    {
+        // 原生只在明确拒绝时回 accepted:false，空回包按成功处理
+        Assert.True(ConsentResult.FromJson(new JsonObject()).Accepted);
+        Assert.False(ConsentResult.FromJson(new JsonObject { ["accepted"] = false }).Accepted);
+    }
+
+    [Fact]
+    public void RecentAppsChange_ParsesEventPayload()
+    {
+        var change = RecentAppsChange.FromJson(new JsonObject
+        {
+            ["deviceId"] = "D367017C",
+            ["apps"] = new JsonArray
+            {
+                new JsonObject { ["id"] = "com.android.browser", ["name"] = "小米浏览器" },
+            },
+        });
+
+        Assert.Equal("D367017C", change.DeviceId);
+        var app = Assert.Single(change.Apps);
+        Assert.Equal("com.android.browser", app.Id);
+        Assert.Equal("小米浏览器", app.DisplayName);
+    }
+
+    private sealed class FakeCaller : IInterconnectCaller
+    {
+        public List<(string Method, JsonObject? Parameters)> Calls { get; } = [];
+
+        public Func<string, JsonObject?, JsonNode?>? Responder { get; set; }
+
+        public Task<JsonNode?> CallAsync(
+            string method,
+            JsonObject? parameters,
+            int? timeoutMs,
+            CancellationToken cancellationToken)
+        {
+            Calls.Add((method, parameters));
+            return Task.FromResult(Responder?.Invoke(method, parameters));
+        }
+    }
+}

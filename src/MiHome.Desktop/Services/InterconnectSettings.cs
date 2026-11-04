@@ -16,9 +16,6 @@ public sealed class InterconnectSettings
     /// <summary>设备上线 / 下线时弹系统通知。</summary>
     public bool NotifyOnDeviceChange { get; set; } = true;
 
-    /// <summary>手机通知同步到电脑。</summary>
-    public bool NotifyOnPhoneNotification { get; set; } = true;
-
     /// <summary>原生宿主可执行文件路径（留空则使用默认探测结果）。</summary>
     public string? NativeHostPath { get; set; }
 
@@ -30,21 +27,6 @@ public sealed class InterconnectSettings
 
     /// <summary>本机是否已记录隐私协议同意（纯本地状态，不上报任何使用数据）。</summary>
     public bool PrivacyConsentAccepted { get; set; }
-
-    /// <summary>优先局域网互联（同一网络内优先走局域网直连）。</summary>
-    public bool PreferLanInterconnect { get; set; } = true;
-
-    /// <summary>互联节能模式（未接电源时只发现同一 WLAN 下的设备）。</summary>
-    public bool PowerSavingInterconnect { get; set; } = true;
-
-    /// <summary>应用接续（两台设备间续接同一应用）。</summary>
-    public bool AppContinuity { get; set; } = true;
-
-    /// <summary>跨设备低电量通知。</summary>
-    public bool LowBatteryNotify { get; set; } = true;
-
-    /// <summary>自动连接汽车网络。</summary>
-    public bool AutoConnectCar { get; set; }
 
     /// <summary>小米互传接收范围（<c>sameAccount</c> 仅同账号设备）。</summary>
     public string TransferReceiveScope { get; set; } = "sameAccount";

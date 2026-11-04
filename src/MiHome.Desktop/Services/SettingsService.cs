@@ -49,13 +49,6 @@ public sealed class SettingsService
         set => Update(d => d.NotifyOnDeviceChange = value);
     }
 
-    /// <summary>手机通知同步到电脑。</summary>
-    public bool NotifyOnPhoneNotification
-    {
-        get => Data.NotifyOnPhoneNotification;
-        set => Update(d => d.NotifyOnPhoneNotification = value);
-    }
-
     /// <summary>原生宿主可执行文件路径（留空则使用默认探测结果）。</summary>
     public string? NativeHostPath
     {
@@ -82,41 +75,6 @@ public sealed class SettingsService
     {
         get => Data.PrivacyConsentAccepted;
         set => Update(d => d.PrivacyConsentAccepted = value);
-    }
-
-    /// <summary>设备互联页：优先局域网互联。</summary>
-    public bool PreferLanInterconnect
-    {
-        get => Data.PreferLanInterconnect;
-        set => Update(d => d.PreferLanInterconnect = value);
-    }
-
-    /// <summary>设备互联页：互联节能模式。</summary>
-    public bool PowerSavingInterconnect
-    {
-        get => Data.PowerSavingInterconnect;
-        set => Update(d => d.PowerSavingInterconnect = value);
-    }
-
-    /// <summary>设备互联页：应用接续。</summary>
-    public bool AppContinuity
-    {
-        get => Data.AppContinuity;
-        set => Update(d => d.AppContinuity = value);
-    }
-
-    /// <summary>设备互联页：跨设备低电量通知。</summary>
-    public bool LowBatteryNotify
-    {
-        get => Data.LowBatteryNotify;
-        set => Update(d => d.LowBatteryNotify = value);
-    }
-
-    /// <summary>设备互联页：自动连接汽车网络。</summary>
-    public bool AutoConnectCar
-    {
-        get => Data.AutoConnectCar;
-        set => Update(d => d.AutoConnectCar = value);
     }
 
     /// <summary>小米互传页：接收范围（<c>sameAccount</c> 仅同账号设备）。</summary>

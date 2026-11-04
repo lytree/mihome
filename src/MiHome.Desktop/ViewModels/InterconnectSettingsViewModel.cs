@@ -2,6 +2,7 @@ using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
+using MiHome.Interconnect.Client;
 
 namespace MiHome.Desktop.ViewModels;
 
@@ -17,12 +18,20 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     private readonly SettingsService _settings = AppServices.Settings;
     private string _statusMessage = "正在读取原生宿主状态…";
     private string _notificationText = "未发送测试通知";
+    private string _privacyText = string.Empty;
+    private string _envText = "尚未体检";
+    private string _networkText = "尚未读取网络状态";
 
     public InterconnectSettingsViewModel()
     {
         ReconnectCommand = TrackAsync(ReconnectAsync, () => !IsReconnecting, ShowError);
         TestNotificationCommand = TrackAsync(TestNotificationAsync, () => IsAvailable, ShowError);
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsReconnecting, ShowError);
+        RunDiagnosticsCommand = TrackAsync(RunDiagnosticsAsync, () => HostConnected, ShowError);
+        AcceptPrivacyCommand = TrackAsync(AcceptPrivacyAsync, () => HostConnected, ShowError);
+        _privacyText = _settings.PrivacyConsentAccepted
+            ? "本机记录：已同意互联隐私协议"
+            : "本机记录：未同意互联隐私协议";
         AppServices.Interconnect.StateChanged += OnInterconnectStateChanged;
     }
 
@@ -71,7 +80,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
     public string LogDirectoryText => AppLog.LogDirectory;
 
-    /// <summary>隐私同意（纯本地状态，不上报任何使用数据）。</summary>
+    /// <summary>隐私同意（本机记录 + 最近一次原生回执）。</summary>
     public bool PrivacyConsentAccepted
     {
         get => _settings.PrivacyConsentAccepted;
@@ -84,9 +93,35 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
             _settings.PrivacyConsentAccepted = value;
             OnPropertyChanged();
+            _privacyText = value ? "本机记录：已同意互联隐私协议" : "本机记录：未同意互联隐私协议";
+            OnPropertyChanged(nameof(PrivacyText));
             StatusMessage = value ? "已同意本地隐私说明（不上报使用数据）" : "已撤销隐私同意";
         }
     }
+
+    /// <summary>隐私协议状态：本机记录 + 最近一次原生回执。</summary>
+    public string PrivacyText
+    {
+        get => _privacyText;
+        private set => SetProperty(ref _privacyText, value);
+    }
+
+    /// <summary>环境自检结果（<c>checkEnv</c> 四项 + fixedItems）。</summary>
+    public string EnvText
+    {
+        get => _envText;
+        private set => SetProperty(ref _envText, value);
+    }
+
+    /// <summary>网络状态（<c>getNetworkStatus</c>）。</summary>
+    public string NetworkText
+    {
+        get => _networkText;
+        private set => SetProperty(ref _networkText, value);
+    }
+
+    /// <summary>宿主是否已连接（决定体检 / 协议按钮可用）。</summary>
+    public bool HostConnected => AppServices.Interconnect.IsConnected;
 
     public string StatusMessage
     {
@@ -110,6 +145,12 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     public ICommand TestNotificationCommand { get; }
 
     public ICommand RefreshCommand { get; }
+
+    /// <summary>一键体检：<c>checkEnv</c> + <c>getNetworkStatus</c>。</summary>
+    public ICommand RunDiagnosticsCommand { get; }
+
+    /// <summary>同意互联隐私协议（<c>acceptPrivacyConsent</c>）。</summary>
+    public ICommand AcceptPrivacyCommand { get; }
 
     public async Task RefreshAsync()
     {
@@ -143,6 +184,116 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>一键体检：<c>checkEnv</c> + <c>getNetworkStatus</c>（两个都是宿主已实现的 query）。</summary>
+    private async Task RunDiagnosticsAsync()
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null)
+        {
+            EnvText = AppServices.Interconnect.LastError ?? "未连接 HyperConnect 原生宿主";
+            NetworkText = "未知（未连接原生宿主）";
+            return;
+        }
+
+        try
+        {
+            EnvText = FormatEnv(await client.CheckEnvAsync().ConfigureAwait(true));
+            NetworkText = FormatNetwork(await client.GetNetworkStatusAsync().ConfigureAwait(true));
+            StatusMessage = "环境自检已更新";
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            EnvText = $"体检失败：{ex.Message}";
+        }
+    }
+
+    private static string FormatEnv(CheckEnvStatus env)
+    {
+        var lines = new List<string>
+        {
+            env.AccountLoggedIn ? "小米账号：已登录" : "小米账号：未登录",
+            env.WifiEnabled ? "Wi-Fi：已开启" : "Wi-Fi：未开启",
+            env.BluetoothEnabled ? "蓝牙：已开启" : "蓝牙：未开启",
+            env.InterconnectEnabled ? "互联开关：已开启" : "互联开关：未开启",
+        };
+
+        if (env.FixedItems.Count > 0)
+        {
+            lines.Add($"已自动修复：{string.Join("、", env.FixedItems)}");
+        }
+
+        lines.Add(env.AllReady ? "结论：环境就绪" : "结论：仍有未就绪项");
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string FormatNetwork(NetworkStatus network)
+    {
+        var type = string.IsNullOrWhiteSpace(network.NetworkType) ? "未知" : network.NetworkType;
+        return string.Join(
+            " · ",
+            $"网络：{type}（{(network.Connected ? "已连接" : "未连接")}）",
+            $"局域网：{(network.LanAvailable ? "可用" : "不可用")}",
+            $"热点：{(network.HotspotActive ? "已开启" : "未开启")}");
+    }
+
+    /// <summary>同意互联隐私协议（<c>acceptPrivacyConsent</c>）。</summary>
+    private async Task AcceptPrivacyAsync()
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null)
+        {
+            PrivacyText = AppServices.Interconnect.LastError ?? "未连接原生宿主，无法提交";
+            return;
+        }
+
+        try
+        {
+            var result = await client.AcceptPrivacyConsentAsync().ConfigureAwait(true);
+            if (result.Accepted)
+            {
+                PrivacyConsentAccepted = true;
+                PrivacyText = $"已同意（{DateTime.Now:HH:mm:ss} 原生已受理）";
+            }
+            else
+            {
+                PrivacyText = $"原生拒绝：{result.Reason ?? "未给出原因"}";
+            }
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            PrivacyText = $"提交失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>撤回互联隐私协议（界面上先弹确认框，再调这里）。</summary>
+    public async Task WithdrawPrivacyAsync()
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null)
+        {
+            PrivacyText = AppServices.Interconnect.LastError ?? "未连接原生宿主，无法撤回";
+            return;
+        }
+
+        try
+        {
+            var result = await client.WithdrawPrivacyConsentAsync().ConfigureAwait(true);
+            if (result.Accepted)
+            {
+                PrivacyConsentAccepted = false;
+                PrivacyText = $"已撤回（{DateTime.Now:HH:mm:ss} 原生已受理）";
+            }
+            else
+            {
+                PrivacyText = $"原生拒绝撤回：{result.Reason ?? "未给出原因"}";
+            }
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            PrivacyText = $"撤回失败：{ex.Message}";
+        }
+    }
+
     private Task TestNotificationAsync()
     {
         if (!AppServices.Notifications.IsAvailable)
@@ -166,6 +317,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(HostLocationText));
         OnPropertyChanged(nameof(MiServiceText));
         OnPropertyChanged(nameof(IsAvailable));
+        OnPropertyChanged(nameof(HostConnected));
     }
 
     private void ShowError(Exception ex) => StatusMessage = ex.Message;

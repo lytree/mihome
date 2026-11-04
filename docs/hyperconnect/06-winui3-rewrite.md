@@ -189,7 +189,7 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | 三（已完成） | 屏幕镜像 / 投屏画面 | `libmirror.dll` 只有 C++ 修饰名导出，改为 **HWND 宿主嵌入**：`MirrorWindowSelector` + `WindowInterop` + `MirrorWindowHost` 把 `MiScreenShare.exe` 窗口嵌进屏幕协同页；可关闭嵌入回退原生独立窗口（见 08 文档） |
 | 四（已完成） | 文件传输真实编解码 | 探针实测 `FileAdapter` 1.2.0.34 → `DeviceIdCodec` + `FileTransferCodec`：真实 `{count,transfers}` 状态、事件新字段、`accept` 字段、热点事件合成、deviceId hex 规范化；Mock 同步对齐（见 [09-file-transfer.md](09-file-transfer.md)） |
 | ~~五~~（已移除，2026-11-04） | 旧 Thrift 栈能力 | 门面、后端、Thrift 编解码与随包宿主已整栈删除，不再作为实现阶段 |
-| 六（已下线） | 最近应用接续 | 不在保留范围：屏幕协同页已移除「最近应用」卡片，`ScreenViewModel` 的 `getRecentApps/openRecentApp/disconnectRecentApp` 保留不展示 |
+| 六（已完成，2026-11-04 重新接回） | 最近应用 | 妙享桌面页「最近应用」卡片：`getRecentApps{deviceId}`（空参数实测回空，必须带 id）→ 图标裸 base64 解码 → 打开前 `checkAppIsValid`（失效回退 `openSharedDesktop`）→ `openRecentApp` / `disconnectRecentApp`；`recentAppsChanged` 按 `deviceId` 刷新；同时补齐设置页 `checkEnv` / `getNetworkStatus` 一键体检与 `acceptPrivacyConsent` / `withdrawPrivacyConsent` |
 | 七 | 托盘常驻 / 开机自启 / 单实例 | WinUI3 没有现成托盘控件，需要 `Shell_NotifyIcon` + 消息窗口；单实例用命名互斥量 |
 | 八 | 打包与自动更新 | MSIX（`WindowsPackageType=MSIX`）或 Squirrel；`AppNotificationManager` 在打包态才能用完整通知能力 |
 

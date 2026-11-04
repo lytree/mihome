@@ -37,26 +37,21 @@
         <Border Style="{StaticResource CardBorderStyle}">
             <StackPanel Spacing="8">
                 <TextBlock Style="{StaticResource CaptionStyle}" Text="隐私与通知" />
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="同意本地隐私说明" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="所有互联状态只保存在本机，不上报使用数据"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <ToggleSwitch
-                        Grid.Column="1"
-                        MinWidth="0"
-                        VerticalAlignment="Center"
-                        IsOn="{x:Bind ViewModel.PrivacyConsentAccepted, Mode=TwoWay}"
-                        OffContent=""
-                        OnContent="" />
-                </Grid>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="互联隐私协议" />
+                    <TextBlock
+                        Style="{StaticResource CaptionStyle}"
+                        Text="提交给原生宿主；连同同意状态一起保存在本机，不上报使用数据"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Command="{x:Bind ViewModel.AcceptPrivacyCommand}" Content="同意" />
+                    <Button Click="OnWithdrawPrivacyClick" Content="撤回" />
+                </StackPanel>
+                <TextBlock
+                    Style="{StaticResource CaptionStyle}"
+                    Text="{x:Bind ViewModel.PrivacyText, Mode=OneWay}"
+                    TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Command="{x:Bind ViewModel.TestNotificationCommand}" Content="发送测试通知" />
                     <TextBlock
@@ -69,12 +64,21 @@
 
         <!-- 诊断信息 -->
         <Border Style="{StaticResource CardBorderStyle}">
-            <StackPanel Spacing="6">
+            <StackPanel Spacing="8">
                 <TextBlock Style="{StaticResource CaptionStyle}" Text="诊断信息" />
                 <TextBlock Text="{x:Bind ViewModel.PlatformText}" TextWrapping="Wrap" />
                 <TextBlock
                     IsTextSelectionEnabled="True"
                     Text="{x:Bind ViewModel.LogDirectoryText}"
+                    TextWrapping="Wrap" />
+                <Button Command="{x:Bind ViewModel.RunDiagnosticsCommand}" Content="一键体检" />
+                <TextBlock
+                    IsTextSelectionEnabled="True"
+                    Text="{x:Bind ViewModel.EnvText, Mode=OneWay}"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    IsTextSelectionEnabled="True"
+                    Text="{x:Bind ViewModel.NetworkText, Mode=OneWay}"
                     TextWrapping="Wrap" />
             </StackPanel>
         </Border>

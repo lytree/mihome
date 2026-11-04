@@ -60,6 +60,9 @@ public sealed class InterconnectClient
     /// <summary>共享桌面状态变化（<c>sharedDesktopStatus</c>）。</summary>
     public event Action<SharedDesktopStatus>? SharedDesktopStatusChanged;
 
+    /// <summary>某台设备的最近应用列表变化（<c>recentAppsChanged</c>，载荷 <c>{deviceId, apps[]}</c>）。</summary>
+    public event Action<RecentAppsChange>? RecentAppsChanged;
+
     /// <summary>账号态变化（<c>accountChanged</c>）。</summary>
     public event Action<AccountStatus>? AccountChanged;
 
@@ -117,6 +120,39 @@ public sealed class InterconnectClient
     public async Task<AccountStatus> GetAccountStatusAsync(CancellationToken cancellationToken = default)
         => AccountStatus.FromJson(
             await CallAsync(InterconnectMethods.GetAccountStatus, null, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>
+    /// 同意互联隐私协议。HC 自己的载荷是 <c>{reason,source,requestedAt}</c>，
+    /// 只在明确拒绝时回 <c>accepted:false</c>。
+    /// </summary>
+    public async Task<ConsentResult> AcceptPrivacyConsentAsync(
+        string source = "settings",
+        string reason = "user",
+        CancellationToken cancellationToken = default)
+        => ConsentResult.FromJson(
+            await CallAsync(
+                InterconnectMethods.AcceptPrivacyConsent,
+                ConsentPayload(source, reason),
+                cancellationToken).ConfigureAwait(false));
+
+    /// <summary>撤回互联隐私协议（撤回后原生停止互联数据处理）。</summary>
+    public async Task<ConsentResult> WithdrawPrivacyConsentAsync(
+        string source = "settings",
+        string reason = "user",
+        CancellationToken cancellationToken = default)
+        => ConsentResult.FromJson(
+            await CallAsync(
+                InterconnectMethods.WithdrawPrivacyConsent,
+                ConsentPayload(source, reason),
+                cancellationToken).ConfigureAwait(false));
+
+    private static JsonObject ConsentPayload(string source, string reason)
+        => new()
+        {
+            ["reason"] = reason,
+            ["source"] = source,
+            ["requestedAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
 
     public async Task<IReadOnlyList<InterconnectDevice>> ListDevicesAsync(
         CancellationToken cancellationToken = default)
@@ -406,8 +442,9 @@ public sealed class InterconnectClient
         return CommandReceiptAsync(InterconnectMethods.SetFeatureSetting, payload, cancellationToken);
     }
 
-    public async Task<JsonNode?> GetNetworkStatusAsync(CancellationToken cancellationToken = default)
-        => await CallAsync(InterconnectMethods.GetNetworkStatus, null, cancellationToken).ConfigureAwait(false);
+    public async Task<NetworkStatus> GetNetworkStatusAsync(CancellationToken cancellationToken = default)
+        => NetworkStatus.FromJson(
+            await CallAsync(InterconnectMethods.GetNetworkStatus, null, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// 打开原生面板。
@@ -436,8 +473,10 @@ public sealed class InterconnectClient
         => await TryCallAsync(InterconnectMethods.GetPrivateNetworkStatus, null, cancellationToken)
             .ConfigureAwait(false);
 
-    public async Task<JsonNode?> CheckEnvAsync(CancellationToken cancellationToken = default)
-        => await CallAsync(InterconnectMethods.CheckEnv, null, cancellationToken).ConfigureAwait(false);
+    /// <summary>环境自检（HC <c>checkEnv</c>）：账号 / Wi-Fi / 蓝牙 / 互联开关四项。</summary>
+    public async Task<CheckEnvStatus> CheckEnvAsync(CancellationToken cancellationToken = default)
+        => CheckEnvStatus.FromJson(
+            await CallAsync(InterconnectMethods.CheckEnv, null, cancellationToken).ConfigureAwait(false));
 
     public async Task<JsonNode?> GetHotspotAutoConnectEligibilityAsync(
         CancellationToken cancellationToken = default)
@@ -470,10 +509,45 @@ public sealed class InterconnectClient
             new JsonObject { ["enabled"] = enabled },
             cancellationToken).ConfigureAwait(false);
 
-    public async Task<IReadOnlyList<string>> GetRecentAppsAsync(CancellationToken cancellationToken = default)
-        => JsonHelpers.StringList(
-            (await CallAsync(InterconnectMethods.GetRecentApps, null, cancellationToken).ConfigureAwait(false))
-            ?["apps"]);
+    /// <summary>
+    /// 某台设备的最近应用（HC <c>getRecentApps{deviceId}</c>）。
+    /// <para>
+    /// 实测（2026-11-04，宿主 1.0.0.100）：**必须带 <c>deviceId</c>**，空参数一律回 <c>{apps:[]}</c>；
+    /// 返回条目形状 <c>{id,name,packageName,iconUrl}</c>，其中 <c>iconUrl</c> 是裸 base64 PNG。
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<RecentApp>> GetRecentAppsAsync(
+        string? deviceId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var parameters = new JsonObject();
+        var normalized = DeviceIdCodec.Normalize(deviceId);
+        if (!string.IsNullOrWhiteSpace(normalized))
+        {
+            parameters["deviceId"] = normalized;
+        }
+
+        return RecentApp.ListFromJson(
+            await CallAsync(InterconnectMethods.GetRecentApps, parameters, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>判断某台设备上的应用是否还能接续（HC <c>checkAppIsValid{deviceId,appId}</c> → <c>{valid}</c>）。</summary>
+    public async Task<bool> CheckAppIsValidAsync(
+        string deviceId,
+        string appId,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = new JsonObject
+        {
+            ["deviceId"] = DeviceIdCodec.Normalize(deviceId) ?? deviceId,
+            ["appId"] = appId,
+        };
+
+        var result = await CallAsync(InterconnectMethods.CheckAppIsValid, payload, cancellationToken)
+            .ConfigureAwait(false);
+
+        return result?["valid"] is { } valid && JsonHelpers.Bool(valid);
+    }
 
     public Task<NativeReceipt> OpenRecentAppAsync(
         string deviceId,
@@ -539,6 +613,10 @@ public sealed class InterconnectClient
 
             case InterconnectEvents.SharedDesktopStatus:
                 SharedDesktopStatusChanged?.Invoke(SharedDesktopStatus.FromJson(payload));
+                return;
+
+            case InterconnectEvents.RecentAppsChanged:
+                RecentAppsChanged?.Invoke(RecentAppsChange.FromJson(payload));
                 return;
 
             case InterconnectEvents.AccountChanged:
