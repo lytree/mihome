@@ -4,10 +4,9 @@ using System.Text;
 namespace MiHome.Interconnect.Protocol;
 
 /// <summary>
-/// HyperConnect 互联 RPC 协议常量（主口径）。
+/// HyperConnect 互联 RPC 协议常量（唯一后端）。
 /// <para>
-/// 以 HC 协议为准（<c>docs/hyperconnect/03-interconnect-rpc.md</c>）；MiSmartShare 仅作补充后端，
-/// 不在此处定义任何 <c>smartshare.*</c> 语义。
+/// 以 HC 协议为准（<c>docs/hyperconnect/03-interconnect-rpc.md</c>）。
 /// </para>
 /// </summary>
 public static class InterconnectProtocol
@@ -95,8 +94,6 @@ public static class InterconnectMethods
     public const string RequestHotspot = "interconnect.requestHotspot";
     public const string DisconnectHotspot = "interconnect.disconnectHotspot";
     public const string EnableHotspotAutoConnect = "interconnect.enableHotspotAutoConnect";
-    public const string RingDevice = "interconnect.ringDevice";
-    public const string StopRing = "interconnect.stopRing";
 
     // task
     public const string CheckUpdate = "interconnect.checkUpdate";

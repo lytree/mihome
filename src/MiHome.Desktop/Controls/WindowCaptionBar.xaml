@@ -219,7 +219,7 @@
                         <Flyout x:Name="AccountFlyout" Placement="BottomEdgeAlignedRight">
                             <StackPanel Width="272" Spacing="12">
                                 <!--
-                                  用户信息卡（对齐电脑管家设置里的账号卡）：
+                                  用户信息卡（账号卡）：
                                   大头像 + 昵称 + 完整账号 ID，右侧「…」菜单放账号设置 / 退出登录。
                                 -->
                                 <Grid ColumnSpacing="12">
@@ -293,7 +293,7 @@
                         Width="24"
                         Height="24"
                         VerticalAlignment="Center">
-                        <!-- 未登录：灰点 + 「未登录」；已登录：只留圆形头像（对应电脑管家右上角） -->
+                        <!-- 未登录：灰点 + 「未登录」；已登录：只留圆形头像 -->
                         <Ellipse
                             x:Name="SignedOutDot"
                             Width="8"

@@ -30,22 +30,8 @@ var runtime = Argument("runtime", "win-x64");
 var appVersion = Argument("app-version", string.Empty);
 // 产物目录可改：发布流水线把 nupkg 直接打进 dist/
 var artifacts = Argument("artifacts", "./artifacts");
-// MiSmartShare 原生宿主的来源目录；默认取本地逆向资料 _re（不入库），CI 上没有时会跳过随包
-var smartShareSource = Argument("smartshare-source", string.Empty);
-// 发布包是否随包 MiSmartShare 原生宿主：2026-11-04 起默认 false（HC 主路径独立运行）
-var bundleSmartShare = Argument("bundle-smartshare", false);
 
 var solution = "./MiHome.sln";
-
-// MiSmartShare 原生宿主源目录（可被 --smartshare-source 覆盖）；返回绝对路径，
-// MSBuild 的 Exists() 是相对项目目录解析的，传相对路径会找不到
-string SmartShareSourceDir()
-{
-    var dir = string.IsNullOrWhiteSpace(smartShareSource)
-        ? System.IO.Path.Combine("_re", "XiaomiPCManager", "6.0.0.39", "MiSmartShare")
-        : smartShareSource;
-    return System.IO.Path.GetFullPath(dir);
-}
 
 // net10.0-windows + XAML 编译器只在 Windows 上有，桌面端（含设备互联分区）也不在 sln 里
 var windowsOnlyProjects = new Dictionary<string, string>
@@ -66,16 +52,13 @@ string? VersionArg() => string.IsNullOrWhiteSpace(appVersion) ? null : appVersio
 ProcessArgumentBuilder WithVersion(ProcessArgumentBuilder args)
     => VersionArg() is { } v ? args.Append($"-p:Version={v}") : args;
 
-string WindowsReadmeText(string version, bool withSmartShare) => string.Join(Environment.NewLine, new[]
+string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new[]
 {
     $"MiHome.NET Windows 完整运行包 {version}",
     "",
     "目录说明：",
     "- cli/                    命令行 mihome（自包含单文件，win-x64）",
     "- desktop/                桌面端 mihome-desktop（WinUI 3）",
-    withSmartShare
-        ? "- desktop/smartshare/     小米互传原生宿主（MiSmartShareHost.exe 及其依赖）"
-        : "- desktop/                不含 smartshare/：默认发布包不随包 MiSmartShare 原生宿主",
     "- mihome.cmd              命令行启动脚本（参数原样透传）",
     "- Start-MiHomeDesktop.cmd 桌面端启动脚本",
     "",
@@ -84,15 +67,10 @@ string WindowsReadmeText(string version, bool withSmartShare) => string.Join(Env
     "- .NET 10 桌面运行时",
     "- Windows App Runtime 2.6",
     "",
-    "设备互联 / 妙享桌面 / 屏幕镜像 / Miracast：",
-    "- 主路径是「小米互联服务 HyperConnect」原生宿主 MiPcContinuity.exe：应用启动后自动探测并握手，",
-    "  小米互传、妙享桌面、设备互联、跨设备剪贴板不依赖其它组件；",
-    withSmartShare
-        ? "- 本包额外随包 desktop/smartshare/ 的 MiSmartShareHost.exe，屏幕镜像 / 键鼠共享的 padshare 通道可直接使用；"
-        : "- 本包不含 desktop/smartshare/（MiSmartShareHost.exe）：屏幕镜像与键鼠共享（padshare 通道）显示「不可用」提示；",
-    withSmartShare
-        ? "- 没装小米电脑管家时也能走随包宿主。"
-        : "- 其 Thrift 通道缺失时不回退进程内服务；装了小米电脑管家时仍可运行时走它的 LaunchHosts。",
+    "设备互联 / 妙享桌面：",
+    "- 唯一依赖是「小米互联服务 HyperConnect」原生宿主 MiPcContinuity.exe：应用启动后自动探测并握手，",
+    "  小米互传、妙享桌面、设备互联、跨设备剪贴板都走它的 JSON-RPC；",
+    "- 找不到原生宿主时界面保持未连接并显示原因，不回退进程内演示数据。",
 });
 
 Task("Info")
@@ -211,17 +189,12 @@ Task("PublishDesktop")
     .Does(() =>
     {
         var output = $"{artifacts}/publish/desktop";
-        // 默认不随包 MiSmartShare：只有 --bundle-smartshare=true 时才把源目录传给 csproj
-        var smartShareArg = bundleSmartShare
-            ? $"-p:MiHomeBundleSmartShare=true -p:MiHomeSmartShareSourceDir=\"{SmartShareSourceDir()}\""
-            : "-p:MiHomeBundleSmartShare=false";
         DotNetPublish("src/MiHome.Desktop/MiHome.Desktop.csproj", new DotNetPublishSettings
         {
             Configuration = configuration,
             Runtime = "win-x64",
             OutputDirectory = output,
-            // MiSmartShare 原生宿主随包（csproj 的 _CopySmartShareRuntime 目标；默认关闭）
-            ArgumentCustomization = args => WithVersion(args).Append(smartShareArg),
+            ArgumentCustomization = args => WithVersion(args),
         });
 
         // 发布清单必须带 WinUI 松散资源：缺 App.xbf / 页面 xbf 时启动会在 Microsoft.UI.Xaml.dll 里 0xC000027B
@@ -242,37 +215,6 @@ Task("PublishDesktop")
         {
             throw new CakeException(
                 $"桌面端发布产物不完整，缺少：{string.Join(", ", missing)}（目录 {output}）");
-        }
-
-        // MiSmartShare 原生宿主：默认不随包（HC 主路径独立运行）；
-        // --bundle-smartshare=true 时才要求源目录在、复制成功。
-        var hostPath = System.IO.Path.Combine(output, "smartshare", "MiSmartShareHost.exe");
-        if (bundleSmartShare)
-        {
-            if (FileExists(hostPath))
-            {
-                Information($"MiSmartShare 原生宿主已随包：{hostPath}");
-            }
-            else if (!DirectoryExists(SmartShareSourceDir()))
-            {
-                Warning(
-                    $"未随包 MiSmartShare 原生文件（源目录不存在：{SmartShareSourceDir()}）：" +
-                    "未装小米电脑管家时屏幕镜像 / 键鼠共享不可用（不回退进程内服务）。");
-            }
-            else
-            {
-                throw new CakeException(
-                    $"MiSmartShare 原生宿主复制失败：{hostPath} 不存在（源目录 {SmartShareSourceDir()}）。");
-            }
-        }
-        else if (DirectoryExists(System.IO.Path.Combine(output, "smartshare")))
-        {
-            throw new CakeException(
-                $"默认不随包 MiSmartShare，但产物里仍有 smartshare/：{System.IO.Path.Combine(output, "smartshare")}");
-        }
-        else
-        {
-            Information("MiSmartShare 不随包（默认）：产物无 smartshare/，HC 主路径独立运行。");
         }
 
         Information($"桌面端产物：{output}");
@@ -304,7 +246,7 @@ Task("PublishWindows")
         CopyFile("LICENSE", $"{output}/LICENSE");
         System.IO.File.WriteAllText(
             System.IO.Path.Combine(output, "README-WINDOWS.txt"),
-            WindowsReadmeText(displayVersion, bundleSmartShare));
+            WindowsReadmeText(displayVersion));
 
         System.IO.File.WriteAllText(
             System.IO.Path.Combine(output, "Start-MiHomeDesktop.cmd"),

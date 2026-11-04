@@ -7,8 +7,8 @@ namespace MiHome.Desktop.Services;
 /// 跨设备剪贴板开关（HC 侧只做「控制 + 观测」）。
 /// <para>
 /// 链路固定为：能力位校验 → <c>setFeatureSetting{key,value}</c> → <c>getFeatureSettings</c> 回读 →
-/// 状态落盘；UI 的开关与全局热键都走这里，不各自实现一套。剪贴板**内容**同步由原生
-/// <c>MiSmartShareDLL.dll</c> / <c>dist_clipboard.dll</c> 负责，本层不监听剪贴板、不转发内容。
+/// 状态落盘；UI 的开关与全局热键都走这里，不各自实现一套。剪贴板**内容**同步由原生宿主负责，
+/// 本层不监听剪贴板、不转发内容，也不维护条目历史。
 /// </para>
 /// <para>
 /// 是否「生效」只认原生回读值 + 当前目标设备的能力位 / 在线状态：回读为开启但设备离线或

@@ -1,6 +1,5 @@
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
-using MiHome.Interconnect.SmartShare;
 
 namespace MiHome.Desktop.Services;
 
@@ -68,8 +67,8 @@ public sealed class NotificationService : IDisposable
         }
 
         var body = string.IsNullOrEmpty(fileName)
-            ? $"{deviceName} 的文件传输已完成（{SmartShareTransferSize.Format(totalBytes)}）。"
-            : $"{fileName} 已从 {deviceName} 接收完成（{SmartShareTransferSize.Format(totalBytes)}）。";
+            ? $"{deviceName} 的文件传输已完成（{FormatSize(totalBytes)}）。"
+            : $"{fileName} 已从 {deviceName} 接收完成（{FormatSize(totalBytes)}）。";
 
         Show("传输完成", body, "transfer-completed");
     }
@@ -103,7 +102,7 @@ public sealed class NotificationService : IDisposable
                 .BuildNotification();
 
             notification.Tag = tag;
-            notification.Group = "smartshare";
+            notification.Group = "interconnect";
             AppNotificationManager.Default.Show(notification);
         }
         catch (Exception ex)
@@ -129,5 +128,24 @@ public sealed class NotificationService : IDisposable
         }
 
         _registered = false;
+    }
+
+    /// <summary>字节数格式化（B / KB / MB / GB，保留 1 位小数）。</summary>
+    private static string FormatSize(long bytes)
+    {
+        var value = Math.Max(bytes, 0);
+        if (value < 1024)
+        {
+            return $"{value} B";
+        }
+
+        var kilobytes = value / 1024d;
+        if (kilobytes < 1024)
+        {
+            return $"{kilobytes:0.#} KB";
+        }
+
+        var megabytes = kilobytes / 1024d;
+        return megabytes < 1024 ? $"{megabytes:0.#} MB" : $"{megabytes / 1024d:0.#} GB";
     }
 }

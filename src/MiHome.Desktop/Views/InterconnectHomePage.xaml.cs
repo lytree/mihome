@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Input;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>首页：本机名 + 两张功能卡片（复刻电脑管家首页，去掉换机助手/扫描/充电/加速/驱动管理）。</summary>
+/// <summary>首页：本机名 + 两张功能卡片（只保留互联相关入口）。</summary>
 public sealed partial class InterconnectHomePage : Page
 {
     public InterconnectHomePage()

@@ -2,7 +2,6 @@ using Microsoft.UI.Dispatching;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
 using MiHome.Interconnect.Hosting;
-using MiHome.Interconnect.SmartShare;
 
 namespace MiHome.Desktop.Services;
 
@@ -11,8 +10,7 @@ namespace MiHome.Desktop.Services;
 /// </summary>
 /// <remarks>
 /// 合并后应用有两个组合根，边界固定：设备控制域走 <c>App.Current</c>（Hub / 定时 / 托盘 / 挂件），
-/// 互联域走这里。互联的主实现线是 HyperConnect（<see cref="InterconnectSession"/>，JSON-RPC + 命名管道），
-/// 电脑管家的 SmartShare Thrift（<see cref="SmartShareSession"/>）只在 HC 未覆盖的能力上做补充。
+/// 互联域走这里。互联只依赖 HyperConnect（<see cref="InterconnectSession"/>，JSON-RPC + 命名管道）。
 /// 本类的实例由 <c>App.OnLaunched</c> 通过
 /// <see cref="Initialize"/> 注入，不再在静态构造期自建设置，避免「静态初始化早于 App 就绪」的时序问题。
 /// </remarks>
@@ -21,7 +19,6 @@ public static class AppServices
     private static SettingsService? _settings;
     private static NotificationService? _notifications;
     private static InterconnectSession? _interconnect;
-    private static SmartShareSession? _smartShare;
     private static MiServiceAccountBridge? _accounts;
     private static ClipboardSyncService? _clipboard;
     private static ClipboardHotkeyService? _clipboardHotkeys;
@@ -36,10 +33,6 @@ public static class AppServices
 
     /// <summary>HyperConnect 互联会话（主口径：HC JSON-RPC；找不到原生宿主时保持未连接）。</summary>
     public static InterconnectSession Interconnect => _interconnect
-        ?? throw new InvalidOperationException("AppServices 尚未初始化");
-
-    /// <summary>电脑管家（Thrift / SmartShare）互联会话：仅补充 HC 未覆盖的能力。</summary>
-    public static SmartShareSession SmartShare => _smartShare
         ?? throw new InvalidOperationException("AppServices 尚未初始化");
 
     /// <summary>
@@ -72,7 +65,6 @@ public static class AppServices
         _settings = new SettingsService(appSettings);
         _notifications = new NotificationService(_settings);
         _interconnect = new InterconnectSession(_settings);
-        _smartShare = new SmartShareSession(_settings);
         _accounts = new MiServiceAccountBridge(new MiServicePipeClient());
         _clipboard = new ClipboardSyncService(_interconnect, _settings);
         _clipboardHotkeys = new ClipboardHotkeyService();
@@ -107,29 +99,9 @@ public static class AppServices
 
         // 账号态以 HC 为准，连上后立即对齐一次。
         await RefreshInterconnectAccountAsync().ConfigureAwait(false);
-
-        // 电脑管家 / MiSmartShare 只是补充通道：后台初始化，不阻塞启动，失败也不影响 HC。
-        _ = InitializeSmartShareInBackgroundAsync();
     }
 
-    /// <summary>后台初始化补充通道（电脑管家 Thrift / 随包 MiSmartShareHost），不参与启动等待。</summary>
-    private static async Task InitializeSmartShareInBackgroundAsync()
-    {
-        try
-        {
-            await SmartShare.InitializeAsync().ConfigureAwait(false);
-            AppLog.Write($"电脑管家补充通道：{SmartShare.StatusText}");
-
-            // HC 没给出账号态时（未连接 / 方法缺失）才轮到补充通道补一次。
-            await RefreshInterconnectAccountAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"电脑管家补充通道初始化失败（不影响 HC）：{ex.Message}");
-        }
-    }
-
-    /// <summary>回收互联侧资源（会话、账号通道、电脑管家后端、通知注册）。</summary>
+    /// <summary>回收互联侧资源（会话、账号通道、通知注册）。</summary>
     public static async Task ShutdownAsync()
     {
         if (_accounts is not null)
@@ -141,7 +113,6 @@ public static class AppServices
         }
 
         await Interconnect.DisposeAsync().ConfigureAwait(false);
-        await SmartShare.DisposeAsync().ConfigureAwait(false);
         _clipboardHotkeys?.Dispose();
         _clipboardHotkeys = null;
         Notifications.Dispose();
@@ -173,15 +144,13 @@ public static class AppServices
     }
 
     /// <summary>
-    /// 把互联账号态交给统一门面：主来源是 HC <c>getAccountStatus</c>，只有 HC 不可用 / 未实现时才回退
-    /// 电脑管家的 <c>getAccountLoginStatus</c>。HC 返回 <c>loggedIn=false</c> 也照实上报，
-    /// 它只代表账号态，不拿来解释「设备列表为空」。
+    /// 把互联账号态交给统一门面：只读 HC <c>getAccountStatus</c>；方法缺失或读取失败只写日志，
+    /// 不臆测登录态。HC 返回 <c>loggedIn=false</c> 照实上报，它只代表账号态，不拿来解释「设备列表为空」。
     /// </summary>
     private static async Task RefreshInterconnectAccountAsync()
     {
         try
         {
-            var hyperConnectAccountAvailable = false;
             bool? loggedIn = null;
 
             if (Interconnect.IsConnected && Interconnect.Client is { } client)
@@ -189,31 +158,16 @@ public static class AppServices
                 try
                 {
                     var status = await client.GetAccountStatusAsync().ConfigureAwait(false);
-                    hyperConnectAccountAvailable = true;
                     loggedIn = status.LoggedIn;
                     AppLog.Write($"HC 账号态：loggedIn={status.LoggedIn}，source={status.Source}");
                 }
                 catch (Exception ex) when (ex is InterconnectException { Code: InterconnectErrors.MethodNotFound })
                 {
-                    AppLog.Write("HC 未实现 getAccountStatus（-32601），账号态改用补充通道");
+                    AppLog.Write("HC 未实现 getAccountStatus（-32601），账号态保持未知");
                 }
                 catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
                 {
-                    AppLog.Warn($"读取 HC 账号态失败，账号态改用补充通道：{ex.Message}");
-                }
-            }
-
-            var source = BackendPriority.PickAccountSource(
-                hyperConnectConnected: Interconnect.IsConnected,
-                hyperConnectAccountAvailable: hyperConnectAccountAvailable,
-                smartShareReady: SmartShare.Gateway is not null);
-
-            if (loggedIn is null && source == BackendPriority.AccountSource.SmartShare)
-            {
-                var gateway = SmartShare.Gateway;
-                if (gateway is not null)
-                {
-                    loggedIn = await gateway.GetAccountLoginStatusAsync().ConfigureAwait(false);
+                    AppLog.Warn($"读取 HC 账号态失败：{ex.Message}");
                 }
             }
 

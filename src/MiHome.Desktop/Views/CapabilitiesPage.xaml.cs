@@ -1,12 +1,11 @@
 using MiHome.Desktop.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Navigation;
 
 namespace MiHome.Desktop.Views;
 
 /// <summary>
-/// 电脑管家能力页：按导航参数在同一页面内切换「键鼠共享 / 跨设备剪贴板」两个分区。
+/// 跨设备剪贴板页：HC <c>setFeatureSetting</c> 开关 + 生效状态 + 全局热键 + 托盘入口。
 /// </summary>
 public sealed partial class CapabilitiesPage : Page
 {
@@ -15,34 +14,9 @@ public sealed partial class CapabilitiesPage : Page
         InitializeComponent();
         ViewModel = new CapabilitiesViewModel();
         Unloaded += OnUnloaded;
-        _ = ViewModel.RefreshAsync();
     }
 
     public CapabilitiesViewModel ViewModel { get; }
-
-    /// <summary>导航参数为功能分区：keyboard / clipboard。</summary>
-    protected override void OnNavigatedTo(NavigationEventArgs e)
-    {
-        base.OnNavigatedTo(e);
-        var section = e.Parameter as string ?? "keyboard";
-        ViewModel.SetSection(section);
-        ApplySectionIcon(section);
-    }
-
-    /// <summary>侧栏在同一页面内切换分区时由 MainWindow 直接调用。</summary>
-    public void ShowSection(string section)
-    {
-        ViewModel.SetSection(section);
-        ApplySectionIcon(section);
-    }
-
-    /// <summary>页头图标跟随分区（Segoe Fluent Icons 字形）。</summary>
-    private void ApplySectionIcon(string section)
-        => SectionIcon.Glyph = section switch
-        {
-            "clipboard" => "\uE8BD",
-            _ => "\uE765",
-        };
 
     private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Detach();
 }

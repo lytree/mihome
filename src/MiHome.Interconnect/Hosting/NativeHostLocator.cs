@@ -55,12 +55,6 @@ public static class NativeHostLocator
             return registry;
         }
 
-        var installPath = FromInstallPath();
-        if (installPath is not null)
-        {
-            return installPath;
-        }
-
         foreach (var (root, source) in StandardRoots(extraRoots))
         {
             var found = LocateUnderRoot(root, source);
@@ -87,7 +81,7 @@ public static class NativeHostLocator
             return new NativeHostLocation(direct, source);
         }
 
-        // 电脑管家安装目录通常是 <root>\HyperConnect\<版本>\resources\...
+        // HC 的标准布局是 <root>\HyperConnect\<版本>\resources\...
         var hyperConnect = Path.Combine(root, "HyperConnect");
         if (Directory.Exists(hyperConnect))
         {
@@ -191,59 +185,6 @@ public static class NativeHostLocator
         catch
         {
             return null;
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// 注册表 <c>InstallPath</c>（电脑管家版本目录）：从安装目录向上最多 3 层找 <c>HyperConnect\&lt;版本&gt;</c>。
-    /// </summary>
-    private static NativeHostLocation? FromInstallPath()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return null;
-        }
-
-        const string subKey = @"SOFTWARE\Timi Personal Computing\Update\Clients\XiaomiPCManager";
-        string? installPath = null;
-        try
-        {
-            foreach (var hive in new[] { Registry.LocalMachine, Registry.CurrentUser })
-            {
-                using var key = hive.OpenSubKey(subKey);
-                installPath = key?.GetValue("InstallPath") as string;
-                if (!string.IsNullOrWhiteSpace(installPath))
-                {
-                    break;
-                }
-            }
-        }
-        catch
-        {
-            return null;
-        }
-
-        if (string.IsNullOrWhiteSpace(installPath))
-        {
-            return null;
-        }
-
-        DirectoryInfo? current = new(installPath.Trim().Trim('"'));
-        for (var depth = 0; depth <= 3 && current is not null; depth++, current = current.Parent)
-        {
-            var hyperConnect = Path.Combine(current.FullName, "HyperConnect");
-            if (!Directory.Exists(hyperConnect))
-            {
-                continue;
-            }
-
-            var found = LocateVersionDirectories(hyperConnect, "注册表 InstallPath\\HyperConnect");
-            if (found is not null)
-            {
-                return found;
-            }
         }
 
         return null;

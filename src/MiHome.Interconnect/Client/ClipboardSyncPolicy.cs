@@ -3,8 +3,7 @@ using MiHome.Interconnect;
 namespace MiHome.Interconnect.Client;
 
 /// <summary>
-/// 跨设备剪贴板开关的判定（HC 侧只负责「控制 + 观测」，内容同步由原生
-/// <c>MiSmartShareDLL.dll</c> / <c>dist_clipboard.dll</c> 完成）。
+/// 跨设备剪贴板开关的判定（HC 侧只负责「控制 + 观测」，剪贴板内容的真正收发由原生宿主完成）。
 /// <para>
 /// 这里集中放纯逻辑，桌面端的开关链路与测试都走同一份判定，避免 UI 与协议层各写一套。
 /// </para>

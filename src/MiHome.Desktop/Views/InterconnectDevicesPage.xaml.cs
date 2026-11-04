@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>「设备互联」页：左侧设备面板 + 右侧能力卡片（复刻电脑管家互联页）。</summary>
+/// <summary>「设备互联」页：左侧设备面板 + 右侧能力卡片。</summary>
 public sealed partial class InterconnectDevicesPage : Page
 {
     public InterconnectDevicesPage()

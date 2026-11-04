@@ -189,39 +189,11 @@ public sealed class SettingsService
         set => Update(d => d.MirrorAudioOutput = value);
     }
 
-    /// <summary>键鼠共享页：屏幕边缘快捷连接。</summary>
-    public bool KeyboardEdgeQuickConnect
-    {
-        get => Data.KeyboardEdgeQuickConnect;
-        set => Update(d => d.KeyboardEdgeQuickConnect = value);
-    }
-
-    /// <summary>键鼠共享页：跨屏布局（0 左 / 1 右 / 2 上 / 3 下）。</summary>
-    public int KeyboardPadLayout
-    {
-        get => Data.KeyboardPadLayout;
-        set => Update(d => d.KeyboardPadLayout = value);
-    }
-
     /// <summary>跨设备剪贴板：上次由原生回读确认的状态（含目标设备）。</summary>
     public ClipboardSyncState ClipboardSync
     {
         get => ClipboardSyncState.FromJson(Data.ClipboardSyncStateJson);
         set => Update(d => d.ClipboardSyncStateJson = value.ToJson());
-    }
-
-    /// <summary>跨设备剪贴板页：显示托盘图标。</summary>
-    public bool ClipboardTrayIcon
-    {
-        get => Data.ClipboardTrayIcon;
-        set => Update(d => d.ClipboardTrayIcon = value);
-    }
-
-    /// <summary>跨设备剪贴板页：打开剪贴板快捷键。</summary>
-    public string ClipboardShortcut
-    {
-        get => Data.ClipboardShortcut;
-        set => Update(d => d.ClipboardShortcut = value);
     }
 
     /// <summary>跨设备剪贴板：同步开关的全局热键（本机注册）。</summary>

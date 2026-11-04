@@ -102,7 +102,7 @@ public sealed partial class MainWindow : Window
         string? detail = null;
         if (signedIn)
         {
-            // 用户信息面板里显示完整数字 userId（对照电脑管家账号卡），提示气泡里也只写这一份
+            // 用户信息面板里显示完整数字 userId，提示气泡里也只写这一份
             var userId = hub.Api.AuthData.UserId;
             hint = userId is { Length: > 0 }
                 ? $"米家账号已登录（ID {userId}），点击打开账号面板"

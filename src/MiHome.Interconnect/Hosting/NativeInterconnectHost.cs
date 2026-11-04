@@ -30,7 +30,6 @@ public sealed record NativeInterconnectHostOptions
 /// <summary>
 /// HC 原生宿主接入：C# 作 JSON-RPC 服务端，拉起 <c>MiPcContinuity.exe</c>，
 /// 等原生以 <c>continuity-runtime</c> 完成握手后即可反向调用 <c>interconnect.*</c>。
-/// <para>MiSmartShare 只作补充后端，不在这里参与协议定义。</para>
 /// </summary>
 public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposable
 {

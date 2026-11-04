@@ -1,5 +1,9 @@
 # 06 · WinUI3 重写方案
 
+> **2026-11-04 口径更新**：电脑管家 `MiSmartShareHost` / Thrift 门面 / 随包宿主已整栈移除。
+> 本文中出现的 `SmartShareGateway`、`SmartShareSession`、`MockSmartShareHost`、`--bundle-smartshare`
+> 等代码引用均为**历史记录**，不再存在于仓库；当前只依赖 HyperConnect。
+
 把 `C:\Program Files\MI\HyperConnect\2.0.3.566` 里「设备互联」这一层用 C# / WinUI3 重写，
 落地在 `MiHome.sln` 的同仓新项目里。本文件记录**重写边界、模块映射、语义移植点、已实现范围与后续阶段**。
 

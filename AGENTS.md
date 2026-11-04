@@ -29,17 +29,14 @@
 
 ### 属于设备互联（可以做）
 
-互联侧只保留 **6 项**能力（2026-11-04 收敛，屏幕扩展整项移出；超出这 6 项的一律不实现，见下方「不属于两条产品线」表）：
+互联侧只保留 **4 项**能力（2026-11-04 收敛：屏幕镜像、键鼠共享随电脑管家整栈移除；超出这 4 项的一律不实现，见下方「不属于两条产品线」表）：
 
 1. **小米互传**：文件 / 图片互传、发送（选择器与拖拽）、接收确认、取消、进度与传输列表、热点直连
 2. **妙享桌面**：打开 / 激活 / 断开、返回键、控制栏、画面宿主嵌入
-3. **设备互联**：设备列表、扫码添加、切换 / 移除 / 响铃、能力位、设为常用
-4. **屏幕镜像**：平板镜像开始 / 停止、镜像控制栏与比例
-5. **键鼠共享**：边缘触发连接、接管确认
-6. **跨设备剪切板**：开关、托盘图标、快捷键、条目粘贴链
+3. **设备互联**：设备列表、扫码添加、切换 / 移除、能力位、设为常用
+4. **跨设备剪贴板**：开关、托盘图标、快捷键、原生回读状态
 
-- 支撑上述能力的协议与结构：帧编解码、JSON-RPC 服务端 / 客户端、电脑管家 Thrift 门面、
-  原生宿主拉起与定位、进程内 Mock 宿主、设备历史、进度归一化
+- 支撑上述能力的协议与结构：帧编解码、JSON-RPC 服务端 / 客户端、原生宿主拉起与定位、设备历史、进度归一化
 
 ### 属于米家设备控制（可以做）
 
@@ -65,30 +62,28 @@
 | 独立浮层窗口 | 桌面挂件与托盘快捷面板（2026-11-02 合并回主窗口：浮层置顶会压住主窗口内容，且要额外维护定位 / 透明度 / 置顶三套逻辑） |
 | 本地 Web 控制台 | `MiHome.Web`（2026-11-02 移除）：手机 / 浏览器远程访问的场景已取消，控制入口只保留 CLI、MCP 与桌面端 |
 | 屏幕扩展（2026-11-04 移除） | **驱动层风险判断在前**：屏幕扩展要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，本项目不承担这类风险，暂不考虑；**技术事实在后**：HC 自身只有 `openNativePanel{panel:"padExtension"}` 未实现桩，真实落地要由电脑管家安装驱动。逆向证据保留在 [docs/xiaomipcmanager/08-v1-v2-execution-report.md](docs/xiaomipcmanager/08-v1-v2-execution-report.md) §8.2 |
-| 互联 6 项之外的 9 项（2026-11-03 收敛 8 项 + 2026-11-04 移出屏幕扩展） | 平板协同、应用接续、通知镜像、跨设备低电量提醒、耳机与通话协作、NFC、分布式相机、SMB 远程文件管理、**屏幕扩展**：前 8 项在 6.0.0.39 / 2.0.3.566 上或整族移除（`Earphone` 462→0、`Telephone` 71→0、`NfcShare` 41→0、`CameraCoop` 40→0、`Samba` 7→0），或仅剩符号残留（`PadShare` 210→12、`PadCoop` 116→5），没有可交付契约；屏幕扩展见上一行与 [docs/micontinuity/01-features.md](docs/micontinuity/01-features.md) §1.1 **D. 明确不做** |
+| 互联 4 项之外的 11 项（2026-11-03 收敛 8 项 + 2026-11-04 移出屏幕扩展、屏幕镜像、键鼠共享） | 平板协同、应用接续、通知镜像、跨设备低电量提醒、耳机与通话协作、NFC、分布式相机、SMB 远程文件管理、**屏幕扩展**、**屏幕镜像**、**键鼠共享**：前 8 项在 6.0.0.39 / 2.0.3.566 上或整族移除（`Earphone` 462→0、`Telephone` 71→0、`NfcShare` 41→0、`CameraCoop` 40→0、`Samba` 7→0），或仅剩符号残留（`PadShare` 210→12、`PadCoop` 116→5），没有可交付契约；**屏幕镜像 / 键鼠共享**仅由电脑管家 `MiSmartShareHost` 的 `padshare.*` 提供，HC 无独立 RPC，产品决定去除电脑管家依赖、整栈删除（2026-11-04） |
 
 ## 2. 现有「明确不做」清单（有争议时以这些为准）
 
 | 文档 | 位置 | 内容 |
 | --- | --- | --- |
-| [docs/micontinuity/01-features.md](docs/micontinuity/01-features.md) | §1.1 **D. 明确不做** | Agent 平台、系统工具、原生编解码、IoT 模块；**互联 6 项之外的 9 项**（平板协同、应用接续、通知镜像、跨设备低电量提醒、耳机与通话协作、NFC、分布式相机、SMB 远程文件管理，2026-11-03 收敛；**屏幕扩展**，2026-11-04 移出，驱动层崩溃风险优先） |
+| [docs/micontinuity/01-features.md](docs/micontinuity/01-features.md) | §1.1 **D. 明确不做** | Agent 平台、系统工具、原生编解码、IoT 模块；**互联 4 项之外的 11 项**（平板协同、应用接续、通知镜像、跨设备低电量提醒、耳机与通话协作、NFC、分布式相机、SMB 远程文件管理，2026-11-03 收敛；**屏幕扩展** 2026-11-04 移出，驱动层崩溃风险优先；**屏幕镜像、键鼠共享** 2026-11-04 随电脑管家栈整栈移除） |
 | [docs/micontinuity/05-gap-vs-pcmanager.md](docs/micontinuity/05-gap-vs-pcmanager.md) | 能力矩阵 / P3 段 | 系统工具、`onetrack`、`xpmcli` 列为「建议不做」 |
 | [docs/micontinuity/01-features.md](docs/micontinuity/01-features.md) | §1.1 **D. 明确不做**（追加项） | **屏幕扩展（2026-11-04 移出）**：驱动层风险优先——加载 / 依赖 UMDF / IddCx 虚拟显示驱动存在引发电脑崩溃（蓝屏）的风险，本项目不承担，暂不考虑；技术事实是 HC 只有 `openNativePanel{panel:"padExtension"}` 未实现桩，真实落地需电脑管家装驱动 |
-| [docs/hyperconnect/05-feature-map.md](docs/hyperconnect/05-feature-map.md) | §5.6 明确不在本次范围 | miclaw Agent、原生编解码；互联 6 项之外的 9 项（2026-11-03 收敛 8 项 + 2026-11-04 移出屏幕扩展） |
+| [docs/hyperconnect/05-feature-map.md](docs/hyperconnect/05-feature-map.md) | §5.6 明确不在本次范围 | miclaw Agent、原生编解码；互联 4 项之外的 11 项（2026-11-03 收敛 8 项 + 2026-11-04 移出屏幕扩展、屏幕镜像、键鼠共享） |
 | [docs/hyperconnect/06-winui3-rewrite.md](docs/hyperconnect/06-winui3-rewrite.md) | §1 重写边界 | 逐个 TS 模块的「重写 / 不做 / 不重写」 |
 | [docs/xiaomipcmanager/04-modules-and-ui.md](docs/xiaomipcmanager/04-modules-and-ui.md) | §4.6 | 独立进程与插件（与互联无关） |
 
 新增「不做」项时，追加到上述清单里一句话原因，而不是只写在提交说明里。
 
-> **2026-11-04 互联口径收敛（7 → 6 项）**：互联侧只保留 6 项（小米互传、妙享桌面、设备互联、屏幕镜像、键鼠共享、跨设备剪切板）。
-> **屏幕扩展**整项移出：产品判断优先——屏幕扩展要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
+> **2026-11-04 互联口径收敛（6 → 4 项）**：互联侧只保留 4 项（小米互传、妙享桌面、设备互联、跨设备剪贴板）。
+> **屏幕镜像 / 键鼠共享**整项移出：仅由电脑管家 `MiSmartShareHost` 的 `padshare.*` 提供，HC 没有独立 RPC；
+> 产品决定去除电脑管家依赖，SmartShare / Thrift 门面 / 随包原生宿主整栈删除（含 `build/smartshare-assets.proj`）。
+> **屏幕扩展**整项移出（2026-11-04，驱动层风险优先）：要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
 > 本项目不承担这类风险，暂不考虑；技术事实是 HC 自身只有 `openNativePanel{panel:"padExtension"}` 未实现桩，
-> 真实落地要由电脑管家安装驱动。相关逆向证据（驱动来源、UMDF/IddCx 模板、`MiScreenShare` 产物）保留，
+> 真实落地要由电脑管家安装驱动。相关逆向证据保留，
 > 见 [docs/xiaomipcmanager/08-v1-v2-execution-report.md](docs/xiaomipcmanager/08-v1-v2-execution-report.md) §8.2。
-> 2026-11-03 收敛的 8 项（平板协同、应用接续、通知镜像、跨设备低电量提醒、耳机与通话协作、NFC、分布式相机、SMB 远程文件管理）
-> 仍不实现：在 6.0.0.39 / 2.0.3.566 上或整族移除（`Earphone` 462→0、`Telephone` 71→0、`NfcShare` 41→0、
-> `CameraCoop` 40→0、`Samba` 7→0），或仅剩符号残留（`PadShare` 210→12、`PadCoop` 116→5）。
-> 清单落在 [docs/micontinuity/01-features.md](docs/micontinuity/01-features.md) §1.1 **D. 明确不做**。
 
 ## 3. 其他硬约束（改动时会踩到）
 
@@ -113,13 +108,9 @@
   拖动区之外，所以新加的按钮放进去就能点、不必再改 `WindowChrome`。
 - **窗口默认居中打开**：落位一律走 `Services/WindowPlacement.cs`（按显示器工作区居中），
   不要依赖系统给的默认位置，也不要再加独立浮层窗口。
-- **MiSmartShare 原生宿主默认不随包（2026-11-04 产品决定）**：HyperConnect 原生宿主已是主路径，
-  发布包**默认不再携带** `smartshare/`（`MiHomeBundleSmartShare` 默认 `false`，`build/smartshare-assets.proj`
-  的清单整体跳过）；需要手动恢复时用 `--bundle-smartshare=true`（或直接
-  `-p:MiHomeBundleSmartShare=true -p:MiHomeSmartShareSourceDir=<目录>`）。清单仍是资产来源记录（PE import
-  闭包），依赖变了要用 `tools/collect-smartshare-files.py` 重算，别手改。运行时仍优先用随包宿主
-  （`SmartShareHostLocator` → `SmartShareHostLauncher`）、没有随包再走电脑管家的 `LaunchHosts`；
-  两条都没有时不回退进程内服务，屏幕镜像 / 键鼠共享等 padshare 能力显示「不可用」。
+- **设备互联只依赖 HyperConnect**：唯一原生服务是 `MiPcContinuity.exe`（HC JSON-RPC over 命名管道）。
+  电脑管家 `MiSmartShareHost` / Thrift 门面已于 2026-11-04 整栈移除，`build/smartshare-assets.proj`
+  不再存在；发布包不含 `smartshare/`，不要加回随包宿主或 `--bundle-smartshare` 开关。
 
 ## 4. 构建与测试
 

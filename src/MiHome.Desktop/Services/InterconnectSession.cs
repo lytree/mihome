@@ -6,11 +6,10 @@ using MiHome.Interconnect.Protocol;
 namespace MiHome.Desktop.Services;
 
 /// <summary>
-/// 设备互联会话（主口径）：拉起 HyperConnect 原生宿主（<c>MiPcContinuity.exe</c>）→ 等握手 →
+/// 设备互联会话（唯一路径）：拉起 HyperConnect 原生宿主（<c>MiPcContinuity.exe</c>）→ 等握手 →
 /// 用 <see cref="InterconnectClient"/> 走 HC JSON-RPC 方法面。
 /// <para>
 /// 找不到原生宿主时**不回退进程内 Mock**：会话保持未连接，界面显示原因。
-/// MiSmartShare（电脑管家 Thrift）保留为补充后端（响铃、部分设备能力位），不反向覆盖 HC 语义。
 /// </para>
 /// </summary>
 public sealed class InterconnectSession : IAsyncDisposable

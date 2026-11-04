@@ -3,7 +3,6 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:MiHome.Desktop.ViewModels"
-    xmlns:interconnect="using:MiHome.Interconnect.SmartShare"
     Background="Transparent">
 
     <Grid Padding="24" RowSpacing="12">
@@ -31,7 +30,7 @@
         </StackPanel>
 
         <StackPanel Grid.Row="1" Spacing="8">
-            <!-- 小米互传设置：接收范围 + 文件保存位置（对齐电脑管家「小米互传」页） -->
+            <!-- 小米互传设置：接收范围 + 文件保存位置 -->
             <Border
                 Padding="18,12"
                 Style="{StaticResource ShellCardStyle}"

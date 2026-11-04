@@ -5,7 +5,7 @@ using Windows.System;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>「设备互联」页：复刻电脑管家的互联开关列表（开关直接落本地设置）。</summary>
+/// <summary>「设备互联」页：本机互联开关列表（开关直接落本地设置）。</summary>
 public sealed partial class ConnectPage : Page
 {
     public ConnectPage()

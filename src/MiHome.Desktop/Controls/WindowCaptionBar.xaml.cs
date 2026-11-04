@@ -90,7 +90,7 @@ public sealed partial class WindowCaptionBar : UserControl
             ? (string.IsNullOrWhiteSpace(nickName) ? "已登录" : nickName!)
             : "未登录";
 
-        // 已登录时标题栏只留圆形头像（对照电脑管家右上角）；昵称放在账号面板里
+        // 已登录时标题栏只留圆形头像；昵称放在账号面板里
         LoginStatusText.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
 
         SignedOutDot.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;

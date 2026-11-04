@@ -62,12 +62,7 @@
                         <FontIcon Glyph="&#xE7F4;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="屏幕镜像" Tag="imirror">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE890;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="更多协同" Tag="ikeyboard">
+                <NavigationViewItem Content="跨设备剪贴板" Tag="ikeyboard">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE712;" />
                     </NavigationViewItem.Icon>

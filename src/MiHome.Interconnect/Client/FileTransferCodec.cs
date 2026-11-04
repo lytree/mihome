@@ -6,7 +6,7 @@ namespace MiHome.Interconnect.Client;
 
 /// <summary>
 /// 文件互传编解码（HC 主口径）：真实 <c>FileAdapter</c> 形状 + 旧形状兼容。
-/// <para>MiSmartShare 的 midrop 模型不参与这里，避免补充后端反向覆盖 HC 契约。</para>
+/// <para>只按 HC 契约解析，不做任何跨后端字段兼容。</para>
 /// </summary>
 public static class FileTransferCodec
 {

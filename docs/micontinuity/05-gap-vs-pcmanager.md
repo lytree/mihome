@@ -1,5 +1,8 @@
 # 5. 与小米电脑管家 6.0.0.39 的实现缺口核对（2026-11-01）
 
+> **2026-11-04 口径更新**：电脑管家 Thrift 栈已整栈移除，本文的缺口核对只作**历史证据**保留；
+> 文中 `SmartShareGateway` / 方法面覆盖等实现描述不再对应仓库代码。
+
 本文回答一个具体问题：**当前程序（本仓库 HEAD `480cabe` + 未提交的 `MiHome.Interconnect`/`MiHome.HyperConnect`
 新增代码）相对 `C:\Program Files\MI\XiaomiPCManager\6.0.0.39` 还缺什么**。
 

@@ -1,6 +1,5 @@
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
-using MiHome.Interconnect.Client;
 
 namespace MiHome.Desktop.ViewModels;
 
@@ -44,19 +43,21 @@ public sealed class ConnectSettingsViewModel : ObservableObject
         set => SetSetting(_settings.AutoConnectCar, value, v => _settings.AutoConnectCar = v);
     }
 
-    /// <summary>底部一行：以 HC 会话状态为准，小米互传 / 电脑管家只作为补充信息。</summary>
+    /// <summary>底部一行：只反映 HC 会话状态（未连接时给出原因）。</summary>
     public string DataSourceText
     {
         get
         {
             var hc = AppServices.Interconnect;
-            var smart = AppServices.SmartShare;
-            return BackendPriority.DescribeConnection(new BackendPriority.Snapshot(
-                HyperConnectConnected: hc.IsConnected,
-                HyperConnectStatus: hc.StatusText,
-                HyperConnectError: hc.LastError,
-                SmartShareReady: smart.IsReady,
-                SmartShareError: smart.LastError));
+            if (!hc.IsConnected)
+            {
+                var reason = hc.LastError ?? hc.StatusText ?? "未找到 HyperConnect 原生宿主";
+                return $"未连接（{reason}）";
+            }
+
+            return string.IsNullOrWhiteSpace(hc.StatusText)
+                ? "本机原生互联服务（已连接 HyperConnect）"
+                : $"本机原生互联服务（{hc.StatusText}）";
         }
     }
 

@@ -23,8 +23,7 @@ public sealed class TransferRequestException : InterconnectException
 /// HC 互联客户端（主口径）：把 <see cref="IInterconnectCaller"/> 的 JSON-RPC 调用包装成强类型操作，
 /// 并把原生事件解码成 HC 模型。
 /// <para>
-/// 协议语义一律以 HC 为准（<c>docs/hyperconnect/03-interconnect-rpc.md</c>、<c>09-file-transfer.md</c>）；
-/// MiSmartShare 只作为 HC 未覆盖能力（如响铃、部分设备能力位）的补充执行后端，不反向覆盖这里。
+/// 协议语义一律以 HC 为准（<c>docs/hyperconnect/03-interconnect-rpc.md</c>、<c>09-file-transfer.md</c>）。
 /// </para>
 /// </summary>
 public sealed class InterconnectClient
@@ -117,22 +116,6 @@ public sealed class InterconnectClient
             InterconnectMethods.CancelAddDeviceQr,
             new JsonObject { ["sessionId"] = sessionId },
             cancellationToken);
-
-    /// <summary>
-    /// 响铃。HC 原生 1.2.0.34 未实现 <c>ringDevice</c>（会回 <c>-32601</c>）；
-    /// 返回 null 表示本方法不可用，调用方应换补充后端（MiSmartShare）。
-    /// </summary>
-    public async Task<NativeReceipt?> RingDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
-        => await TryCommandReceiptAsync(
-            InterconnectMethods.RingDevice,
-            DevicePayload(deviceId, requiredReason: "missing_device_id"),
-            cancellationToken).ConfigureAwait(false);
-
-    public async Task<NativeReceipt?> StopRingAsync(string? deviceId, CancellationToken cancellationToken = default)
-        => await TryCommandReceiptAsync(
-            InterconnectMethods.StopRing,
-            deviceId is null ? new JsonObject() : DevicePayload(deviceId, requiredReason: "missing_device_id"),
-            cancellationToken).ConfigureAwait(false);
 
     // ---------------------------------------------------------------- 文件互传
 

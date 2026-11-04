@@ -38,14 +38,11 @@ public sealed partial class ShellPage : Page
     /// <summary>按 Tag 切换到某个导航页（页内快捷入口与托盘菜单共用）。</summary>
     public void SelectPage(string tag)
     {
-        // 页内快捷入口沿用合并前的语义化 Tag（screen / mirror / transfers / connect / keyboard），
+        // 页内快捷入口沿用合并前的语义化 Tag（screen / transfers / connect / keyboard / clipboard），
         // 导航项统一带 i 前缀；这里归一化一次，避免入口点了没反应。
-        // 键鼠 / 剪贴板没有独立导航项，落到「更多协同」页后切到对应分区。
-        var section = tag is "keyboard" or "clipboard" ? tag : null;
         var normalized = tag switch
         {
             "screen" => "iscreen",
-            "mirror" => "imirror",
             "transfers" => "itransfers",
             "connect" => "iconnect",
             "keyboard" or "clipboard" => "ikeyboard",
@@ -62,12 +59,6 @@ public sealed partial class ShellPage : Page
         }
 
         Nav.SelectedItem = item;
-
-        // 已经停在「更多协同」时选中项不会变，SelectionChanged 不触发，需要直接切分区
-        if (section is not null)
-        {
-            ShowCapabilities(section);
-        }
     }
 
     /// <summary>登录态变化后重读设备目录：停在设备页就原地刷新，否则切回设备页。</summary>
@@ -105,10 +96,14 @@ public sealed partial class ShellPage : Page
             return;
         }
 
-        // 键鼠共享 / 跨设备剪贴板共用 CapabilitiesPage，用导航参数区分分区
+        // 跨设备剪贴板页
         if (tag is "ikeyboard" or "iclipboard")
         {
-            ShowCapabilities(tag[1..]);
+            if (ContentFrame.CurrentSourcePageType != typeof(CapabilitiesPage))
+            {
+                ContentFrame.Navigate(typeof(CapabilitiesPage));
+            }
+
             return;
         }
 
@@ -122,7 +117,6 @@ public sealed partial class ShellPage : Page
             "idevices" => typeof(InterconnectDevicesPage),
             "itransfers" => typeof(TransfersPage),
             "iscreen" => typeof(ScreenPage),
-            "imirror" => typeof(MirrorPage),
             _ => typeof(DevicesPage),
         };
 
@@ -132,19 +126,6 @@ public sealed partial class ShellPage : Page
         }
 
         ContentFrame.Navigate(pageType);
-    }
-
-    /// <summary>切到「更多协同」页的某个分区（键鼠 / 剪贴板）。</summary>
-    private void ShowCapabilities(string section)
-    {
-        if (ContentFrame.CurrentSourcePageType == typeof(CapabilitiesPage)
-            && ContentFrame.Content is CapabilitiesPage page)
-        {
-            page.ShowSection(section);
-            return;
-        }
-
-        ContentFrame.Navigate(typeof(CapabilitiesPage), section);
     }
 
     private async void OnVoiceClick(object sender, RoutedEventArgs e)

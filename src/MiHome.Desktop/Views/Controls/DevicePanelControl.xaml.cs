@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace MiHome.Desktop.Views.Controls;
 
-/// <summary>互联页左侧的设备面板（设备名 / 类型 / 示意图 + 常用/响铃/能力入口）。</summary>
+/// <summary>互联页左侧的设备面板（设备名 / 类型 / 示意图 + 常用 / 扫码添加入口）。</summary>
 public sealed partial class DevicePanelControl : UserControl
 {
     public DevicePanelControl() => InitializeComponent();
@@ -17,10 +17,4 @@ public sealed partial class DevicePanelControl : UserControl
 
     private void OnSendFilesClick(object sender, RoutedEventArgs e)
         => App.Current.SelectNav("transfers");
-
-    private void OnMirrorClick(object sender, RoutedEventArgs e)
-        => App.Current.SelectNav("mirror");
-
-    private void OnKeyboardClick(object sender, RoutedEventArgs e)
-        => App.Current.SelectNav("keyboard");
 }

@@ -4,7 +4,6 @@ namespace MiHome.Interconnect.Protocol;
 
 /// <summary>
 /// 原生 <c>FileAdapter</c> 的 deviceId 编码规则：按十六进制解析，事件/状态回写 8 位小写 hex。
-/// <para>以 HC 协议为准；MiSmartShare 的字符串 id 不参与这里的规范化。</para>
 /// </summary>
 public static class DeviceIdCodec
 {
@@ -12,7 +11,7 @@ public static class DeviceIdCodec
 
     /// <summary>
     /// 规范化 deviceId：去空白与 <c>0x</c> 前缀；1–8 位十六进制 → 固定 8 位小写。
-    /// 其它形式（含 SmartShare 的 <c>mock-xiaomi-15</c>）原样返回，避免改坏补充后端能识别的 id。
+    /// 其它形式原样返回，避免改坏原生能识别的 id。
     /// </summary>
     public static string? Normalize(string? deviceId)
     {

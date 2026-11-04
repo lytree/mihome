@@ -1,5 +1,7 @@
 # 3. 技术架构：WinUI 3 + XAML / MVVM
 
+> **2026-11-04 口径更新**：`SmartShareSession` 等电脑管家后端已整栈移除，本文相关引用为**历史记录**。
+
 UI 当前继续使用 XAML：完全沿用 `MiHome.Desktop` 互联分区已验证的
 「XAML 只做布局 + 逻辑全在 ViewModel + 静态组合根」模式
 （见 [../hyperconnect/06-winui3-rewrite.md](../hyperconnect/06-winui3-rewrite.md) §2），

@@ -4,24 +4,21 @@ using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
-using MiHome.Interconnect.SmartShare;
 
 namespace MiHome.Desktop.ViewModels;
 
 /// <summary>
-/// 设备页：设备列表、常用、移除、响铃、扫码添加。
+/// 设备页：设备列表、常用、移除、扫码添加。
 /// <para>
 /// 主口径是 HyperConnect（<see cref="InterconnectClient"/>）：
 /// 列表 = <c>listDevices</c>、常用 = <c>switchDevice</c>、移除 = <c>removeDevice</c>、
 /// 扫码 = <c>requestAddDeviceQr</c> / <c>cancelAddDeviceQr</c>。
-/// 响铃在本版本 HC 原生未实现（<c>ringDevice</c> 回 <c>-32601</c>），按能力回退到
-/// MiSmartShare（电脑管家 <c>deviceRing.*</c>）——仅补充，不反向覆盖 HC 语义。
+/// 响铃（<c>ringDevice</c>）在本版本 HC 原生未实现，能力不提供。
 /// </para>
 /// </summary>
 public sealed class DevicesViewModel : ObservableObject
 {
     private readonly InterconnectSession _hc = AppServices.Interconnect;
-    private readonly SmartShareSession _smart = AppServices.SmartShare;
 
     /// <summary>本机隐藏的设备（扫码重新添加后恢复）。</summary>
     private readonly HashSet<string> _hiddenDeviceIds = new(StringComparer.Ordinal);
@@ -43,8 +40,6 @@ public sealed class DevicesViewModel : ObservableObject
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         SwitchCommand = TrackAsync(PinAsync, () => HasSelectedDevice && !IsBusy, ShowError);
         RemoveCommand = TrackAsync(RemoveAsync, () => HasSelectedDevice && !IsBusy, ShowError);
-        RingCommand = TrackAsync(() => RingAsync(start: true), () => HasSelectedDevice && !IsBusy, ShowError);
-        StopRingCommand = TrackAsync(() => RingAsync(start: false), () => HasSelectedDevice && !IsBusy, ShowError);
         AddDeviceCommand = TrackAsync(AddDeviceAsync, () => !IsBusy, ShowError);
         CancelAddDeviceCommand = TrackAsync(CancelAddDeviceAsync, () => IsQrActive, ShowError);
     }
@@ -147,10 +142,6 @@ public sealed class DevicesViewModel : ObservableObject
     public ICommand SwitchCommand { get; }
 
     public ICommand RemoveCommand { get; }
-
-    public ICommand RingCommand { get; }
-
-    public ICommand StopRingCommand { get; }
 
     public ICommand AddDeviceCommand { get; }
 
@@ -296,82 +287,6 @@ public sealed class DevicesViewModel : ObservableObject
         finally
         {
             IsBusy = false;
-        }
-    }
-
-    /// <summary>
-    /// 响铃：先走 HC <c>ringDevice</c>；本版本原生未实现时（返回 null）再走电脑管家
-    /// <c>deviceRing.*</c> 补充。冲突时以 HC 为准，MiSmartShare 仅作补充。
-    /// </summary>
-    private async Task RingAsync(bool start)
-    {
-        var device = SelectedDevice;
-        if (device is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var client = _hc.Client;
-            NativeReceipt? receipt = null;
-            if (client is not null)
-            {
-                receipt = start
-                    ? await client.RingDeviceAsync(device.Id).ConfigureAwait(true)
-                    : await client.StopRingAsync(device.Id).ConfigureAwait(true);
-            }
-
-            if (receipt is not null)
-            {
-                StatusMessage = receipt.Accepted
-                    ? (start ? $"正在响铃：{device.DisplayName}" : "已停止响铃")
-                    : $"响铃失败：{receipt.Reason ?? "原生未受理"}";
-                return;
-            }
-
-            await RingThroughSmartShareAsync(device, start).ConfigureAwait(true);
-        }
-        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.FeatureNotSupported)
-        {
-            StatusMessage = "当前设备/宿主不支持响铃";
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-        {
-            StatusMessage = ex.Message;
-        }
-    }
-
-    /// <summary>补充实现：电脑管家 <c>deviceRing.start/stopRingingDevice</c>，按设备名匹配。</summary>
-    private async Task RingThroughSmartShareAsync(InterconnectDevice device, bool start)
-    {
-        await _smart.InitializeAsync().ConfigureAwait(true);
-        var gateway = _smart.Gateway;
-        if (gateway is null)
-        {
-            StatusMessage = "响铃需要 HyperConnect 原生宿主或小米电脑管家，当前都不可用";
-            return;
-        }
-
-        var target = (await gateway.GetDevicesAsync().ConfigureAwait(true))
-            .FirstOrDefault(d => string.Equals(d.DisplayName, device.DisplayName, StringComparison.OrdinalIgnoreCase));
-        if (target is null)
-        {
-            StatusMessage = $"响铃失败：电脑管家未找到「{device.DisplayName}」";
-            return;
-        }
-
-        if (start)
-        {
-            await gateway.RingAsync(target.IdHash).ConfigureAwait(true);
-            AppLog.Write($"响铃查找（SmartShare 补充）：{device.DisplayName}（{target.IdHash}）");
-            StatusMessage = $"正在响铃：{device.DisplayName}";
-        }
-        else
-        {
-            await gateway.StopRingAsync(target.IdHash).ConfigureAwait(true);
-            AppLog.Write($"停止响铃（SmartShare 补充）：{device.DisplayName}（{target.IdHash}）");
-            StatusMessage = "已停止响铃";
         }
     }
 

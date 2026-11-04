@@ -232,26 +232,6 @@
                             <TextBlock Text="设为常用" />
                         </StackPanel>
                     </Button>
-                    <Button Command="{Binding RingCommand}" Style="{StaticResource ShellPillActionButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon
-                                VerticalAlignment="Center"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE823;" />
-                            <TextBlock Text="响铃查找" />
-                        </StackPanel>
-                    </Button>
-                    <Button Command="{Binding StopRingCommand}" Style="{StaticResource ShellPillActionButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon
-                                VerticalAlignment="Center"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE71A;" />
-                            <TextBlock Text="停止响铃" />
-                        </StackPanel>
-                    </Button>
                 </StackPanel>
 
                 <!-- 手机快捷能力 -->
@@ -279,20 +259,6 @@
                                 Glyph="&#xE724;" />
                             <TextBlock Text="发送文件" />
                         </StackPanel>
-                    </Button>
-                </StackPanel>
-
-                <!-- 平板快捷能力 -->
-                <StackPanel
-                    HorizontalAlignment="Center"
-                    Orientation="Horizontal"
-                    Spacing="8"
-                    Visibility="{Binding ShowPadHero, Converter={StaticResource BoolToVisibility}}">
-                    <Button Click="OnMirrorClick" Style="{StaticResource ShellPillActionButtonStyle}">
-                        <TextBlock Text="屏幕镜像" />
-                    </Button>
-                    <Button Click="OnKeyboardClick" Style="{StaticResource ShellPillActionButtonStyle}">
-                        <TextBlock Text="键鼠共享" />
                     </Button>
                 </StackPanel>
 

@@ -232,6 +232,17 @@ public sealed class InterconnectHostTests
         }
     }
 
+    /// <summary>
+    /// 找不到原生宿主时不允许回退进程内 Mock：契约层不编译任何 Mock 实现，
+    /// 会话只能保持未连接并报 <c>NATIVE_HOST_NOT_FOUND</c>。
+    /// </summary>
+    [Fact]
+    public void InterconnectAssembly_ContainsNoInProcessMock()
+    {
+        var types = typeof(NativeInterconnectHost).Assembly.GetTypes();
+        Assert.DoesNotContain(types, type => type.Name.Contains("Mock", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public void NativeHostLocator_FindsRelativeNativeInterconnectPath()
     {

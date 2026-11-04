@@ -1,9 +1,8 @@
 namespace MiHome.Interconnect;
 
 /// <summary>
-/// 互联错误码。主口径是 HyperConnect（JSON-RPC over 命名管道），
-/// 电脑管家 Thrift（MiSmartShare）只作补充；这里集中登记「宿主未就绪 / 超时 / 断连 / 账号未登录」
-/// 等跨域共用的码。
+/// 互联错误码。唯一后端是 HyperConnect（JSON-RPC over 命名管道）；
+/// 这里集中登记「宿主未就绪 / 超时 / 断连 / 账号未登录」等跨域共用的码。
 /// </summary>
 public static class InterconnectErrors
 {

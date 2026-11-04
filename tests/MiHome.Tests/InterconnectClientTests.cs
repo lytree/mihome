@@ -141,20 +141,6 @@ public sealed class InterconnectClientTests
     }
 
     [Fact]
-    public async Task RingDevice_UnsupportedMethod_ReturnsNull()
-    {
-        var caller = new FakeCaller
-        {
-            Responder = (_, _) => throw new InterconnectException(
-                InterconnectErrors.MethodNotFound, "method not found"),
-        };
-        var client = new InterconnectClient(caller);
-
-        Assert.Null(await client.RingDeviceAsync("10001"));
-        Assert.Null(await client.StopRingAsync("10001"));
-    }
-
-    [Fact]
     public void TransferArrived_IsDecodedAndRaised()
     {
         var client = new InterconnectClient(new FakeCaller { Responder = (_, _) => null });
