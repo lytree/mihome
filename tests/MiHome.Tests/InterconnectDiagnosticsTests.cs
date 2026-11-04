@@ -188,6 +188,73 @@ public sealed class InterconnectDiagnosticsTests
         Assert.Equal("小米浏览器", app.DisplayName);
     }
 
+    [Fact]
+    public void AddDeviceQrStatus_ReadsDeviceFromNestedPayload()
+    {
+        // 成功事件的 device 可能在顶层 deviceId，也可能在 device.id（两种都实测出现过）
+        var nested = AddDeviceQrStatus.FromJson(new JsonObject
+        {
+            ["sessionId"] = "qr-1",
+            ["status"] = "success",
+            ["device"] = new JsonObject { ["id"] = "D367017C", ["name"] = "lytree 的平板" },
+        });
+        Assert.True(nested.IsTerminal);
+        Assert.True(nested.IsSuccess);
+        Assert.Equal("D367017C", nested.DeviceId);
+        Assert.Equal("lytree 的平板", nested.DeviceName);
+
+        var flat = AddDeviceQrStatus.FromJson(new JsonObject
+        {
+            ["sessionId"] = "qr-1",
+            ["status"] = "success",
+            ["deviceId"] = "d367017c",
+        });
+        Assert.Equal("d367017c", flat.DeviceId);
+        Assert.Null(flat.DeviceName);
+    }
+
+    [Fact]
+    public void AddDeviceQrStatus_ReadsScannedAndFailure()
+    {
+        var scanned = AddDeviceQrStatus.FromJson(new JsonObject
+        {
+            ["sessionId"] = "qr-2",
+            ["status"] = "scanned",
+        });
+        Assert.Equal("scanned", scanned.Status);
+        Assert.False(scanned.IsTerminal);
+
+        // 事件里带新二维码（过期自动换码）时要把 qr.value 读出来
+        var refreshed = AddDeviceQrStatus.FromJson(new JsonObject
+        {
+            ["sessionId"] = "qr-2",
+            ["status"] = "waiting",
+            ["expiresAt"] = 1730000000000L,
+            ["qr"] = new JsonObject { ["kind"] = "url", ["value"] = "miclaw://add?token=abc" },
+        });
+        Assert.Equal("miclaw://add?token=abc", refreshed.QrValue);
+        Assert.Equal(1730000000000L, refreshed.ExpiresAt);
+
+        var failed = AddDeviceQrStatus.FromJson(new JsonObject
+        {
+            ["sessionId"] = "qr-2",
+            ["status"] = "failed",
+            ["error"] = new JsonObject { ["code"] = "TIMEOUT", ["message"] = "手机未确认" },
+        });
+        Assert.True(failed.IsTerminal);
+        Assert.False(failed.IsSuccess);
+        Assert.Equal("TIMEOUT", failed.ErrorCode);
+        Assert.Equal("手机未确认", failed.ErrorMessage);
+    }
+
+    [Fact]
+    public void AddDeviceQrStatus_EmptyPayloadIsHarmless()
+    {
+        var empty = AddDeviceQrStatus.FromJson(null);
+        Assert.Equal(string.Empty, empty.Status);
+        Assert.False(empty.IsTerminal);
+    }
+
     private sealed class FakeCaller : IInterconnectCaller
     {
         public List<(string Method, JsonObject? Parameters)> Calls { get; } = [];

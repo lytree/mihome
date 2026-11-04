@@ -12,7 +12,7 @@
 | 设备列表（在线/历史、同账号、选中态、能力位） | `interconnect:listDevices` / `interconnect.listDevices` + `deviceHistory` | **设备页** `DevicesPage` + `DevicesViewModel` |
 | 切换当前设备 | `interconnect:switchDevice` | 设备卡片"设为当前" |
 | 移除设备（历史） | `interconnect:removeDevice` / `removeCachedDevice` | 设备卡片菜单 |
-| 扫码添加设备（二维码 + 扫码/确认/成功状态流） | `interconnect:requestAddDeviceQr`、`cancelAddDeviceQr`、`addDeviceQrStatusChanged` | **添加设备对话框**（`AddDeviceDialog`） |
+| 扫码添加设备（二维码 + 扫码/确认/成功状态流） | `requestAddDeviceQr`、`cancelAddDeviceQr`、`addDeviceQrStatusChanged` | **互联设备页**内联扫码卡片：`requestAddDeviceQr` 只回 `{sessionId,expiresAt}`（2026-11-04 实测 **不含二维码**），二维码由随后 `addDeviceQrStatusChanged{status:"waiting",qr:{kind,value}}` 下发；随后按 `scanned → confirming → success/cancelled/expired/failed` 更新状态，成功后重拉列表并选中新设备 |
 | 响铃找设备 | `interconnect:ringDevice` / `stopRing` / `ringStatusChanged` | 设备卡片"响铃"按钮 |
 | 环境自检（Wi-Fi/蓝牙/账号/互联开关） | `interconnect.checkEnv` + `checkEnv` IPC | **设置页「设备互联」› 诊断 › 一键体检**（真实结果：`accountLoggedIn` / `wifiEnabled` / `bluetoothEnabled` / `interconnectEnabled` / `allReady` / `fixedItems`），同时读 `getNetworkStatus` 显示网络类型、局域网与热点状态 |
 

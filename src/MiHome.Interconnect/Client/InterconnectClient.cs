@@ -63,6 +63,9 @@ public sealed class InterconnectClient
     /// <summary>某台设备的最近应用列表变化（<c>recentAppsChanged</c>，载荷 <c>{deviceId, apps[]}</c>）。</summary>
     public event Action<RecentAppsChange>? RecentAppsChanged;
 
+    /// <summary>扫码添加设备的状态变化（<c>addDeviceQrStatusChanged</c>）。</summary>
+    public event Action<AddDeviceQrStatus>? AddDeviceQrStatusChanged;
+
     /// <summary>账号态变化（<c>accountChanged</c>）。</summary>
     public event Action<AccountStatus>? AccountChanged;
 
@@ -617,6 +620,10 @@ public sealed class InterconnectClient
 
             case InterconnectEvents.RecentAppsChanged:
                 RecentAppsChanged?.Invoke(RecentAppsChange.FromJson(payload));
+                return;
+
+            case InterconnectEvents.AddDeviceQrStatusChanged:
+                AddDeviceQrStatusChanged?.Invoke(AddDeviceQrStatus.FromJson(payload));
                 return;
 
             case InterconnectEvents.AccountChanged:

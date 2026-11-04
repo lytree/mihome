@@ -4,6 +4,7 @@ using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
+using MiHome.Interconnect.Protocol;
 
 namespace MiHome.Desktop.ViewModels;
 
@@ -31,11 +32,15 @@ public sealed class DevicesViewModel : ObservableObject
     private string _qrValue = string.Empty;
     private string? _qrSessionId;
 
+    /// <summary>扫码会话建立前到达的状态事件（事件可能早于 <c>requestAddDeviceQr</c> 的返回）。</summary>
+    private AddDeviceQrStatus? _pendingQrStatus;
+
     public DevicesViewModel()
     {
         Devices = [];
         _hc.DevicesChanged += OnDevicesChanged;
         _hc.StateChanged += OnSessionStateChanged;
+        _hc.AddDeviceQrStatusChanged += OnAddDeviceQrStatus;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         SwitchCommand = TrackAsync(PinAsync, () => HasSelectedDevice && !IsBusy, ShowError);
@@ -152,6 +157,7 @@ public sealed class DevicesViewModel : ObservableObject
     {
         _hc.DevicesChanged -= OnDevicesChanged;
         _hc.StateChanged -= OnSessionStateChanged;
+        _hc.AddDeviceQrStatusChanged -= OnAddDeviceQrStatus;
     }
 
     private void OnSessionStateChanged()
@@ -173,6 +179,126 @@ public sealed class DevicesViewModel : ObservableObject
 
     private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
         => AppServices.Post(() => ApplyDevices(devices));
+
+    private void OnAddDeviceQrStatus(AddDeviceQrStatus status)
+        => AppServices.Post(() => ApplyQrStatus(status));
+
+    /// <summary>
+    /// 扫码状态机：HC 事件 <c>addDeviceQrStatusChanged</c>（waiting → scanned → confirming → success）。
+    /// <para>
+    /// 只认当前会话：事件带 <c>sessionId</c> 且与本次不一致时丢弃（HC 前端同样按 sessionId 过滤）；
+    /// 对话框已关闭后到达的事件也丢弃，避免把界面重新打开。
+    /// </para>
+    /// </summary>
+    private void ApplyQrStatus(AddDeviceQrStatus status)
+    {
+        if (!IsQrActive)
+        {
+            // 事件可能先于扫码会话返回到达：先缓存，对话框打开时再消费。
+            _pendingQrStatus = status;
+            return;
+        }
+
+        // 会话 id 还没落地时以事件为准（同一个时序问题）
+        if (_qrSessionId is null && !string.IsNullOrWhiteSpace(status.SessionId))
+        {
+            _qrSessionId = status.SessionId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(status.SessionId) &&
+            _qrSessionId is not null &&
+            !string.Equals(status.SessionId, _qrSessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var expiry = status.ExpiresAt is { } expiresAt
+            ? DateTimeOffset.FromUnixTimeMilliseconds(expiresAt).ToLocalTime()
+            : (DateTimeOffset?)null;
+
+        // 过期自动换码 / 首次下发二维码：事件里带新 qr 时一并更新
+        if (!string.IsNullOrWhiteSpace(status.QrValue))
+        {
+            QrValue = status.QrValue;
+            if (string.IsNullOrWhiteSpace(status.Status) ||
+                status.Status.Equals("waiting", StringComparison.OrdinalIgnoreCase))
+            {
+                QrStatus = expiry is { } at
+                    ? $"请用小米手机相机扫描（有效至 {at:HH:mm:ss}）"
+                    : "请用小米手机相机扫描";
+            }
+        }
+
+        switch (status.Status.ToLowerInvariant())
+        {
+            case "waiting":
+                QrStatus = "请用小米手机相机扫描";
+                return;
+
+            case "scanned":
+                QrStatus = "已扫码，请在手机端确认";
+                StatusMessage = "手机已扫码，请在手机上确认添加";
+                return;
+
+            case "confirming":
+                QrStatus = "正在确认设备绑定";
+                return;
+
+            case "success":
+                _qrSessionId = null;
+                IsQrActive = false;
+                QrStatus = "添加成功";
+                _ = CompleteAddDeviceAsync(status);
+                return;
+
+            case "expired":
+                _qrSessionId = null;
+                IsQrActive = false;
+                QrStatus = "二维码已过期，请重新生成";
+                StatusMessage = "二维码已过期";
+                return;
+
+            case "cancelled":
+                _qrSessionId = null;
+                IsQrActive = false;
+                QrStatus = "已取消添加";
+                StatusMessage = "已取消扫码添加";
+                return;
+
+            case "failed":
+                _qrSessionId = null;
+                IsQrActive = false;
+                QrStatus = "添加失败";
+                StatusMessage = status.ErrorMessage is { Length: > 0 } message
+                    ? $"添加失败：{message}"
+                    : "添加失败，请重试";
+                return;
+
+            default:
+                QrStatus = string.IsNullOrWhiteSpace(status.Status) ? QrStatus : status.Status;
+                return;
+        }
+    }
+
+    /// <summary>添加成功后刷新列表并选中新设备（<paramref name="status"/> 里的 id 可能是 8 位 hex）。</summary>
+    private async Task CompleteAddDeviceAsync(AddDeviceQrStatus status)
+    {
+        await RefreshAsync().ConfigureAwait(true);
+
+        if (status.DeviceId is { Length: > 0 } id)
+        {
+            var added = Devices.FirstOrDefault(d => DeviceIdCodec.AreEquivalent(d.Id, id));
+            if (added is not null)
+            {
+                SelectedDevice = added;
+            }
+        }
+
+        StatusMessage = string.IsNullOrWhiteSpace(status.DeviceName)
+            ? "设备已添加"
+            : $"已添加 {status.DeviceName}";
+        AppLog.Write($"HC 扫码添加成功：{status.DeviceName ?? status.DeviceId ?? "未知设备"}（session={status.SessionId}）");
+    }
 
     public async Task RefreshAsync()
     {
@@ -290,7 +416,8 @@ public sealed class DevicesViewModel : ObservableObject
         }
     }
 
-    /// <summary>扫码添加：HC <c>requestAddDeviceQr</c> 返回二维码内容与会话 id。</summary>
+    /// <summary>扫码添加：HC <c>requestAddDeviceQr</c> 只返回会话 id 与过期时间，
+    /// **二维码内容由随后的 <c>addDeviceQrStatusChanged{status:"waiting",qr:{kind,value}}</c> 下发**。</summary>
     private async Task AddDeviceAsync()
     {
         var client = _hc.Client;
@@ -304,22 +431,30 @@ public sealed class DevicesViewModel : ObservableObject
         try
         {
             var session = await client.RequestAddDeviceQrAsync().ConfigureAwait(true);
-            if (string.IsNullOrWhiteSpace(session.QrValue))
+            if (string.IsNullOrWhiteSpace(session.SessionId))
             {
                 IsQrActive = false;
-                StatusMessage = "原生未返回二维码内容，请稍后重试";
+                StatusMessage = "原生未返回扫码会话，请稍后重试";
                 return;
             }
 
             _qrSessionId = session.SessionId;
             _hiddenDeviceIds.Clear();
+            // 少数宿主会在响应里直接带 qr；没有就先占位，等事件补齐
             QrValue = session.QrValue;
-            QrStatus = session.ExpiresAt is { } expiresAt
-                ? $"有效期至 {DateTimeOffset.FromUnixTimeMilliseconds(expiresAt):HH:mm:ss}"
-                : "请用小米手机相机扫描";
+            QrStatus = string.IsNullOrWhiteSpace(session.QrValue) ? "正在生成二维码…" : "请用小米手机相机扫描";
             IsQrActive = true;
             StatusMessage = "请在手机上确认添加设备";
             AppLog.Write($"HC 扫码会话已创建：{session.SessionId}");
+
+            // 事件可能先于本方法返回到达，缓存里有待消费的状态就先应用
+            if (_pendingQrStatus is { } pending &&
+                (string.IsNullOrEmpty(pending.SessionId) ||
+                 string.Equals(pending.SessionId, _qrSessionId, StringComparison.Ordinal)))
+            {
+                _pendingQrStatus = null;
+                ApplyQrStatus(pending);
+            }
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -348,6 +483,7 @@ public sealed class DevicesViewModel : ObservableObject
         }
 
         _qrSessionId = null;
+        _pendingQrStatus = null;
         IsQrActive = false;
         QrStatus = "cancelled";
         QrValue = string.Empty;

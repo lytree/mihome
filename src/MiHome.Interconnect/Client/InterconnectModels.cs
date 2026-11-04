@@ -590,6 +590,67 @@ public sealed class FeatureSettings
     }
 }
 
+/// <summary>
+/// HC <c>addDeviceQrStatusChanged</c> 事件（扫码添加设备的状态机）。
+/// <para>
+/// 载荷实测/逆向形状：<c>{sessionId, status, expiresAt?, qr?{kind,value}, deviceId?, device?{id,name},
+/// error?{code,message}}</c>；<c>status</c> 取值
+/// <c>waiting / scanned / confirming / success / expired / cancelled / failed</c>。
+/// </para>
+/// </summary>
+public sealed record AddDeviceQrStatus
+{
+    public string SessionId { get; init; } = string.Empty;
+
+    public string Status { get; init; } = string.Empty;
+
+    public long? ExpiresAt { get; init; }
+
+    /// <summary>事件里带新二维码时才有（过期自动换码）。</summary>
+    public string? QrKind { get; init; }
+
+    public string? QrValue { get; init; }
+
+    public string? DeviceId { get; init; }
+
+    public string? DeviceName { get; init; }
+
+    public string? ErrorCode { get; init; }
+
+    public string? ErrorMessage { get; init; }
+
+    /// <summary>流程是否已结束（success / cancelled / expired / failed）。</summary>
+    public bool IsTerminal => Status.ToLowerInvariant() is "success" or "cancelled" or "expired" or "failed";
+
+    public bool IsSuccess => string.Equals(Status, "success", StringComparison.OrdinalIgnoreCase);
+
+    public static AddDeviceQrStatus FromJson(JsonNode? node)
+    {
+        if (node is not JsonObject obj)
+        {
+            return new AddDeviceQrStatus();
+        }
+
+        var qr = obj["qr"] as JsonObject;
+        var device = obj["device"] as JsonObject;
+        var error = obj["error"] as JsonObject;
+
+        return new AddDeviceQrStatus
+        {
+            SessionId = JsonHelpers.String(obj["sessionId"]) ?? string.Empty,
+            Status = JsonHelpers.String(obj["status"]) ?? string.Empty,
+            ExpiresAt = JsonHelpers.Long(obj["expiresAt"]),
+            QrKind = JsonHelpers.String(qr?["kind"]),
+            QrValue = JsonHelpers.String(qr?["value"]),
+            // 成功时 id 可能在顶层 deviceId，也可能在 device.id
+            DeviceId = JsonHelpers.String(obj["deviceId"]) ?? JsonHelpers.String(device?["id"]),
+            DeviceName = JsonHelpers.String(device?["name"]) ?? JsonHelpers.String(device?["marketName"]),
+            ErrorCode = JsonHelpers.String(error?["code"]),
+            ErrorMessage = JsonHelpers.String(error?["message"]),
+        };
+    }
+}
+
 /// <summary>扫码添加设备的会话。</summary>
 public sealed class AddDeviceQrSession
 {

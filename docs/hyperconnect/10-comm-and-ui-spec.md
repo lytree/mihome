@@ -166,10 +166,10 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 | 设备下拉（切换选择） | 标题行按钮 → Flyout：设备数 + 单选列表（名称 / `CapabilitiesText` / 在线态） | `interconnect.listDevices` · 无参 → `InterconnectDevice[]` | `interconnect.deviceListChanged` · `{devices:[…]}` | `DevicesViewModel.RefreshAsync` |
 | 刷新 | Flyout 底部按钮 | 同上（重拉） | — | `RefreshCommand` |
 | 移除 | Flyout 底部按钮，成功后同时删本地历史 | `interconnect.removeDevice` · `{deviceId}` → `OperationResult` | 重拉列表 | `RemoveAsync` + `DeviceHistoryStore.Remove("default", id)` |
-| 扫码添加 | Flyout 底部按钮 → 二维码对话框；状态 `waiting/scanned/confirming/success/cancelled/expired` | `interconnect.requestAddDeviceQr` · 无参 → `AddDeviceQrSession{sessionId,expiresAt,refreshAfterMs,qr{kind,value}}` | `interconnect.addDeviceQrStatusChanged` · `{sessionId,status,device?}` | `AddDeviceAsync` / `OnEvent` |
+| 扫码添加 | 页内内联卡片（`IsQrActive` 可见）；状态 `waiting/scanned/confirming/success/cancelled/expired/failed` | `interconnect.requestAddDeviceQr` · 无参 → **实测只回 `{sessionId,expiresAt,refreshAfterMs}`，`qr` 为空**；二维码改由事件下发，不能要求响应里带 qr | `interconnect.addDeviceQrStatusChanged` · `{sessionId,status,expiresAt?,qr?{kind,value},deviceId?,device?{id,name},error?{code,message}}`；按 `sessionId` 过滤；事件可能先于响应到达（VM 先缓存） | `DevicesViewModel.AddDeviceAsync` / `ApplyQrStatus` |
 | 取消扫码 | 对话框取消 | `interconnect.cancelAddDeviceQr` · `{sessionId}` | 同左（`cancelled`） | `CancelAddDeviceAsync` |
 | 设置为常用 | 胶囊按钮（`ShellPillActionButtonStyle`） | `interconnect.switchDevice` · `{deviceId}`；成功后写 `settings.RememberedDeviceId` | 重拉列表 | `SwitchAsync` |
-| 响铃查找 | 胶囊按钮（界面**没有**停止响铃入口） | `interconnect.ringDevice` · `{deviceId}` | `interconnect.ringStatusChanged`（VM 未消费） | `RingAsync(start:true)` |
+| 响铃查找 | **无入口**：宿主未实现 `ringDevice` / `stopRing`（2026-11-04 实测 `-32601`），界面不提供按钮 | 无 | `interconnect.ringStatusChanged`（未建模） | — |
 | 设备互联设置 | 胶囊按钮 → `SelectNav("connect")` | 无 | — | `DevicePanelControl.OnConnectSettingsClick` |
 | 能力卡片 | 两张：小米互传（提示随 `Capabilities.FileTransfer` 变化）/ 妙享桌面（屏幕扩展卡片 2026-11-04 移出范围）；整卡点击跳转 | 无（读当前设备能力位） | — | `CapabilityCardsControl` + `DevicesViewModel.FileTransferHint` |
 
