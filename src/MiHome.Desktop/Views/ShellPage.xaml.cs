@@ -103,6 +103,14 @@ public sealed partial class ShellPage : Page
             return;
         }
 
+        // 小爱语音是动作不是页面：弹指令对话框，选中态还给当前页，导航高亮不落在它身上
+        if (tag == "voice")
+        {
+            RestoreNavSelection();
+            _ = ShowVoiceDialogAsync();
+            return;
+        }
+
         // 跨设备剪贴板页
         if (tag is "ikeyboard" or "iclipboard")
         {
@@ -137,7 +145,26 @@ public sealed partial class ShellPage : Page
         ContentFrame.Navigate(pageType);
     }
 
-    private async void OnVoiceClick(object sender, RoutedEventArgs e)
+    /// <summary>把导航选中态还给内容区当前页（用于动作型页脚项点完之后的回位）。</summary>
+    private void RestoreNavSelection()
+    {
+        var tag = ContentFrame.CurrentSourcePageType?.Name switch
+        {
+            nameof(ScenesPage) => "scenes",
+            nameof(AutomationPage) => "automation",
+            nameof(SettingsPage) => "settings",
+            nameof(InterconnectDevicesPage) => "ihome",
+            nameof(ConnectPage) => "iconnect",
+            nameof(TransfersPage) => "itransfers",
+            nameof(ScreenPage) => "iscreen",
+            nameof(CapabilitiesPage) => "ikeyboard",
+            _ => "devices",
+        };
+
+        SelectPage(tag);
+    }
+
+    private async Task ShowVoiceDialogAsync()
     {
         var hub = App.Current.Hub;
 

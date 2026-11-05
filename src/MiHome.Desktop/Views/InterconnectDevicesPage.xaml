@@ -73,16 +73,36 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" ColumnSpacing="14">
+        <!--
+          左设备面板 + 右能力卡片。宽态：左 * / 右固定 368，两栏各自撑满；
+          窄态（ContentGrid 有效宽度 < 800）由 code-behind 切成上下堆叠，
+          避免固定 368 把左侧设备面板挤扁。断点基于 ScaleHost 换算后的有效宽度，与界面缩放无关。
+        -->
+        <Grid
+            x:Name="ContentGrid"
+            Grid.Row="1"
+            ColumnSpacing="14"
+            SizeChanged="OnContentGridSizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="368" />
+                <ColumnDefinition x:Name="CardsColumn" Width="368" />
             </Grid.ColumnDefinitions>
 
-            <controls:DevicePanelControl Grid.Column="0" />
+            <controls:DevicePanelControl
+                x:Name="PanelHost"
+                Grid.Row="0"
+                Grid.RowSpan="2" />
             <!-- 右栏卡片会随功能项增多而变长，套一层滚动，避免底部被裁掉 -->
             <ScrollViewer
+                x:Name="CardsHost"
+                Grid.Row="0"
+                Grid.RowSpan="2"
                 Grid.Column="1"
+                MinHeight="220"
                 HorizontalScrollBarVisibility="Disabled"
                 VerticalScrollBarVisibility="Auto">
                 <controls:CapabilityCardsControl />

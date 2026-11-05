@@ -21,5 +21,38 @@ public sealed partial class InterconnectDevicesPage : Page
 
     public DevicesViewModel ViewModel { get; }
 
+    private bool _isNarrowLayout;
+
+    /// <summary>
+    /// 宽度不足时把右栏能力卡片切到下方堆叠，固定 368 宽不再挤压左侧设备面板。
+    /// 这里的 ActualWidth 是 ScaleHost 换算后的有效布局宽度，所以断点与界面缩放倍数无关。
+    /// </summary>
+    private void OnContentGridSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var narrow = e.NewSize.Width < 800;
+        if (narrow == _isNarrowLayout)
+        {
+            return;
+        }
+
+        _isNarrowLayout = narrow;
+        if (narrow)
+        {
+            CardsColumn.Width = new GridLength(0);
+            PanelHost.SetValue(Grid.RowSpanProperty, 1);
+            CardsHost.SetValue(Grid.ColumnProperty, 0);
+            CardsHost.SetValue(Grid.RowProperty, 1);
+            CardsHost.SetValue(Grid.RowSpanProperty, 1);
+        }
+        else
+        {
+            CardsColumn.Width = new GridLength(368);
+            PanelHost.SetValue(Grid.RowSpanProperty, 2);
+            CardsHost.SetValue(Grid.ColumnProperty, 1);
+            CardsHost.SetValue(Grid.RowProperty, 0);
+            CardsHost.SetValue(Grid.RowSpanProperty, 2);
+        }
+    }
+
     private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Detach();
 }
