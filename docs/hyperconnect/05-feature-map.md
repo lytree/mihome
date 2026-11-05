@@ -68,7 +68,8 @@
 | 能力 | 逆向来源 | 落点 |
 | --- | --- | --- |
 | 登录/登出/账号状态 | `interconnect:login|logout`、`account:*`、`passport-jsb:*` | **账号区**（复用 `MiHome.Core` 的云登录，后续接 SSO 窗口） |
-| 特性开关（互传/共享桌面/剪贴板/音频/键鼠） | `getFeatureSettings` / `setFeatureSetting` / `settingsChanged` | **设置页** 开关组 |
+| 特性开关（互传/共享桌面/剪贴板/音频/键鼠） | `getFeatureSettings` / `setFeatureSetting` / `settingsChanged` | **设置页「功能开关」卡**（2026-11-05）：实测只有 5 项 —— 3 个布尔（`crossDeviceClipboardEnabled`（入口在剪贴板页）/ `sharedDesktopAutoHideControls` / `userExperienceProgramEnabled`）+ 2 个路径（`fileTransferSaveDirectory` / `downloadPath`，只读展示 + 打开目录）。写入走 `setFeatureSetting{key,value}` → `getFeatureSettings` 回读确认，不一致或被拒就还原界面值 |
+| 原生面板（**本版本是空壳**，2026-11-05 实测） | `openNativePanel{panel}` | 原生只认 `padExtension`（回"未实现"），其余一律 `Unknown panel type`；37 个候选名 0 个 accepted。不提供入口 |
 | 保存目录 | `fileTransferSaveDirectory`、`downloadPath` | 目录选择（Windows 文件夹选择器） |
 | 网络 | `getNetworkStatus` | 设置页诊断「一键体检」的网络行（`connected` / `networkType` / `lanAvailable` / `hotspotActive`） |
 | 隐私协议（同意 / 撤回） | `acceptPrivacyConsent` / `withdrawPrivacyConsent`（载荷 `{reason,source,requestedAt}`，只在明确拒绝时回 `accepted:false`） | 设置页「隐私与通知」：同意直接提交；撤回先弹确认框再提交；本机记录同意状态 |

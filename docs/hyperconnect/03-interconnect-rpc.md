@@ -165,6 +165,7 @@
 | `checkAppIsValid` | `{valid:false}` |
 | `syncAccount` | `{accepted:true, operationId:"sync-account-<n>"}` |
 | `openNativePanel` | `{accepted:false, operationId:"open-native-panel-<n>", reason}`；`padExtension` 实测回 `padExtension is not implemented yet` |
+| `openNativePanel`（panel 取值，2026-11-05 探测） | 原生只认 `padExtension`（且回"未实现"），其余一律 `Unknown panel type: X`。实测 37 个候选名（`addDevice`/`settings`/`display`/`about`/`fileTransfer`/`clipboard`/…）**0 个 accepted**；官方 JS 里也只出现 `panel:"padExtension"` 与 `panel:"addDevice"` 两种（后者同样被拒）。**结论：本版本 openNativePanel 是空壳，不提供界面入口** |
 | 事件 | 握手后会收到 `continuity.event.transport_restored`（不在契约里，归入未建模事件，仅记录不处理） |
 
 **服务端必须实现（原生会回调主进程）**：`interconnect.hello`（回

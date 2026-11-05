@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
@@ -21,6 +22,12 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     private string _privacyText = string.Empty;
     private string _envText = "尚未体检";
     private string _networkText = "尚未读取网络状态";
+    private bool _autoHideControls;
+    private bool _userExperienceEnabled;
+    private string _receiveDirectoryText = "尚未读取";
+    private string _downloadDirectoryText = "尚未读取";
+    private string _featureSettingsStatus = "尚未读取功能设置";
+    private bool _featureSettingsBusy;
 
     public InterconnectSettingsViewModel()
     {
@@ -29,6 +36,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsReconnecting, ShowError);
         RunDiagnosticsCommand = TrackAsync(RunDiagnosticsAsync, () => HostConnected, ShowError);
         AcceptPrivacyCommand = TrackAsync(AcceptPrivacyAsync, () => HostConnected, ShowError);
+        OpenReceiveFolderCommand = new RelayCommand(OpenReceiveFolder);
         _privacyText = _settings.PrivacyConsentAccepted
             ? "本机记录：已同意互联隐私协议"
             : "本机记录：未同意互联隐私协议";
@@ -45,6 +53,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         AppServices.Interconnect.LinkHealthChanged -= OnLinkHealthChanged;
         AppServices.Interconnect.LinkHealthChanged += OnLinkHealthChanged;
         RaiseAll();
+        _ = RefreshFeatureSettingsAsync();
     }
 
     /// <summary>控件 Unloaded 时解绑。</summary>
@@ -163,6 +172,82 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     /// <summary>宿主是否已连接（决定体检 / 协议按钮可用）。</summary>
     public bool HostConnected => AppServices.Interconnect.IsConnected;
 
+    // ---------------------------------------------------------------- 功能开关（getFeatureSettings / setFeatureSetting）
+
+    /// <summary>妙享桌面自动隐藏控制条（<c>sharedDesktopAutoHideControls</c>）。</summary>
+    public bool AutoHideControls
+    {
+        get => _autoHideControls;
+        set
+        {
+            if (value == _autoHideControls || _featureSettingsBusy)
+            {
+                return;
+            }
+
+            var previous = _autoHideControls;
+            _autoHideControls = value;
+            OnPropertyChanged();
+            _ = PersistFeatureAsync(
+                "sharedDesktopAutoHideControls",
+                value,
+                () =>
+                {
+                    _autoHideControls = previous;
+                    OnPropertyChanged(nameof(AutoHideControls));
+                });
+        }
+    }
+
+    /// <summary>用户体验改进计划（<c>userExperienceProgramEnabled</c>）。</summary>
+    public bool UserExperienceEnabled
+    {
+        get => _userExperienceEnabled;
+        set
+        {
+            if (value == _userExperienceEnabled || _featureSettingsBusy)
+            {
+                return;
+            }
+
+            var previous = _userExperienceEnabled;
+            _userExperienceEnabled = value;
+            OnPropertyChanged();
+            _ = PersistFeatureAsync(
+                "userExperienceProgramEnabled",
+                value,
+                () =>
+                {
+                    _userExperienceEnabled = previous;
+                    OnPropertyChanged(nameof(UserExperienceEnabled));
+                });
+        }
+    }
+
+    /// <summary>原生侧的文件接收目录（<c>fileTransferSaveDirectory</c>）。</summary>
+    public string ReceiveDirectoryText
+    {
+        get => _receiveDirectoryText;
+        private set => SetProperty(ref _receiveDirectoryText, value);
+    }
+
+    /// <summary>下载目录（<c>downloadPath</c>）。</summary>
+    public string DownloadDirectoryText
+    {
+        get => _downloadDirectoryText;
+        private set => SetProperty(ref _downloadDirectoryText, value);
+    }
+
+    /// <summary>功能开关的最近一次结果（含回读确认）。</summary>
+    public string FeatureSettingsStatus
+    {
+        get => _featureSettingsStatus;
+        private set => SetProperty(ref _featureSettingsStatus, value);
+    }
+
+    /// <summary>打开接收目录（宿主给的路径，不自己拼）。</summary>
+    public ICommand OpenReceiveFolderCommand { get; }
+
     public string StatusMessage
     {
         get => _statusMessage;
@@ -204,7 +289,131 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
             AppLog.Warn($"刷新剪贴板状态失败：{ex.Message}");
         }
 
+        await RefreshFeatureSettingsAsync().ConfigureAwait(true);
         RaiseAll();
+    }
+
+    // ---------------------------------------------------------------- 功能开关（getFeatureSettings / setFeatureSetting）
+
+    /// <summary>读取功能设置并落到本 VM（连不上时只提示，不崩）。</summary>
+    public async Task RefreshFeatureSettingsAsync()
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected)
+        {
+            FeatureSettingsStatus = "未连接原生宿主，功能开关不可用";
+            return;
+        }
+
+        try
+        {
+            var settings = await client.GetFeatureSettingsAsync().ConfigureAwait(true);
+            ApplyFeatureSettings(settings);
+            FeatureSettingsStatus = "功能开关已同步（getFeatureSettings）";
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            FeatureSettingsStatus = $"读取功能设置失败：{ex.Message}";
+        }
+    }
+
+    private void ApplyFeatureSettings(FeatureSettings settings)
+    {
+        _autoHideControls = settings.SharedDesktopAutoHideControls;
+        _userExperienceEnabled = settings.UserExperienceProgramEnabled;
+        ReceiveDirectoryText = string.IsNullOrWhiteSpace(settings.FileTransferSaveDirectory)
+            ? "宿主未配置"
+            : settings.FileTransferSaveDirectory;
+        DownloadDirectoryText = string.IsNullOrWhiteSpace(settings.DownloadPath)
+            ? "宿主未配置"
+            : settings.DownloadPath;
+        OnPropertyChanged(nameof(AutoHideControls));
+        OnPropertyChanged(nameof(UserExperienceEnabled));
+    }
+
+    /// <summary>
+    /// 写开关：setFeatureSetting → getFeatureSettings 回读确认，不一致或被拒就还原界面值。
+    /// 原生写路径可能"受理了但没生效"，不回读就会留下假开关。
+    /// </summary>
+    private async Task PersistFeatureAsync(string key, bool value, Action rollback)
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected || _featureSettingsBusy)
+        {
+            rollback();
+            FeatureSettingsStatus = "未连接原生宿主，改动未提交";
+            return;
+        }
+
+        _featureSettingsBusy = true;
+        try
+        {
+            var receipt = await client.SetFeatureSettingAsync(key, JsonValue.Create(value))
+                .ConfigureAwait(true);
+            if (!receipt.Accepted)
+            {
+                rollback();
+                FeatureSettingsStatus = $"原生未接受 {DescribeFeatureKey(key)}：{receipt.Reason ?? "未知原因"}";
+                return;
+            }
+
+            var settings = await client.GetFeatureSettingsAsync().ConfigureAwait(true);
+            var actual = key switch
+            {
+                "sharedDesktopAutoHideControls" => settings.SharedDesktopAutoHideControls,
+                "userExperienceProgramEnabled" => settings.UserExperienceProgramEnabled,
+                _ => value,
+            };
+            if (actual != value)
+            {
+                rollback();
+                FeatureSettingsStatus = $"{DescribeFeatureKey(key)} 写入后回读不一致，已还原";
+                AppLog.Warn($"setFeatureSetting {key}={value} 回读得到 {actual}");
+                return;
+            }
+
+            ApplyFeatureSettings(settings);
+            FeatureSettingsStatus = $"已保存：{DescribeFeatureKey(key)}";
+            AppLog.Write($"setFeatureSetting {key}={value} 已生效（回读确认）");
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            rollback();
+            FeatureSettingsStatus = $"保存失败：{ex.Message}";
+            AppLog.Warn($"setFeatureSetting {key} 失败：{ex.Message}");
+        }
+        finally
+        {
+            _featureSettingsBusy = false;
+        }
+    }
+
+    private static string DescribeFeatureKey(string key) => key switch
+    {
+        "sharedDesktopAutoHideControls" => "妙享桌面自动隐藏控制条",
+        "userExperienceProgramEnabled" => "用户体验改进计划",
+        "crossDeviceClipboardEnabled" => "跨设备剪贴板",
+        _ => key,
+    };
+
+    private void OpenReceiveFolder()
+    {
+        var path = _receiveDirectoryText;
+        if (string.IsNullOrWhiteSpace(path) || path is "尚未读取" or "宿主未配置" || !Directory.Exists(path))
+        {
+            FeatureSettingsStatus = "接收目录不可用（宿主未配置或路径不存在）";
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            FeatureSettingsStatus = $"打开目录失败：{ex.Message}";
+        }
     }
 
     private async Task ReconnectAsync()
