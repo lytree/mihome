@@ -36,29 +36,10 @@
                 <NavigationViewItemSeparator />
                 <NavigationViewItemHeader Content="设备互联" />
 
+                <!-- 互联只保留「概览」一页：互传、妙享桌面、设备互联与剪贴板设置都已并入概览/设置 -->
                 <NavigationViewItem Content="概览" Tag="ihome">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE80F;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="设备互联" Tag="iconnect">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE71B;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="文件互传" Tag="itransfers">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8DE;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="妙享桌面" Tag="iscreen">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE7F4;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="跨设备剪贴板" Tag="ikeyboard">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE712;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>

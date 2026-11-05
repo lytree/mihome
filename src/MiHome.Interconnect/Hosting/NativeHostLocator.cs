@@ -16,7 +16,7 @@ public sealed record NativeHostLocation(string Path, string Source)
                 return null;
             }
 
-            var mirror = System.IO.Path.Combine(directory, MirrorWindowSelector.DefaultProcessName + ".exe");
+            var mirror = System.IO.Path.Combine(directory, MirrorProcess.Name + ".exe");
             return File.Exists(mirror) ? mirror : null;
         }
     }

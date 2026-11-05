@@ -229,7 +229,7 @@ Task("PublishDesktop")
             "App.xbf",
             "MainWindow.xbf",
             "Themes/ControlBorders.xbf",
-            "Views/ScreenPage.xbf",
+            "Views/SettingsPage.xbf",
             "MiHome.Core.dll",
             "MiHome.Interconnect.dll",
         };

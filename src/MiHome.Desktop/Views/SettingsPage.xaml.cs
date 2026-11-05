@@ -18,6 +18,9 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
 
         VersionText.Text = $"MiHome.Desktop {UpdateService.CurrentVersion}";
+
+        // 设置页每次导航都是新实例：卸载时摘掉剪贴板分组的全局事件订阅
+        Unloaded += (_, _) => ViewModel.Clipboard.Detach();
     }
 
     /// <summary>视图模型。</summary>

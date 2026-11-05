@@ -56,13 +56,6 @@ public sealed class SettingsService
         set => Update(d => d.NativeHostPath = value);
     }
 
-    /// <summary>把原生投屏窗口嵌入到本应用窗口。</summary>
-    public bool EmbedMirrorWindow
-    {
-        get => Data.EmbedMirrorWindow;
-        set => Update(d => d.EmbedMirrorWindow = value);
-    }
-
     /// <summary>上次选中的设备 id（启动时自动选中）。</summary>
     public string? RememberedDeviceId
     {

@@ -5,7 +5,7 @@ namespace MiHome.Desktop.Views.Controls;
 
 /// <summary>
 /// 卡片内统一的行式设置项：左侧标题 + 描述，右侧放开关 / 输入框 / 按钮等控件（Action）。
-/// ScreenPage、CapabilitiesPage 的设置行共用；行外边距由使用方通过 Margin 控制。
+/// 设置页等页面的设置行共用；行外边距由使用方通过 Margin 控制。
 /// </summary>
 public sealed partial class SettingsRow : UserControl
 {

@@ -331,6 +331,51 @@
             <TextBlock Style="{StaticResource SectionTitleStyle}" Text="设备互联" />
             <controls:InterconnectSettingsControl />
 
+            <!-- 跨设备剪贴板：原独立页面已并入设置，只保留原生支持的开关与快捷键 -->
+            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="跨设备剪贴板" />
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel>
+                    <controls:SettingsRow
+                        Margin="20,14"
+                        Description="在电脑与手机 / 平板之间同步剪贴板内容"
+                        Title="跨设备剪贴板">
+                        <controls:SettingsRow.Action>
+                            <ToggleSwitch
+                                MinWidth="0"
+                                IsOn="{x:Bind ViewModel.Clipboard.ClipboardSyncOn, Mode=TwoWay}"
+                                OffContent=""
+                                OnContent="" />
+                        </controls:SettingsRow.Action>
+                    </controls:SettingsRow>
+                    <TextBlock
+                        Margin="20,-6,20,14"
+                        Style="{StaticResource CaptionStyle}"
+                        Text="{x:Bind ViewModel.Clipboard.ClipboardSyncStatusText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+
+                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                    <controls:SettingsRow
+                        Margin="20,14"
+                        Description="{x:Bind ViewModel.Clipboard.ClipboardHotkeyStatusText, Mode=OneWay}"
+                        Title="同步开关快捷键">
+                        <controls:SettingsRow.Action>
+                            <TextBox
+                                Width="220"
+                                PlaceholderText="Ctrl+Alt+V"
+                                Text="{x:Bind ViewModel.Clipboard.ClipboardToggleShortcut, Mode=TwoWay}" />
+                        </controls:SettingsRow.Action>
+                    </controls:SettingsRow>
+
+                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                    <controls:SettingsRow
+                        Margin="20,14"
+                        Description="{x:Bind ViewModel.Clipboard.ClipboardTrayStatusText, Mode=OneWay}"
+                        Title="托盘入口" />
+                </StackPanel>
+            </Border>
+
             <!-- 账号与数据 -->
             <TextBlock Style="{StaticResource SectionTitleStyle}" Text="账号与数据" />
             <Border Style="{StaticResource CardBorderStyle}">

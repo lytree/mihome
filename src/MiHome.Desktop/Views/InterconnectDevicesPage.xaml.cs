@@ -17,6 +17,8 @@ public sealed partial class InterconnectDevicesPage : Page
 
         Unloaded += OnUnloaded;
         _ = ViewModel.RefreshAsync();
+        // 右侧「妙享桌面 / 最近应用」卡片的状态自己拉一次（设备列表、桌面状态、最近应用）
+        _ = ViewModel.Screen.RefreshAsync();
     }
 
     public DevicesViewModel ViewModel { get; }
@@ -54,5 +56,11 @@ public sealed partial class InterconnectDevicesPage : Page
         }
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Detach();
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        // 概览页每次导航都是新实例，卸载时把三个 VM 的事件订阅/轮询都摘掉，避免累积
+        ViewModel.Detach();
+        ViewModel.Screen.Detach();
+        ViewModel.Transfers.Detach();
+    }
 }

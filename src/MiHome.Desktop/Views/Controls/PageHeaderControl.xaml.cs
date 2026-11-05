@@ -5,7 +5,7 @@ namespace MiHome.Desktop.Views.Controls;
 
 /// <summary>
 /// 互联分区统一的页头：图标块 + 页名 + 状态副标题。
-/// ConnectPage / TransfersPage / ScreenPage / CapabilitiesPage 共用，避免四处复制同一段布局。
+/// 各页面共用，避免四处复制同一段布局。
 /// </summary>
 public sealed partial class PageHeaderControl : UserControl
 {

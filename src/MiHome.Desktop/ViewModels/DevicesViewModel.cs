@@ -58,6 +58,22 @@ public sealed class DevicesViewModel : ObservableObject
 
     public ObservableCollection<InterconnectDevice> Devices { get; }
 
+    /// <summary>
+    /// 妙享桌面 + 最近应用（概览页右侧卡片直接用它的命令与状态）。
+    /// <para>
+    /// 独立成一个 VM：它自带设备筛选（只留能力位 <c>sharedDesktop</c> 的设备）、
+    /// 打开看门狗、<c>nativeError</c> 收敛等状态机，和本页的设备列表语义不同，
+    /// 硬合并只会让两边状态互相污染。选中设备由本页统一驱动（见 <see cref="SelectedDevice"/>）。
+    /// </para>
+    /// </summary>
+    public ScreenViewModel Screen { get; } = new();
+
+    /// <summary>
+    /// 小米互传的状态机（原「文件互传」独立页已并入概览卡片）。
+    /// 它自己维护任务列表、待确认请求、取消/接收命令与轮询，卡片只取其中需要的几项。
+    /// </summary>
+    public TransfersViewModel Transfers { get; } = new();
+
     /// <summary>当前设备的功能项清单（能力位 + 宿主实现状态，三态如实展示）。</summary>
     public ObservableCollection<DeviceFeature> Features { get; }
 
@@ -168,6 +184,25 @@ public sealed class DevicesViewModel : ObservableObject
                 TransferStatusText = string.Empty;
                 TransferPercent = 0;
                 HasActiveTransfer = false;
+
+                // 概览上的「妙享桌面 / 最近应用」跟着左侧选中的设备走，避免两边各选一台。
+                // 目标设备不具备 sharedDesktop 能力位时不在 Screen.Devices 里，保持原选中不变。
+                if (value is not null)
+                {
+                    var shareable = Screen.Devices.FirstOrDefault(
+                        d => string.Equals(d.Id, value.Id, StringComparison.OrdinalIgnoreCase));
+                    if (shareable is not null)
+                    {
+                        Screen.SelectedDevice = shareable;
+                    }
+
+                    var transferable = Transfers.Devices.FirstOrDefault(
+                        d => string.Equals(d.Id, value.Id, StringComparison.OrdinalIgnoreCase));
+                    if (transferable is not null)
+                    {
+                        Transfers.SelectedDevice = transferable;
+                    }
+                }
             }
         }
     }

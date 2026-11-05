@@ -12,7 +12,8 @@ namespace MiHome.Desktop.ViewModels;
 /// <para>
 /// 主口径是 HyperConnect：打开 = <c>openSharedDesktop{deviceId}</c>、激活 = <c>activateSharedDesktop{deviceId}</c>、
 /// 断开 = <c>disconnectSharedDesktop{reason}</c>、返回键 = <c>sendNavigationCommand{command:"back",down}</c>、
-/// 状态 = <c>getSharedDesktopStatus</c> / <c>sharedDesktopStatus</c> 事件、HWND 嵌入走 <c>MirrorWindowHost</c>。
+/// 状态 = <c>getSharedDesktopStatus</c> / <c>sharedDesktopStatus</c> 事件。
+/// 画面由原生 <c>MiScreenShare.exe</c> 的独立窗口渲染（不做 HWND 嵌入）。
 /// </para>
 /// </summary>
 public sealed class ScreenViewModel : ObservableObject
@@ -26,21 +27,36 @@ public sealed class ScreenViewModel : ObservableObject
     private string _desktopStatus = "closed";
     private string _recentAppsStatus = "选择设备后可查看手机最近使用的应用";
     private bool _isBusy;
-    private bool _embedMirrorWindow;
-    private MirrorHostState _mirrorState = MirrorHostState.Idle;
     private string? _recentAppsDeviceId;
     private int _recentAppsSeq;
     private bool _suppressRecentAppsReload;
     private CancellationTokenSource? _openWatchdog;
 
+    /// <summary>
+    /// 15 秒看门狗已经报过「手机没响应」。此时若再次「打开」仍被原生判成 in-progress，
+    /// 说明上一轮被强杀留下的会话僵住了（既没有画面、也没有 active 事件），需要先断开清场。
+    /// </summary>
+    private bool _openStalled;
+
+    /// <summary>
+    /// 已经发起过一次打开、正在等手机响应（看门狗未走完）。此期间再点「打开」只提示，
+    /// 不再打原生——否则每点一次都会重置看门狗，超时永远等不到，会话卡住时更没机会自愈。
+    /// </summary>
+    private bool _openRequestPending;
+
+    private bool _sessionResetInFlight;
+
+    /// <summary>正在重启原生宿主（清掉泄漏的投屏会话），期间挡住所有打开动作。</summary>
+    private bool _hostRestartInFlight;
+
     public ScreenViewModel()
     {
         Devices = [];
         RecentApps = [];
-        _embedMirrorWindow = _settings.EmbedMirrorWindow;
         _hc.DevicesChanged += OnDevicesChanged;
         _hc.SharedDesktopStatusChanged += OnSharedDesktopStatus;
         _hc.RecentAppsChanged += OnRecentAppsChanged;
+        _hc.NativeErrorReceived += OnNativeError;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         OpenCommand = TrackAsync(OpenAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
@@ -81,8 +97,6 @@ public sealed class ScreenViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(DesktopStatusText));
                 OnPropertyChanged(nameof(CanSendBack));
-                // 画面区文案跟随真实打开状态，避免「已打开」与「打开失败」同时出现
-                OnPropertyChanged(nameof(MirrorStatusText));
             }
         }
     }
@@ -98,46 +112,6 @@ public sealed class ScreenViewModel : ObservableObject
         "failed" => "打开失败",
         _ => DesktopStatus,
     };
-
-    /// <summary>是否把原生投屏窗口嵌入本窗口（关闭时使用 MiScreenShare.exe 的独立窗口）。</summary>
-    public bool EmbedMirrorWindow
-    {
-        get => _embedMirrorWindow;
-        set
-        {
-            if (SetProperty(ref _embedMirrorWindow, value))
-            {
-                _settings.EmbedMirrorWindow = value;
-                UpdateMirrorStatus(value ? MirrorHostState.Waiting : MirrorHostState.Idle);
-            }
-        }
-    }
-
-    /// <summary>
-    /// 画面区文案。等待窗口只在真正打开中 / 已打开时才说「等待画面」，
-    /// 未打开时仍然提示「未共享桌面」——否则页一加载就会和状态行矛盾。
-    /// </summary>
-    public string MirrorStatusText => _mirrorState switch
-    {
-        MirrorHostState.Waiting => DesktopStatus is "opening" or "open"
-            ? "正在等待投屏画面窗口…（手机允许后画面会自动嵌入）"
-            : "未共享桌面（打开共享桌面后这里会显示投屏画面）",
-        MirrorHostState.Embedded => "投屏画面已嵌入当前窗口（键盘鼠标仍由原生宿主接管）",
-        MirrorHostState.Detached => "使用原生投屏独立窗口（MiScreenShare.exe）",
-        MirrorHostState.Failed => "投屏画面嵌入失败，已回退到原生独立窗口",
-        _ => "未共享桌面（打开共享桌面后这里会显示投屏画面）",
-    };
-
-    public void UpdateMirrorStatus(MirrorHostState state)
-    {
-        if (_mirrorState == state)
-        {
-            return;
-        }
-
-        _mirrorState = state;
-        OnPropertyChanged(nameof(MirrorStatusText));
-    }
 
     public string StatusMessage
     {
@@ -354,6 +328,7 @@ public sealed class ScreenViewModel : ObservableObject
         _hc.DevicesChanged -= OnDevicesChanged;
         _hc.SharedDesktopStatusChanged -= OnSharedDesktopStatus;
         _hc.RecentAppsChanged -= OnRecentAppsChanged;
+        _hc.NativeErrorReceived -= OnNativeError;
         CancelOpenWatchdog();
     }
 
@@ -389,7 +364,7 @@ public sealed class ScreenViewModel : ObservableObject
             StatusMessage = Devices.Count == 0
                 ? "未发现可共享桌面的设备"
                 : $"已加载 {Devices.Count} 台可共享桌面的设备";
-            AppLog.Write($"HC 妙享桌面页刷新：可共享设备 {Devices.Count} 台，状态 {DesktopStatus}");
+            AppLog.Write($"HC 妙享桌面刷新（概览卡片）：可共享设备 {Devices.Count} 台，状态 {DesktopStatus}");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -411,6 +386,21 @@ public sealed class ScreenViewModel : ObservableObject
             return;
         }
 
+        // 上一次打开还在等手机（看门狗没走完）：重复点击只会无限顺延超时，直接挡掉。
+        // 看门狗走完（无论成功还是超时）后 _openRequestPending 会复位，届时可以再点。
+        if (_hostRestartInFlight)
+        {
+            StatusMessage = "互联服务正在重启（清理残留投屏会话），请稍候再点「打开共享桌面」";
+            return;
+        }
+
+        if (_openRequestPending)
+        {
+            StatusMessage = $"正在与 {device.DisplayName} 打开共享桌面，请稍候…（若一直没反应，等提示出现后再点一次）";
+            AppLog.Write($"HC 共享桌面：上一次打开仍在等待手机响应，忽略重复点击（{device.Id}）");
+            return;
+        }
+
         // in-flight 保护：同一时刻只放行一次打开请求，连点 / 重入不再打到原生。
         if (!_openPolicy.TryBegin(device.Id))
         {
@@ -422,6 +412,30 @@ public sealed class ScreenViewModel : ObservableObject
         IsBusy = true;
         try
         {
+            // 僵死会话自愈：上一轮会话被强杀 / 异常终止后，原生可能一直回 in-progress，
+            // 也可能照样回 accepted、但手机侧已经挂着旧会话，于是「毫无反应」。
+            // 只要看门狗报过「没响应」，这次就先发一次断开把会话清掉再打开——
+            // 这也是「再点一次打开就会自愈」背后真正要做的事（手机上不会有任何提示，
+            // 所以只能由 PC 侧主动拆会话）。
+            if (_openStalled && !_sessionResetInFlight)
+            {
+                _sessionResetInFlight = true;
+                try
+                {
+                    var reset = await client.DisconnectSharedDesktopAsync("reset").ConfigureAwait(true);
+                    _openStalled = false;
+                    StatusMessage = $"已清理上一轮残留的共享桌面会话，正在重新连接 {device.DisplayName}…";
+                    AppLog.Write(
+                        $"HC 共享桌面：上一轮无响应，判定会话僵死，已重置" +
+                        $"（accepted={reset.Accepted}，reason={reset.Reason ?? "-"}），重发打开请求");
+                    await Task.Delay(300).ConfigureAwait(true);
+                }
+                finally
+                {
+                    _sessionResetInFlight = false;
+                }
+            }
+
             var receipt = await client.OpenSharedDesktopAsync(device.Id).ConfigureAwait(true);
             ApplyOpenReceipt(device, receipt, null);
         }
@@ -530,6 +544,7 @@ public sealed class ScreenViewModel : ObservableObject
         {
             var receipt = await client.DisconnectSharedDesktopAsync("user").ConfigureAwait(true);
             CancelOpenWatchdog();
+            _openStalled = false;
             DesktopStatus = "closed";
             StatusMessage = receipt.Accepted ? "已断开共享桌面" : $"断开未受理：{receipt.Reason ?? "未知"}";
             AppLog.Write("HC 断开共享桌面");
@@ -646,6 +661,8 @@ public sealed class ScreenViewModel : ObservableObject
         {
             if (!await client.CheckAppIsValidAsync(device.Id, item.Id).ConfigureAwait(true))
             {
+                AppLog.Write($"HC 最近应用已失效：{item.Title}（{item.Id}），改为打开共享桌面");
+
                 // 与「打开共享桌面」共用同一份 in-flight 保护，避免两条入口同时打到原生
                 if (!_openPolicy.TryBegin(device.Id))
                 {
@@ -668,9 +685,10 @@ public sealed class ScreenViewModel : ObservableObject
             }
 
             var receipt = await client.OpenRecentAppAsync(device.Id, item.Id).ConfigureAwait(true);
+            AppLog.Write($"HC 打开最近应用：{item.Title}（{item.Id}）accepted={receipt.Accepted}，reason={receipt.Reason ?? "-"}");
             StatusMessage = receipt.Accepted
                 ? $"已在共享桌面打开 {item.Title}"
-                : $"打开 {item.Title} 失败：{receipt.Reason ?? "原生未受理"}";
+                : DescribeRecentAppOpenFailure(item.Title, receipt.Reason);
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -730,17 +748,131 @@ public sealed class ScreenViewModel : ObservableObject
     private void OnSharedDesktopStatus(SharedDesktopStatus status)
         => AppServices.Post(() => ApplySharedDesktopStatus(status));
 
+    private void OnNativeError(NativeError error)
+        => AppServices.Post(() => ApplyNativeError(error));
+
+    /// <summary>
+    /// 原生业务失败（<c>nativeError</c>）：受理回执只说「本端收下了」，真正的失败几秒后才从这里回来。
+    /// <para>
+    /// 实测最重要的一种是 <c>Session preempt failed, concurrent business conflict</c>：
+    /// 打开请求本端立刻回 <c>accepted:true</c>，10 秒后本端并发会话管理器抢占超时，
+    /// 回这句「本端业务忙」。根因是**上一轮投屏会话（kSmartShare 资源）没有释放**，
+    /// 而且 <c>disconnectSharedDesktop</c> 也清不掉它——只有重开宿主进程才会清空
+    /// （会话表是宿主进程内的内存状态）。所以这里直接自动重启宿主，让用户能真正重试，
+    /// 而不是每点一次都白等 10 秒。
+    /// </para>
+    /// </summary>
+    private void ApplyNativeError(NativeError error)
+    {
+        AppLog.Warn(
+            $"HC 原生错误：{error.Code} / {error.Message ?? "-"}" +
+            $"（device={error.DeviceId ?? "-"}，operation={error.OperationId ?? "-"}，recoverable={error.Recoverable}）");
+
+        // 别的设备报错不动当前页面状态
+        if (!string.IsNullOrEmpty(error.DeviceId) &&
+            SelectedDevice is { } selected &&
+            !string.Equals(error.DeviceId, selected.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // 画面已经连上（open）时的后续报错不该把状态打回失败，交给 sharedDesktopStatus 收敛
+        if (DesktopStatus is not ("opening" or "failed"))
+        {
+            return;
+        }
+
+        CancelOpenWatchdog();
+        _openRequestPending = false;
+        DesktopStatus = "failed";
+
+        if (error.IsSessionConflict)
+        {
+            StatusMessage = "打开失败：电脑侧上一轮投屏会话还没释放（原生返回「本端业务忙」），正在重启互联服务…";
+            AppLog.Write("HC 共享桌面：判定为本端会话未释放（concurrent business conflict），自动重启原生宿主");
+            _ = RestartHostForRetryAsync();
+            return;
+        }
+
+        StatusMessage = error.IsAlreadyConnecting
+            ? "打开失败：设备正在连接中，请等几秒再点一次「打开共享桌面」"
+            : error.IsRemoteSwitchOff
+                ? "打开失败：手机侧没有开启「妙享桌面」开关，请在手机「小米互联服务」里打开后重试"
+                : $"打开失败：{error.Message ?? error.Code}";
+
+        _openStalled = true;
+    }
+
+    /// <summary>重启原生宿主（会话表随进程一起清空），成功后提示可以再点一次打开。</summary>
+    private async Task RestartHostForRetryAsync()
+    {
+        if (_hostRestartInFlight)
+        {
+            return;
+        }
+
+        _hostRestartInFlight = true;
+        IsBusy = true;
+        try
+        {
+            await _hc.ReconnectAsync().ConfigureAwait(true);
+            _openStalled = false;
+            _sessionResetInFlight = false;
+            StatusMessage = _hc.IsConnected
+                ? "互联服务已重启，残留会话已清空，请再点一次「打开共享桌面」"
+                : $"互联服务重启失败：{_hc.LastError ?? "未知原因"}，可在设置页点「重新连接」";
+            AppLog.Write($"HC 共享桌面：宿主重启完成（connected={_hc.IsConnected}）");
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            StatusMessage = $"互联服务重启失败：{ex.Message}";
+            AppLog.Warn($"HC 共享桌面：重启宿主失败：{ex.Message}");
+        }
+        finally
+        {
+            _hostRestartInFlight = false;
+            IsBusy = false;
+        }
+    }
+
     private void ApplySharedDesktopStatus(SharedDesktopStatus status)
     {
-        DesktopStatus = status.Status?.ToLowerInvariant() switch
+        var code = status.Reason;
+
+        // 「最近应用」子流程的 reason 不能改写共享桌面主状态：桌面已 active 后，
+        // 打开最近应用失败原生仍会发 failed(failed to open recent app)，
+        // 照搬会把已经连好的画面判成「打开失败」，返回键也随之禁用。
+        if (SharedDesktopStatusPolicy.IsRecentAppReason(code))
         {
-            "open" or "opened" => "open",
-            "opening" or "connecting" => "opening",
-            "interrupted" => "interrupted",
-            "failed" => "failed",
-            "closed" or null or "" => "closed",
-            _ => status.Status!.ToLowerInvariant(),
-        };
+            if (DesktopStatus is "open" or "opening")
+            {
+                var hint = DescribeSharedDesktopStatus(DesktopStatus, code);
+                if (!string.IsNullOrWhiteSpace(hint))
+                {
+                    StatusMessage = hint;
+                }
+            }
+
+            AppLog.Write($"HC 共享桌面：最近应用子状态 {status.Status}（reason={code}），主状态保持 {DesktopStatus}");
+            return;
+        }
+
+        // 状态查询抖动：画面已经连上后，原生查询偶尔还回一次 opening（reason 为空）。
+        // 这不是会话真的退回去了，照搬会让界面从「共享中」闪回「正在连接」，也会让最近应用
+        // 被误判成「桌面没连上」。带 reason 的 opening 才算真实的新一轮发起。
+        if (DesktopStatus == "open" && SharedDesktopStatusPolicy.IsEmptyOpening(status.Status, code))
+        {
+            AppLog.Write($"HC 共享桌面：状态查询回 opening（reason=-），画面已连接，忽略该抖动");
+            return;
+        }
+
+        DesktopStatus = SharedDesktopStatusPolicy.Normalize(status.Status);
+
+        // 真正连上 / 已经关闭，就不再是「卡住的打开请求」
+        if (DesktopStatus is "open" or "closed")
+        {
+            _openStalled = false;
+        }
 
         // 状态一旦离开 opening，就不再需要超时看门狗
         if (DesktopStatus != "opening")
@@ -748,7 +880,6 @@ public sealed class ScreenViewModel : ObservableObject
             CancelOpenWatchdog();
         }
 
-        var code = status.Reason;
         var text = DescribeSharedDesktopStatus(DesktopStatus, code);
         if (!string.IsNullOrWhiteSpace(text))
         {
@@ -763,6 +894,10 @@ public sealed class ScreenViewModel : ObservableObject
     /// <summary>把原生的状态 / reason 码翻成用户能看懂的一句话。</summary>
     private static string? DescribeSharedDesktopStatus(string status, string? reason) => reason switch
     {
+        // 「最近应用」子流程：共享桌面本身还连着，不能渲染成「打开失败」
+        SharedDesktopStatusPolicy.OpenRecentAppAcceptedReason => "已请求在手机上打开最近应用，等待手机响应…",
+        SharedDesktopStatusPolicy.OpenRecentAppFailedReason =>
+            "最近应用未能在手机上打开（可能已退出或不允许接续）；共享桌面保持连接，请在手机上打开后再试",
         "command-accepted" => "已向手机发起共享桌面请求，请保持手机解锁亮屏并在弹窗中允许",
         "mirror-connecting" => "正在与手机建立投屏通道…",
         "mirror-connected" => "已开始共享桌面",
@@ -781,6 +916,27 @@ public sealed class ScreenViewModel : ObservableObject
     };
 
     /// <summary>
+    /// 最近应用打不开时给用户看的一句话。原生的 <c>failed to open recent app</c> 是**本地瞬时判定**
+    /// （与受理回执同一毫秒返回，没有手机往返），通常是该应用在手机侧已经没有可接续的任务；
+    /// 按界面约定原始码只进日志，界面说人话并给出下一步。
+    /// </summary>
+    private static string DescribeRecentAppOpenFailure(string title, string? reason)
+    {
+        // 会话还在打开 / 僵住时点最近应用，原生一律回 in-progress（幂等拒绝），不是「应用不可接续」
+        if (string.Equals(reason, SharedDesktopOpenPolicy.OpenInProgressReason, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"共享桌面正在连接，暂时打不开 {title}，等画面出来后再试";
+        }
+
+        if (string.Equals(reason, SharedDesktopStatusPolicy.OpenRecentAppFailedReason, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{title} 未能在手机上打开：该应用可能已退出或不允许接续，请在手机上重新打开后再试";
+        }
+
+        return $"打开 {title} 未受理：手机没有接受这次接续请求，可在手机上打开后再试";
+    }
+
+    /// <summary>
     /// 打开请求的超时看门狗：原生在手机未解锁时只回 <c>command-accepted</c>，
     /// 之后不再有任何事件，界面会一直停在「正在连接…」。15 秒还没有进展就如实提示。
     /// </summary>
@@ -790,6 +946,7 @@ public sealed class ScreenViewModel : ObservableObject
 
         var cts = new CancellationTokenSource();
         _openWatchdog = cts;
+        _openRequestPending = true;
         AppLog.Write("HC 共享桌面：等待手机响应（15 秒超时监控已启动）");
         _ = WatchOpenAsync(device, cts.Token);
     }
@@ -806,16 +963,45 @@ public sealed class ScreenViewModel : ObservableObject
             return;
         }
 
+        // 超时到点先补查一次真实状态：实测出现过看门狗报「没响应」后 0.3 秒就到 active 的误报，
+        // 直接下结论会让用户以为失败（其实画面已经出来了）。
+        SharedDesktopStatus? latest = null;
+        try
+        {
+            if (_hc.Client is { } client)
+            {
+                latest = await client.GetSharedDesktopStatusAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            AppLog.Warn($"HC 共享桌面：超时后补查状态失败：{ex.Message}");
+        }
+
         AppServices.Post(() =>
         {
-            if (cancellationToken.IsCancellationRequested || DesktopStatus != "opening")
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _openRequestPending = false;
+
+            if (latest is not null)
+            {
+                ApplySharedDesktopStatus(latest);
+            }
+
+            if (DesktopStatus != "opening")
             {
                 return;
             }
 
             StatusMessage =
-                $"手机没有响应共享桌面请求：请确认「{device.DisplayName}」已解锁并亮屏，" +
-                "在手机弹窗里点允许，然后重试";
+                $"「{device.DisplayName}」没有响应共享桌面请求：请确认手机已解锁亮屏、与电脑在同一网络。" +
+                "若手机上连弹窗都没有，说明请求没送到手机——请先在手机上强制停止「小米互联服务」再重新打开" +
+                "（电脑侧的残留会话会在下次点「打开」时自动清理）。";
+            _openStalled = true;
             AppLog.Write($"HC 共享桌面 15 秒仍在 opening（{device.DisplayName} / {device.Id}），提示用户重试");
         });
     }
@@ -824,6 +1010,7 @@ public sealed class ScreenViewModel : ObservableObject
     {
         var cts = _openWatchdog;
         _openWatchdog = null;
+        _openRequestPending = false;
         if (cts is not null)
         {
             cts.Cancel();

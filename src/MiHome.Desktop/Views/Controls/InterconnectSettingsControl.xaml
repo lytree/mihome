@@ -101,7 +101,7 @@
                 </StackPanel>
                 <TextBlock
                     Style="{StaticResource CaptionStyle}"
-                    Text="跨设备剪贴板的开关在「跨设备剪贴板」页（带快捷键与生效原因）"
+                    Text="跨设备剪贴板的开关在下方「跨设备剪贴板」分组（带快捷键与生效原因）"
                     TextWrapping="Wrap" />
                 <TextBlock
                     Style="{StaticResource CaptionStyle}"

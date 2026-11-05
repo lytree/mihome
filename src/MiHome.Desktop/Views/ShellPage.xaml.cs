@@ -45,14 +45,15 @@ public sealed partial class ShellPage : Page
     /// <summary>按 Tag 切换到某个导航页（页内快捷入口与托盘菜单共用）。</summary>
     public void SelectPage(string tag)
     {
-        // 页内快捷入口沿用合并前的语义化 Tag（screen / transfers / connect / keyboard / clipboard），
+        // 页内快捷入口沿用合并前的语义化 Tag（transfers / connect / keyboard / clipboard），
         // 导航项统一带 i 前缀；这里归一化一次，避免入口点了没反应。
         var normalized = tag switch
         {
-            "screen" => "iscreen",
-            "transfers" => "itransfers",
-            "connect" => "iconnect",
-            "keyboard" or "clipboard" => "ikeyboard",
+            // 「妙享桌面」页已合并进概览：旧的 screen / iscreen 一律落到概览
+            "screen" or "iscreen" => "ihome",
+            // 文件互传页已并入概览卡片；设备互联设置 / 跨设备剪贴板设置已并入设置页
+            "transfers" or "itransfers" => "ihome",
+            "connect" or "iconnect" or "keyboard" or "clipboard" or "ikeyboard" => "settings",
             _ => tag,
         };
 
@@ -111,16 +112,7 @@ public sealed partial class ShellPage : Page
             return;
         }
 
-        // 跨设备剪贴板页
-        if (tag is "ikeyboard" or "iclipboard")
-        {
-            if (ContentFrame.CurrentSourcePageType != typeof(CapabilitiesPage))
-            {
-                ContentFrame.Navigate(typeof(CapabilitiesPage));
-            }
-
-            return;
-        }
+        // 跨设备剪贴板已并入设置页，交由常规路由处理
 
         var pageType = tag switch
         {
@@ -129,11 +121,14 @@ public sealed partial class ShellPage : Page
             "settings" => typeof(SettingsPage),
             // 概览就是「互联设备」页：设备面板 + 能力卡片（2026-11-04 合并，导航里不再单列）
             "ihome" => typeof(InterconnectDevicesPage),
-            "iconnect" => typeof(ConnectPage),
+            // 设备互联设置页已并入设置页
+            "iconnect" => typeof(SettingsPage),
             // 旧标签保留映射，避免老配置或残留调用落到 MiHome 设备页
             "idevices" => typeof(InterconnectDevicesPage),
-            "itransfers" => typeof(TransfersPage),
-            "iscreen" => typeof(ScreenPage),
+            // 文件互传页已并入概览，旧标签回落到概览页
+            "itransfers" => typeof(InterconnectDevicesPage),
+            // 妙享桌面页已并入概览，旧标签回落到概览页
+            "iscreen" => typeof(InterconnectDevicesPage),
             _ => typeof(DevicesPage),
         };
 
@@ -154,10 +149,6 @@ public sealed partial class ShellPage : Page
             nameof(AutomationPage) => "automation",
             nameof(SettingsPage) => "settings",
             nameof(InterconnectDevicesPage) => "ihome",
-            nameof(ConnectPage) => "iconnect",
-            nameof(TransfersPage) => "itransfers",
-            nameof(ScreenPage) => "iscreen",
-            nameof(CapabilitiesPage) => "ikeyboard",
             _ => "devices",
         };
 

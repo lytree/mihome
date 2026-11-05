@@ -19,9 +19,6 @@ public sealed class InterconnectSettings
     /// <summary>原生宿主可执行文件路径（留空则使用默认探测结果）。</summary>
     public string? NativeHostPath { get; set; }
 
-    /// <summary>把原生投屏窗口嵌入本应用窗口；关闭时使用原生独立窗口。</summary>
-    public bool EmbedMirrorWindow { get; set; } = true;
-
     /// <summary>上次选中的互联设备 id（启动时自动选中）。</summary>
     public string? RememberedDeviceId { get; set; }
 

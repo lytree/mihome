@@ -20,12 +20,6 @@ public sealed partial class CapabilityCardsControl : UserControl
 
     private DevicesViewModel? ViewModel => DataContext as DevicesViewModel;
 
-    private void OnSharedDesktopTapped(object sender, TappedRoutedEventArgs e)
-        => App.Current.SelectNav("screen");
-
-    private void OnOpenTransfersTapped(object sender, TappedRoutedEventArgs e)
-        => App.Current.SelectNav("transfers");
-
     // ---------------------------------------------------------------- 拖放
 
     private void OnFileTransferDragOver(object sender, DragEventArgs e)
@@ -78,36 +72,6 @@ public sealed partial class CapabilityCardsControl : UserControl
 
     // ---------------------------------------------------------------- 选择文件
 
-    private void OnPickFilesClick(object sender, RoutedEventArgs e) => _ = PickAndSendAsync();
-
-    private async Task PickAndSendAsync()
-    {
-        try
-        {
-            var picker = new FileOpenPicker
-            {
-                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                ViewMode = PickerViewMode.List,
-            };
-            picker.FileTypeFilter.Add("*");
-
-            // 非打包 WinUI3：选择器必须挂到窗口句柄上
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, App.Current.WindowHandle);
-
-            var files = await picker.PickMultipleFilesAsync();
-            if (files is null || files.Count == 0)
-            {
-                return;
-            }
-
-            if (ViewModel is { } viewModel)
-            {
-                await viewModel.SendFilesAsync(files.Select(file => file.Path).ToArray());
-            }
-        }
-        catch (Exception exception)
-        {
-            ViewModel?.ReportError(exception);
-        }
-    }
+    private void OnPickFilesClick(object sender, RoutedEventArgs e)
+        => _ = FileSendPicker.PickAndSendAsync(ViewModel);
 }

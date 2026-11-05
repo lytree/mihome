@@ -123,6 +123,12 @@ public sealed class SettingsPageViewModel : ObservableObject
     /// <summary>定时规则。</summary>
     public ObservableCollection<ScheduleEntryViewModel> Schedules { get; } = new();
 
+    /// <summary>
+    /// 「跨设备剪贴板」分组（原「跨设备剪贴板」独立页已并入设置页）。
+    /// 链路仍是 <c>setFeatureSetting</c> → <c>getFeatureSettings</c> 回读，逻辑留在原 VM 里复用。
+    /// </summary>
+    public CapabilitiesViewModel Clipboard { get; } = new();
+
     /// <summary>自定义名称。</summary>
     public ObservableCollection<CustomNameEntryViewModel> CustomNames { get; } = new();
 
