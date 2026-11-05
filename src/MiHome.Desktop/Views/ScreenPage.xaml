@@ -4,9 +4,10 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:client="using:MiHome.Interconnect.Client"
     xmlns:vm="using:MiHome.Desktop.ViewModels"
+    xmlns:controls="using:MiHome.Desktop.Views.Controls"
     Background="Transparent">
 
-    <Grid Padding="24,12,24,20" RowSpacing="16">
+    <Grid Padding="{StaticResource PagePadding}" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -14,63 +15,44 @@
         </Grid.RowDefinitions>
 
         <!-- 页头：图标 + 名称 + 主机状态 -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
-            <Border Style="{StaticResource ShellIconTileStyle}">
-                <FontIcon
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    Foreground="{ThemeResource ShellOnAccentBrush}"
-                    Glyph="&#xE7F4;" />
-            </Border>
-            <StackPanel VerticalAlignment="Center" Spacing="2">
-                <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="妙享桌面" />
-                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.DesktopStatusText, Mode=OneWay}" />
-            </StackPanel>
-        </StackPanel>
+        <controls:PageHeaderControl
+            Grid.Row="0"
+            IconGlyph="&#xE7F4;"
+            Subtitle="{x:Bind ViewModel.DesktopStatusText, Mode=OneWay}"
+            Title="妙享桌面" />
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="16" Padding="0,0,12,0">
                 <!-- 开关组 -->
                 <Border Style="{StaticResource ShellCardStyle}">
                     <StackPanel>
-                        <Grid Margin="20,14" ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="2">
-                                <TextBlock Style="{StaticResource ShellBodyStyle}" Text="任务栏展示妙享桌面入口" />
-                                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="同账号手机在附近时，电脑任务栏展示妙享桌面入口" />
-                            </StackPanel>
-                            <ToggleSwitch
-                                Grid.Column="1"
-                                MinWidth="0"
-                                VerticalAlignment="Center"
-                                IsOn="{x:Bind ViewModel.TaskbarEntry, Mode=TwoWay}"
-                                OffContent=""
-                                OnContent="" />
-                        </Grid>
+                        <controls:SettingsRow
+                            Margin="20,14"
+                            Description="同账号手机在附近时，电脑任务栏展示妙享桌面入口"
+                            Title="任务栏展示妙享桌面入口">
+                            <controls:SettingsRow.Action>
+                                <ToggleSwitch
+                                    MinWidth="0"
+                                    IsOn="{x:Bind ViewModel.TaskbarEntry, Mode=TwoWay}"
+                                    OffContent=""
+                                    OnContent="" />
+                            </controls:SettingsRow.Action>
+                        </controls:SettingsRow>
 
                         <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
 
-                        <Grid Margin="20,14" ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="2">
-                                <TextBlock Style="{StaticResource ShellBodyStyle}" Text="自动隐藏标题栏和虚拟导航键" />
-                                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="鼠标指针在窗口上下边缘停留，标题栏和虚拟导航键将自动出现" />
-                            </StackPanel>
-                            <ToggleSwitch
-                                Grid.Column="1"
-                                MinWidth="0"
-                                VerticalAlignment="Center"
-                                IsOn="{x:Bind ViewModel.AutoHideTitleBar, Mode=TwoWay}"
-                                OffContent=""
-                                OnContent="" />
-                        </Grid>
+                        <controls:SettingsRow
+                            Margin="20,14"
+                            Description="鼠标指针在窗口上下边缘停留，标题栏和虚拟导航键将自动出现"
+                            Title="自动隐藏标题栏和虚拟导航键">
+                            <controls:SettingsRow.Action>
+                                <ToggleSwitch
+                                    MinWidth="0"
+                                    IsOn="{x:Bind ViewModel.AutoHideTitleBar, Mode=TwoWay}"
+                                    OffContent=""
+                                    OnContent="" />
+                            </controls:SettingsRow.Action>
+                        </controls:SettingsRow>
                     </StackPanel>
                 </Border>
 
@@ -78,30 +60,27 @@
                 <Border Style="{StaticResource ShellCardStyle}">
                     <StackPanel Padding="20,14" Spacing="12">
                         <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="快捷键" />
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="220" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Style="{StaticResource ShellBodyStyle}" Text="返回上级快捷键" />
-                            <TextBox Grid.Column="1" Text="{x:Bind ViewModel.ShortcutBack, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="220" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Style="{StaticResource ShellBodyStyle}" Text="回到桌面快捷键" />
-                            <TextBox Grid.Column="1" Text="{x:Bind ViewModel.ShortcutDesktop, Mode=TwoWay}" />
-                        </Grid>
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="220" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Style="{StaticResource ShellBodyStyle}" Text="切换到最近任务快捷键" />
-                            <TextBox Grid.Column="1" Text="{x:Bind ViewModel.ShortcutRecentTask, Mode=TwoWay}" />
-                        </Grid>
+                        <controls:SettingsRow
+                            DescriptionVisibility="Collapsed"
+                            Title="返回上级快捷键">
+                            <controls:SettingsRow.Action>
+                                <TextBox Width="220" Text="{x:Bind ViewModel.ShortcutBack, Mode=TwoWay}" />
+                            </controls:SettingsRow.Action>
+                        </controls:SettingsRow>
+                        <controls:SettingsRow
+                            DescriptionVisibility="Collapsed"
+                            Title="回到桌面快捷键">
+                            <controls:SettingsRow.Action>
+                                <TextBox Width="220" Text="{x:Bind ViewModel.ShortcutDesktop, Mode=TwoWay}" />
+                            </controls:SettingsRow.Action>
+                        </controls:SettingsRow>
+                        <controls:SettingsRow
+                            DescriptionVisibility="Collapsed"
+                            Title="切换到最近任务快捷键">
+                            <controls:SettingsRow.Action>
+                                <TextBox Width="220" Text="{x:Bind ViewModel.ShortcutRecentTask, Mode=TwoWay}" />
+                            </controls:SettingsRow.Action>
+                        </controls:SettingsRow>
                         <Button
                             HorizontalAlignment="Left"
                             Command="{x:Bind ViewModel.ResetShortcutsCommand}"
@@ -151,7 +130,7 @@
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                                 MaxWidth="420"
-                                Foreground="#B3FFFFFF"
+                                Foreground="{ThemeResource ShellMediaForegroundBrush}"
                                 Style="{StaticResource ShellDescriptionStyle}"
                                 Text="{x:Bind ViewModel.MirrorStatusText, Mode=OneWay}"
                                 TextAlignment="Center" />
@@ -226,12 +205,11 @@
             </StackPanel>
         </ScrollViewer>
 
-        <InfoBar
+        <!-- 页面级状态行：瞬时结果统一走这里的 Caption，弹出式提示走全局 ToastBar -->
+        <TextBlock
             Grid.Row="2"
-            IsClosable="False"
-            IsOpen="True"
-            Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-            Severity="Informational"
-            Title="状态" />
+            Style="{StaticResource CaptionStyle}"
+            Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+            TextWrapping="Wrap" />
     </Grid>
 </Page>

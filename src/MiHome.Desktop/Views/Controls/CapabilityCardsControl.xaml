@@ -39,7 +39,7 @@
                     <TextBlock
                         MaxWidth="320"
                         HorizontalAlignment="Left"
-                        Style="{StaticResource ShellCaptionStyle}"
+                        Style="{StaticResource CaptionStyle}"
                         Text="{Binding FileTransferHint}"
                         TextWrapping="Wrap" />
 
@@ -50,13 +50,13 @@
                         Visibility="{Binding HasActiveTransfer, Converter={StaticResource BoolToVisibility}}" />
 
                     <TextBlock
-                        Style="{StaticResource ShellCaptionStyle}"
+                        Style="{StaticResource CaptionStyle}"
                         Text="{Binding TransferStatusText, Mode=OneWay}"
                         TextWrapping="Wrap"
                         Visibility="{Binding HasTransferStatus, Converter={StaticResource BoolToVisibility}}" />
 
                     <TextBlock
-                        Style="{StaticResource ShellCaptionStyle}"
+                        Style="{StaticResource CaptionStyle}"
                         Tapped="OnOpenTransfersTapped"
                         Text="查看全部传输记录 ›" />
                 </StackPanel>
@@ -168,7 +168,7 @@
                                 <StackPanel Grid.Column="1" Spacing="1">
                                     <TextBlock Style="{StaticResource ShellBodyStyle}" Text="{Binding Name}" />
                                     <TextBlock
-                                        Style="{StaticResource ShellCaptionStyle}"
+                                        Style="{StaticResource CaptionStyle}"
                                         Text="{Binding Description}"
                                         TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
@@ -193,7 +193,7 @@
                 </ItemsControl>
 
                 <TextBlock
-                    Style="{StaticResource ShellCaptionStyle}"
+                    Style="{StaticResource CaptionStyle}"
                     Text="「对方未开放」= 设备能力位为 false；「原生未实现」= 本版本 HyperConnect 没有对应方法"
                     TextWrapping="Wrap" />
             </StackPanel>

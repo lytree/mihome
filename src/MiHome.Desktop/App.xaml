@@ -20,25 +20,18 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="ShellWindowBrush" Color="#F3F3F3" />
-                    <SolidColorBrush x:Key="ShellBackgroundBrush" Color="#00FFFFFF" />
-                    <SolidColorBrush x:Key="ShellSidebarBrush" Color="#00FFFFFF" />
-                    <SolidColorBrush x:Key="ShellRailBrush" Color="#00FFFFFF" />
                     <SolidColorBrush x:Key="ShellDividerBrush" Color="#14000000" />
                     <SolidColorBrush x:Key="ShellPrimaryTextBrush" Color="#E4000000" />
                     <SolidColorBrush x:Key="ShellSecondaryTextBrush" Color="#9E000000" />
                     <SolidColorBrush x:Key="ShellTertiaryTextBrush" Color="#72000000" />
                     <SolidColorBrush x:Key="ShellAccentBrush" Color="{ThemeResource SystemAccentColor}" />
                     <SolidColorBrush x:Key="ShellOnAccentBrush" Color="#FFFFFF" />
-                    <SolidColorBrush x:Key="ShellSelectedBrush" Color="#0F000000" />
-                    <SolidColorBrush x:Key="ShellHoverBrush" Color="#0A000000" />
                     <SolidColorBrush x:Key="ShellBorderBrush" Color="#0F000000" />
                     <SolidColorBrush x:Key="ShellCardBackgroundBrush" Color="#B3FFFFFF" />
                     <SolidColorBrush x:Key="ShellCardAltBackgroundBrush" Color="#80F9F9F9" />
                     <SolidColorBrush x:Key="ShellCardBorderBrush" Color="#0F000000" />
-                    <SolidColorBrush x:Key="ShellOrbBrush" Color="#0F000000" />
                     <SolidColorBrush x:Key="ShellStatusOnlineBrush" Color="#0F7B0F" />
                     <SolidColorBrush x:Key="ShellWarningBrush" Color="#9D5D00" />
-                    <SolidColorBrush x:Key="ShellIconTileBrush" Color="#0F000000" />
                     <SolidColorBrush x:Key="ShellIllustrationFillBrush" Color="#14000000" />
                     <SolidColorBrush x:Key="ShellIllustrationStrokeBrush" Color="#24000000" />
                     <SolidColorBrush x:Key="ShellIllustrationDetailBrush" Color="#4D000000" />
@@ -46,6 +39,7 @@
                     <SolidColorBrush x:Key="ShellSurfaceBrush" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="ShellSurfaceStrokeBrush" Color="#1F000000" />
                     <SolidColorBrush x:Key="ShellMediaSurfaceBrush" Color="#FF111111" />
+                    <SolidColorBrush x:Key="ShellMediaForegroundBrush" Color="#B3FFFFFF" />
                     <!-- 自绘窗口外框：1px 描边 + 标题栏按钮状态色（关闭按钮沿用系统红） -->
                     <SolidColorBrush x:Key="ShellWindowEdgeBrush" Color="#1A000000" />
                     <SolidColorBrush x:Key="ShellCaptionButtonHoverBrush" Color="#0F000000" />
@@ -66,25 +60,18 @@
 
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="ShellWindowBrush" Color="#202020" />
-                    <SolidColorBrush x:Key="ShellBackgroundBrush" Color="#00FFFFFF" />
-                    <SolidColorBrush x:Key="ShellSidebarBrush" Color="#00FFFFFF" />
-                    <SolidColorBrush x:Key="ShellRailBrush" Color="#00FFFFFF" />
                     <SolidColorBrush x:Key="ShellDividerBrush" Color="#12FFFFFF" />
                     <SolidColorBrush x:Key="ShellPrimaryTextBrush" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="ShellSecondaryTextBrush" Color="#9EFFFFFF" />
                     <SolidColorBrush x:Key="ShellTertiaryTextBrush" Color="#72FFFFFF" />
                     <SolidColorBrush x:Key="ShellAccentBrush" Color="{ThemeResource SystemAccentColor}" />
                     <SolidColorBrush x:Key="ShellOnAccentBrush" Color="#000000" />
-                    <SolidColorBrush x:Key="ShellSelectedBrush" Color="#1FFFFFFF" />
-                    <SolidColorBrush x:Key="ShellHoverBrush" Color="#12FFFFFF" />
                     <SolidColorBrush x:Key="ShellBorderBrush" Color="#1FFFFFFF" />
                     <SolidColorBrush x:Key="ShellCardBackgroundBrush" Color="#14FFFFFF" />
                     <SolidColorBrush x:Key="ShellCardAltBackgroundBrush" Color="#0AFFFFFF" />
                     <SolidColorBrush x:Key="ShellCardBorderBrush" Color="#1AFFFFFF" />
-                    <SolidColorBrush x:Key="ShellOrbBrush" Color="#1AFFFFFF" />
                     <SolidColorBrush x:Key="ShellStatusOnlineBrush" Color="#6CCB5F" />
                     <SolidColorBrush x:Key="ShellWarningBrush" Color="#FCE100" />
-                    <SolidColorBrush x:Key="ShellIconTileBrush" Color="#1FFFFFFF" />
                     <SolidColorBrush x:Key="ShellIllustrationFillBrush" Color="#1AFFFFFF" />
                     <SolidColorBrush x:Key="ShellIllustrationStrokeBrush" Color="#33FFFFFF" />
                     <SolidColorBrush x:Key="ShellIllustrationDetailBrush" Color="#66FFFFFF" />
@@ -92,6 +79,7 @@
                     <SolidColorBrush x:Key="ShellSurfaceBrush" Color="#33FFFFFF" />
                     <SolidColorBrush x:Key="ShellSurfaceStrokeBrush" Color="#55FFFFFF" />
                     <SolidColorBrush x:Key="ShellMediaSurfaceBrush" Color="#FF111111" />
+                    <SolidColorBrush x:Key="ShellMediaForegroundBrush" Color="#B3FFFFFF" />
                     <SolidColorBrush x:Key="ShellWindowEdgeBrush" Color="#2EFFFFFF" />
                     <SolidColorBrush x:Key="ShellCaptionButtonHoverBrush" Color="#1FFFFFFF" />
                     <SolidColorBrush x:Key="ShellCaptionButtonPressedBrush" Color="#29FFFFFF" />
@@ -111,25 +99,18 @@
 
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="ShellWindowBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="ShellBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="ShellSidebarBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="ShellRailBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellDividerBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellPrimaryTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellSecondaryTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellTertiaryTextBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
                     <SolidColorBrush x:Key="ShellAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="ShellOnAccentBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                    <SolidColorBrush x:Key="ShellSelectedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
-                    <SolidColorBrush x:Key="ShellHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="ShellBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellCardBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellCardAltBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellCardBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="ShellOrbBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellStatusOnlineBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="ShellWarningBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="ShellIconTileBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellIllustrationFillBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellIllustrationStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellIllustrationDetailBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
@@ -137,6 +118,7 @@
                     <SolidColorBrush x:Key="ShellSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="ShellSurfaceStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellMediaSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ShellMediaForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellWindowEdgeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="ShellCaptionButtonHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="ShellCaptionButtonPressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -148,25 +130,39 @@
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
-            <!-- 卡片：设备列表、场景、详情分组都用它，深浅色各自取主题画刷 -->
+            <!-- 页面统一边距：所有 Page 根容器用 {StaticResource PagePadding}，不要再各写各的 -->
+            <Thickness x:Key="PagePadding">24,16,24,20</Thickness>
+
+            <!-- 卡片：设备列表、场景、详情分组都用它，深浅色各自取主题画刷；圆角统一 8（AGENTS.md：控件 6 / 卡片浮层 8） -->
             <Style x:Key="CardBorderStyle" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource ShellCardBackgroundBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource ShellCardBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="Padding" Value="14" />
             </Style>
 
+            <!-- 环境概览 / 状态小胶囊：图标 + 文字的小卡片，圆角与卡片同一档 -->
+            <Style x:Key="ShellChipStyle" TargetType="Border">
+                <Setter Property="Padding" Value="10,4" />
+                <Setter Property="Background" Value="{ThemeResource ShellCardBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ShellCardBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+            </Style>
+
             <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontSize" Value="14" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="Margin" Value="2,14,0,6" />
             </Style>
 
+            <!-- 全局唯一的 Caption 样式（12 号次级文字），互联侧与设备控制侧共用 -->
             <Style x:Key="CaptionStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
 
             <!--
@@ -238,12 +234,6 @@
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
 
-            <Style x:Key="ShellCaptionStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Setter Property="TextWrapping" Value="Wrap" />
-            </Style>
-
             <!-- 卡片：Fluent 2 的 Layer / Card 两层材质，圆角 8 -->
             <Style x:Key="ShellCardStyle" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource ShellCardBackgroundBrush}" />
@@ -273,14 +263,14 @@
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Padding" Value="12,5" />
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontSize" Value="14" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
 
             <Style x:Key="ShellPillActionButtonStyle" TargetType="Button">
                 <Setter Property="CornerRadius" Value="4" />
                 <Setter Property="Padding" Value="14,7" />
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontSize" Value="14" />
             </Style>
 
             <Style x:Key="ShellLinkButtonStyle" TargetType="Button">
@@ -292,13 +282,6 @@
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="HorizontalAlignment" Value="Left" />
                 <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-            </Style>
-
-            <!-- 分区小标题（设置卡片内的分组标签） -->
-            <Style x:Key="ShellSectionLabelStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
 
             <!-- 页头图标块：36×36、圆角 8、强调色底 -->

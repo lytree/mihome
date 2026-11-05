@@ -8,7 +8,7 @@
     mc:Ignorable="d"
     Background="Transparent">
 
-    <Grid Padding="20,14,20,18" RowSpacing="14">
+    <Grid Padding="{StaticResource PagePadding}" RowSpacing="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -49,11 +49,11 @@
                         TextWrapping="Wrap" />
                     <TextBlock
                         IsTextSelectionEnabled="True"
-                        Style="{StaticResource ShellCaptionStyle}"
+                        Style="{StaticResource CaptionStyle}"
                         Text="{Binding QrValue}"
                         TextWrapping="Wrap" />
                     <TextBlock
-                        Style="{StaticResource ShellCaptionStyle}"
+                        Style="{StaticResource CaptionStyle}"
                         Text="{Binding QrStatus}"
                         TextWrapping="Wrap" />
                 </StackPanel>

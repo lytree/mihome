@@ -13,7 +13,7 @@
     -->
     <StackPanel Width="320" Spacing="12">
         <TextBlock
-            Style="{StaticResource CaptionStyle}"
+            Style="{StaticResource ShellSecondaryBodyStyle}"
             Text="用米家 App 扫一扫。凭据与 mihome 命令行共用一份，扫过一次之后长期复用。"
             TextWrapping="Wrap" />
 

@@ -234,7 +234,7 @@
                                             x:Name="FlyoutInitial"
                                             HorizontalAlignment="Center"
                                             VerticalAlignment="Center"
-                                            FontSize="17"
+                                            FontSize="16"
                                             Foreground="White" />
                                         <Ellipse
                                             x:Name="FlyoutAvatarRing"
@@ -251,7 +251,7 @@
                                         Spacing="2">
                                         <TextBlock
                                             x:Name="FlyoutName"
-                                            FontSize="15"
+                                            FontSize="14"
                                             FontWeight="SemiBold"
                                             Foreground="{ThemeResource ShellPrimaryTextBrush}"
                                             TextTrimming="CharacterEllipsis" />
@@ -281,7 +281,7 @@
                                 <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
 
                                 <TextBlock
-                                    FontSize="11"
+                                    FontSize="12"
                                     Foreground="{ThemeResource ShellTertiaryTextBrush}"
                                     Text="米家凭据与设备数据只保存在本机。"
                                     TextWrapping="Wrap" />

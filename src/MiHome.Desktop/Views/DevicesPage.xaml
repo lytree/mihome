@@ -8,7 +8,7 @@
     xmlns:vm="using:MiHome.Desktop.ViewModels"
     mc:Ignorable="d">
 
-    <Grid Padding="24,16,24,20" RowSpacing="10">
+    <Grid Padding="{StaticResource PagePadding}" RowSpacing="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -27,24 +27,25 @@
 
             <TextBlock
                 VerticalAlignment="Center"
-                FontSize="26"
-                FontWeight="SemiBold"
+                Style="{StaticResource ShellPageTitleStyle}"
                 Text="设备" />
 
+            <!-- 搜索框右对齐贴近刷新按钮，避免与标题之间拉出大片空白 -->
             <AutoSuggestBox
                 x:Name="SearchBox"
                 Grid.Column="1"
                 MaxWidth="320"
-                HorizontalAlignment="Left"
+                HorizontalAlignment="Right"
                 PlaceholderText="搜索设备名或型号"
                 QueryIcon="Find"
                 TextChanged="OnSearchTextChanged" />
 
-            <Button Grid.Column="2" Click="OnRefreshClick">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon FontSize="14" Glyph="&#xE72C;" />
-                    <TextBlock Text="刷新" />
-                </StackPanel>
+            <Button
+                Grid.Column="2"
+                Padding="8"
+                Click="OnRefreshClick"
+                ToolTipService.ToolTip="刷新">
+                <FontIcon FontSize="14" Glyph="&#xE72C;" />
             </Button>
         </Grid>
 
@@ -97,54 +98,30 @@
             </ListView>
         </Grid>
 
-        <!-- 环境概览：当前筛选范围内的温湿度 / 开启数 / 耗材不足 -->
+        <!-- 环境概览：当前筛选范围内的温湿度 / 开启数 / 耗材不足（统一走 ShellChipStyle） -->
         <StackPanel
             Grid.Row="2"
             Orientation="Horizontal"
             Spacing="8">
-            <Border
-                Padding="10,4"
-                Background="{ThemeResource ShellCardBackgroundBrush}"
-                BorderBrush="{ThemeResource ShellCardBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="12"
-                Visibility="{x:Bind ViewModel.TemperatureVisibility, Mode=OneWay}">
+            <Border Style="{StaticResource ShellChipStyle}" Visibility="{x:Bind ViewModel.TemperatureVisibility, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontSize="12" Glyph="&#xE9CA;" />
                     <TextBlock FontSize="12" Text="{x:Bind ViewModel.TemperatureText, Mode=OneWay}" />
                 </StackPanel>
             </Border>
-            <Border
-                Padding="10,4"
-                Background="{ThemeResource ShellCardBackgroundBrush}"
-                BorderBrush="{ThemeResource ShellCardBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="12"
-                Visibility="{x:Bind ViewModel.HumidityVisibility, Mode=OneWay}">
+            <Border Style="{StaticResource ShellChipStyle}" Visibility="{x:Bind ViewModel.HumidityVisibility, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontSize="12" Glyph="&#xE9CA;" />
                     <TextBlock FontSize="12" Text="{x:Bind ViewModel.HumidityText, Mode=OneWay}" />
                 </StackPanel>
             </Border>
-            <Border
-                Padding="10,4"
-                Background="{ThemeResource ShellCardBackgroundBrush}"
-                BorderBrush="{ThemeResource ShellCardBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="12"
-                Visibility="{x:Bind ViewModel.ActiveVisibility, Mode=OneWay}">
+            <Border Style="{StaticResource ShellChipStyle}" Visibility="{x:Bind ViewModel.ActiveVisibility, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontSize="12" Glyph="&#xE7E7;" />
                     <TextBlock FontSize="12" Text="{x:Bind ViewModel.ActiveText, Mode=OneWay}" />
                 </StackPanel>
             </Border>
-            <Border
-                Padding="10,4"
-                Background="{ThemeResource ShellCardBackgroundBrush}"
-                BorderBrush="{ThemeResource ShellCardBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="12"
-                Visibility="{x:Bind ViewModel.ConsumableVisibility, Mode=OneWay}">
+            <Border Style="{StaticResource ShellChipStyle}" Visibility="{x:Bind ViewModel.ConsumableVisibility, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontSize="12" Glyph="&#xEA3A;" />
                     <TextBlock FontSize="12" Text="{x:Bind ViewModel.ConsumableText, Mode=OneWay}" />
@@ -181,7 +158,7 @@
                                 <!-- 房间标题 -->
                                 <Grid Margin="2,0,0,8">
                                     <TextBlock
-                                        FontSize="15"
+                                        FontSize="14"
                                         FontWeight="SemiBold"
                                         Text="{x:Bind Name}" />
                                     <TextBlock
@@ -202,12 +179,8 @@
                                     <ItemsRepeater.ItemTemplate>
                                         <DataTemplate x:DataType="vm:DeviceTileViewModel">
                                             <Border
-                                                Background="{ThemeResource ShellCardBackgroundBrush}"
-                                                BorderBrush="{ThemeResource ShellCardBorderBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="10"
                                                 Opacity="{x:Bind OnlineOpacity, Mode=OneWay}"
-                                                Padding="14"
+                                                Style="{StaticResource CardBorderStyle}"
                                                 Tapped="OnTileTapped">
                                                 <Grid RowSpacing="4">
                                                     <Grid.RowDefinitions>
@@ -241,7 +214,7 @@
                                                     <TextBlock
                                                         Grid.Row="1"
                                                         VerticalAlignment="Bottom"
-                                                        FontSize="13"
+                                                        FontSize="12"
                                                         Text="{x:Bind Subtitle, Mode=OneWay}"
                                                         TextTrimming="CharacterEllipsis" />
 
@@ -261,7 +234,7 @@
 
                 <!-- 空状态 -->
                 <StackPanel
-                    Margin="0,60,0,0"
+                    Margin="0,50,0,0"
                     HorizontalAlignment="Center"
                     Spacing="8"
                     Visibility="{x:Bind ViewModel.EmptyVisibility, Mode=OneWay}">

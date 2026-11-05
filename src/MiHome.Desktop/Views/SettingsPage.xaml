@@ -12,14 +12,13 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel
             MaxWidth="920"
-            Padding="24,16,24,28"
+            Padding="{StaticResource PagePadding}"
             HorizontalAlignment="Left"
             Spacing="4">
 
             <TextBlock
                 Margin="0,0,0,8"
-                FontSize="26"
-                FontWeight="SemiBold"
+                Style="{StaticResource ShellPageTitleStyle}"
                 Text="设置" />
 
             <!-- 外观与启动 -->

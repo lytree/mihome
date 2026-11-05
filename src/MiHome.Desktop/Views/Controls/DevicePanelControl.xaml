@@ -26,7 +26,7 @@
                     <StackPanel VerticalAlignment="Center" Spacing="1">
                         <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="{Binding CurrentDeviceName}" />
                         <TextBlock
-                            Style="{StaticResource ShellCaptionStyle}"
+                            Style="{StaticResource CaptionStyle}"
                             Text="{Binding SelectedDeviceSummary}"
                             TextTrimming="CharacterEllipsis" />
                     </StackPanel>

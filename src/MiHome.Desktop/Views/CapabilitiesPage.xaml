@@ -2,9 +2,10 @@
     x:Class="MiHome.Desktop.Views.CapabilitiesPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MiHome.Desktop.Views.Controls"
     Background="Transparent">
 
-    <Grid Padding="24" RowSpacing="12">
+    <Grid Padding="{StaticResource PagePadding}" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -13,33 +14,17 @@
         </Grid.RowDefinitions>
 
         <!-- 页头：图标 + 页面名称 + HC 会话状态 -->
-        <Grid Grid.Row="0" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Border Style="{StaticResource ShellIconTileStyle}">
-                <FontIcon
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    Foreground="{ThemeResource ShellOnAccentBrush}"
-                    Glyph="&#xE8BD;" />
-            </Border>
-            <StackPanel
-                Grid.Column="1"
-                VerticalAlignment="Center"
-                Spacing="2">
-                <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="跨设备剪贴板" />
-                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="{x:Bind ViewModel.HostStatusText, Mode=OneWay}" />
-            </StackPanel>
-        </Grid>
+        <controls:PageHeaderControl
+            Grid.Row="0"
+            IconGlyph="&#xE8BD;"
+            Subtitle="{x:Bind ViewModel.HostStatusText, Mode=OneWay}"
+            Title="跨设备剪贴板" />
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
             <Button Content="刷新" Command="{x:Bind ViewModel.RefreshCommand}" />
             <TextBlock
                 VerticalAlignment="Center"
-                Style="{StaticResource ShellCaptionStyle}"
+                Style="{StaticResource CaptionStyle}"
                 Text="状态以原生 getFeatureSettings 回读为准，不以请求值为准" />
         </StackPanel>
 
@@ -47,74 +32,55 @@
             <StackPanel Spacing="12" Padding="0,0,12,0">
                 <Border Style="{StaticResource ShellCardStyle}">
                     <StackPanel>
-                        <Grid Margin="18,14,18,14" ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="4">
-                                <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="跨设备剪贴板" />
-                                <TextBlock Style="{StaticResource ShellDescriptionStyle}" Text="在电脑与手机 / 平板之间同步剪贴板内容" TextWrapping="Wrap" />
-                                <TextBlock
-                                    Style="{StaticResource ShellCaptionStyle}"
-                                    Text="{x:Bind ViewModel.ClipboardSyncStatusText, Mode=OneWay}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch
-                                Grid.Column="1"
-                                MinWidth="0"
-                                VerticalAlignment="Center"
-                                IsOn="{x:Bind ViewModel.ClipboardSyncOn, Mode=TwoWay}"
-                                OffContent=""
-                                OnContent="" />
-                        </Grid>
+                        <controls:SettingsRow
+                            Margin="20,14"
+                            Description="在电脑与手机 / 平板之间同步剪贴板内容"
+                            Title="跨设备剪贴板">
+                            <controls:SettingsRow.Action>
+                                <ToggleSwitch
+                                    MinWidth="0"
+                                    IsOn="{x:Bind ViewModel.ClipboardSyncOn, Mode=TwoWay}"
+                                    OffContent=""
+                                    OnContent="" />
+                            </controls:SettingsRow.Action>
+                        </controls:SettingsRow>
+                        <!-- 实时回读状态贴在行描述下面，保持与开关同行可见 -->
+                        <TextBlock
+                            Margin="20,-6,20,14"
+                            Style="{StaticResource CaptionStyle}"
+                            Text="{x:Bind ViewModel.ClipboardSyncStatusText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
 
                         <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
 
-                        <Grid Margin="18,14,18,14" ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="220" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center" Spacing="4">
-                                <TextBlock Text="同步开关快捷键" />
-                                <TextBlock
-                                    Style="{StaticResource ShellCaptionStyle}"
-                                    Text="{x:Bind ViewModel.ClipboardHotkeyStatusText, Mode=OneWay}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                            <TextBox
-                                Grid.Column="1"
-                                PlaceholderText="Ctrl+Alt+V"
-                                Text="{x:Bind ViewModel.ClipboardToggleShortcut, Mode=TwoWay}" />
-                        </Grid>
+                        <controls:SettingsRow
+                            Margin="20,14"
+                            Description="{x:Bind ViewModel.ClipboardHotkeyStatusText, Mode=OneWay}"
+                            Title="同步开关快捷键">
+                            <controls:SettingsRow.Action>
+                                <TextBox
+                                    Width="220"
+                                    PlaceholderText="Ctrl+Alt+V"
+                                    Text="{x:Bind ViewModel.ClipboardToggleShortcut, Mode=TwoWay}" />
+                            </controls:SettingsRow.Action>
+                        </controls:SettingsRow>
 
                         <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
 
-                        <Grid Margin="18,14,18,14" ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="托盘入口" />
-                                <TextBlock
-                                    Style="{StaticResource ShellCaptionStyle}"
-                                    Text="{x:Bind ViewModel.ClipboardTrayStatusText, Mode=OneWay}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Grid>
+                        <controls:SettingsRow
+                            Margin="20,14"
+                            Description="{x:Bind ViewModel.ClipboardTrayStatusText, Mode=OneWay}"
+                            Title="托盘入口" />
                     </StackPanel>
                 </Border>
             </StackPanel>
         </ScrollViewer>
 
-        <InfoBar
+        <!-- 页面级状态行：瞬时结果统一走这里的 Caption，弹出式提示走全局 ToastBar -->
+        <TextBlock
             Grid.Row="3"
-            IsClosable="False"
-            IsOpen="True"
-            Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-            Severity="Informational"
-            Title="状态" />
+            Style="{StaticResource CaptionStyle}"
+            Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+            TextWrapping="Wrap" />
     </Grid>
 </Page>
