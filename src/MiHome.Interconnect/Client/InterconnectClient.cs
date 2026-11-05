@@ -69,6 +69,12 @@ public sealed class InterconnectClient
     /// <summary>账号态变化（<c>accountChanged</c>）。</summary>
     public event Action<AccountStatus>? AccountChanged;
 
+    /// <summary>
+    /// 原生业务失败（<c>nativeError</c>）。受理回执只代表「本端收下了请求」，
+    /// 真正的失败（例如投屏会话抢占超时）由这条事件异步回来，必须处理，否则界面只能干等到超时。
+    /// </summary>
+    public event Action<NativeError>? NativeErrorReceived;
+
     /// <summary>未建模事件（保留原始 topic/params，供补充后端或诊断使用）。</summary>
     public event Action<string, JsonNode?>? UnhandledEvent;
 
@@ -379,14 +385,14 @@ public sealed class InterconnectClient
     public Task<NativeReceipt> OpenSharedDesktopAsync(string deviceId, CancellationToken cancellationToken = default)
         => CommandReceiptAsync(
             InterconnectMethods.OpenSharedDesktop,
-            DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            DesktopPayload(deviceId, requiredReason: "missing_device_id"),
             cancellationToken);
 
     /// <summary>激活已打开的共享桌面。</summary>
     public Task<NativeReceipt> ActivateSharedDesktopAsync(string deviceId, CancellationToken cancellationToken = default)
         => CommandReceiptAsync(
             InterconnectMethods.ActivateSharedDesktop,
-            DevicePayload(deviceId, requiredReason: "missing_device_id"),
+            DesktopPayload(deviceId, requiredReason: "missing_device_id"),
             cancellationToken);
 
     /// <summary>断开共享桌面；HC 只带 <c>reason</c>。</summary>
@@ -542,10 +548,10 @@ public sealed class InterconnectClient
         CancellationToken cancellationToken = default)
     {
         var parameters = new JsonObject();
-        var normalized = DeviceIdCodec.Normalize(deviceId);
-        if (!string.IsNullOrWhiteSpace(normalized))
+        var ready = DeviceIdCodec.ForNative(deviceId);
+        if (!string.IsNullOrWhiteSpace(ready))
         {
-            parameters["deviceId"] = normalized;
+            parameters["deviceId"] = ready;
         }
 
         return RecentApp.ListFromJson(
@@ -560,7 +566,7 @@ public sealed class InterconnectClient
     {
         var payload = new JsonObject
         {
-            ["deviceId"] = DeviceIdCodec.Normalize(deviceId) ?? deviceId,
+            ["deviceId"] = DeviceIdCodec.ForNative(deviceId) ?? deviceId,
             ["appId"] = appId,
         };
 
@@ -576,7 +582,7 @@ public sealed class InterconnectClient
         CancellationToken cancellationToken = default)
         => CommandReceiptAsync(
             InterconnectMethods.OpenRecentApp,
-            new JsonObject { ["deviceId"] = DeviceIdCodec.Normalize(deviceId) ?? deviceId, ["appId"] = appId },
+            new JsonObject { ["deviceId"] = DeviceIdCodec.ForNative(deviceId) ?? deviceId, ["appId"] = appId },
             cancellationToken);
 
     public Task<NativeReceipt> DisconnectRecentAppAsync(
@@ -584,7 +590,7 @@ public sealed class InterconnectClient
         string? appId = null,
         CancellationToken cancellationToken = default)
     {
-        var payload = new JsonObject { ["deviceId"] = DeviceIdCodec.Normalize(deviceId) ?? deviceId };
+        var payload = new JsonObject { ["deviceId"] = DeviceIdCodec.ForNative(deviceId) ?? deviceId };
         if (!string.IsNullOrWhiteSpace(appId))
         {
             payload["appId"] = appId;
@@ -646,6 +652,10 @@ public sealed class InterconnectClient
 
             case InterconnectEvents.AccountChanged:
                 AccountChanged?.Invoke(AccountStatus.FromJson(payload));
+                return;
+
+            case InterconnectEvents.NativeError:
+                NativeErrorReceived?.Invoke(NativeError.FromJson(payload));
                 return;
         }
 
@@ -745,6 +755,23 @@ public sealed class InterconnectClient
         }
 
         return new JsonObject { ["deviceId"] = normalized };
+    }
+
+    /// <summary>
+    /// 妙享桌面 / 最近应用一族用的 payload：**保原生大小写**。
+    /// 这一族在宿主里由 <c>smart_share::DevicesManager</c> 按字符串精确查表，
+    /// 大小写不一致会直接判定为「非 Lyra 设备」并走不投屏的兜底分支（见
+    /// <see cref="DeviceIdCodec.ForNative"/>）。
+    /// </summary>
+    private static JsonObject DesktopPayload(string? deviceId, string requiredReason)
+    {
+        var native = DeviceIdCodec.ForNative(deviceId);
+        if (string.IsNullOrWhiteSpace(native))
+        {
+            throw new TransferRequestException(requiredReason, "deviceId is required");
+        }
+
+        return new JsonObject { ["deviceId"] = native };
     }
 
     /// <summary>发送前本地校验：路径、文件夹、存在性与文件名非法字符。</summary>

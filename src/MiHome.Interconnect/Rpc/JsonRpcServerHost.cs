@@ -428,6 +428,7 @@ public sealed class JsonRpcServerHost : IInterconnectCaller, IAsyncDisposable
                 }
 
                 _host.Unregister(this);
+                RpcTrace.Mark($"会话已断开：{ClientId ?? "(未握手)"}");
                 try
                 {
                     await _stream.DisposeAsync().ConfigureAwait(false);
@@ -548,6 +549,8 @@ public sealed class JsonRpcServerHost : IInterconnectCaller, IAsyncDisposable
                     ["reused"] = false,
                 }),
                 cancellationToken).ConfigureAwait(false);
+
+            RpcTrace.Mark($"会话已握手：{name} {ClientVersion} 协议 {ProtocolVersion}");
         }
 
         private static string? ReadString(JsonNode? node)

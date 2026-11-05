@@ -35,6 +35,60 @@ public static class DeviceIdCodec
         return value.ToString("x8", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// 发往原生时使用的 deviceId：**保持原生 <c>listDevices</c> 返回的原始大小写**。
+    /// <para>
+    /// 2026-11-05 实测定位：<c>listDevices</c> 返回 <c>"id":"7A6B12A2"</c>（大写），而
+    /// <c>smart_share::DevicesManager</c> 的 <c>IsLyraDevice</c>/<c>IsConnectedByLyra</c>
+    /// 是**按字符串精确匹配**查表。若把 id 改成小写再下发，查表失败 →
+    /// <c>is lyra device: 0</c> → 走 <c>sdk_type 1</c>（PPCS/P2P 兜底）分支，
+    /// 该分支拿到本端会话资源后既不建 cast 通道也不拉起 <c>MiScreenShare.exe</c>，
+    /// 表现就是「点了完全没反应，手机零反应」。
+    /// </para>
+    /// <para>
+    /// 历史数据（smart_share_log.txt）：大写 id 的 6 次打开全部 <c>is_lyra=1</c> 且成功，
+    /// 小写 id 的 32 次全部 <c>is_lyra=0</c> 且失败。
+    /// </para>
+    /// </summary>
+    public static string? ForNative(string? deviceId)
+    {
+        if (deviceId is null)
+        {
+            return null;
+        }
+
+        var text = deviceId.Trim();
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            text = text[2..];
+        }
+
+        if (text.Length is < 1 or > NativeHexLength || !IsHex(text))
+        {
+            return text;
+        }
+
+        // 已经是原生规范形式：原样返回，绝不改大小写。
+        if (text.Length == NativeHexLength)
+        {
+            return text;
+        }
+
+        // 短形式补齐到 8 位，沿用调用方原本的大小写风格。
+        var upper = false;
+        foreach (var ch in text)
+        {
+            if (char.IsAsciiLetterUpper(ch))
+            {
+                upper = true;
+                break;
+            }
+        }
+
+        var value = ulong.Parse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return value.ToString(upper ? "X8" : "x8", CultureInfo.InvariantCulture);
+    }
+
     /// <summary>是否已经是原生接受的 8 位小写十六进制。</summary>
     public static bool IsNativeHex(string? deviceId)
     {

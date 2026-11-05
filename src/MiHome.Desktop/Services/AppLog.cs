@@ -64,6 +64,11 @@ public static class AppLog
                     retainedFileCountLimit: 7,
                     fileSizeLimitBytes: 10 * 1024 * 1024,
                     rollOnFileSizeLimit: true,
+                    // 共享写入：否则目标文件被别的实例（或刚退出的实例残留句柄）占着时，
+                    // Serilog 会另起 desktop-20261105_001.log / _002 … 一个接一个，
+                    // 一天的日志被拆成好几份，「最新日志」也就无从判断。
+                    // 共享模式下多个实例追加同一个当日文件，行内带毫秒时间戳，照样能分辨。
+                    shared: true,
                     outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
                 .CreateLogger();
 

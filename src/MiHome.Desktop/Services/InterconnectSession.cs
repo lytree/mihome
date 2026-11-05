@@ -54,6 +54,9 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     public event Action<AddDeviceQrStatus>? AddDeviceQrStatusChanged;
 
+    /// <summary>原生业务失败（<c>nativeError</c>）；受理回执之外的异步失败都走这条。</summary>
+    public event Action<NativeError>? NativeErrorReceived;
+
     public event Action<string, System.Text.Json.Nodes.JsonNode?>? UnhandledEvent;
 
     /// <summary>链路健康度变化（ping 心跳，阈值 3 次失败判死）。</summary>
@@ -192,6 +195,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         client.SharedDesktopStatusChanged += status => SharedDesktopStatusChanged?.Invoke(status);
         client.RecentAppsChanged += change => RecentAppsChanged?.Invoke(change);
         client.AddDeviceQrStatusChanged += status => AddDeviceQrStatusChanged?.Invoke(status);
+        client.NativeErrorReceived += error => NativeErrorReceived?.Invoke(error);
         client.UnhandledEvent += (topic, payload) => UnhandledEvent?.Invoke(topic, payload);
     }
 

@@ -647,6 +647,55 @@ public sealed class SharedDesktopStatus
         };
 }
 
+/// <summary>
+/// HC <c>nativeError</c> 事件：原生侧业务失败（不是 JSON-RPC 错误，<c>openSharedDesktop</c> 照样
+/// 回 <c>accepted:true</c>，失败是几秒后单独推过来的）。
+/// <para>
+/// 实测载荷：<c>{code, deviceId, message, operationId, recoverable}</c>。典型一条：
+/// <c>{"code":"NATIVE_OPERATION_FAILED","message":"Session preempt failed, concurrent business conflict"}</c>
+/// ——意思是 PC 侧上一轮投屏会话没释放，本轮抢占超时（10 秒）后放弃，界面上表现为
+/// 「点了没反应，过一会儿弹一句设备正忙」。
+/// </para>
+/// </summary>
+public sealed class NativeError
+{
+    public string Code { get; init; } = string.Empty;
+
+    public string? Message { get; init; }
+
+    public string? DeviceId { get; init; }
+
+    public string? OperationId { get; init; }
+
+    public bool Recoverable { get; init; }
+
+    /// <summary>本端（电脑侧）上一轮会话没释放，抢不到投屏资源。</summary>
+    public bool IsSessionConflict =>
+        Message is { Length: > 0 } message &&
+        message.Contains("concurrent business conflict", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>设备本身正在连接，重复请求被拒。</summary>
+    public bool IsAlreadyConnecting =>
+        Message is { Length: > 0 } message &&
+        message.Contains("already connecting", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>手机侧的共享桌面开关没打开。</summary>
+    public bool IsRemoteSwitchOff =>
+        Message is { Length: > 0 } message &&
+        message.Contains("switch is off", StringComparison.OrdinalIgnoreCase);
+
+    public static NativeError FromJson(JsonNode? node) => node is not JsonObject obj
+        ? new NativeError()
+        : new NativeError
+        {
+            Code = JsonHelpers.String(obj["code"]) ?? string.Empty,
+            Message = JsonHelpers.String(obj["message"]),
+            DeviceId = JsonHelpers.String(obj["deviceId"]),
+            OperationId = JsonHelpers.String(obj["operationId"]),
+            Recoverable = JsonHelpers.Bool(obj["recoverable"]),
+        };
+}
+
 /// <summary><c>getFeatureSettings</c>（原生实测只有 5 项）。</summary>
 public sealed class FeatureSettings
 {

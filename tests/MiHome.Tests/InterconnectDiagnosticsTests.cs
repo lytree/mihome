@@ -44,7 +44,8 @@ public sealed class InterconnectDiagnosticsTests
         var apps = await client.GetRecentAppsAsync("D367017C");
 
         var call = Assert.Single(caller.Calls, c => c.Method == InterconnectMethods.GetRecentApps);
-        Assert.Equal("d367017c", call.Parameters?["deviceId"]?.GetValue<string>());
+        // 原生按字符串精确查设备表，大小写必须与 listDevices 返回的一致（详见 DeviceIdCaseTests）。
+        Assert.Equal("D367017C", call.Parameters?["deviceId"]?.GetValue<string>());
         Assert.Equal(2, apps.Count);
         Assert.Equal("相册", apps[0].DisplayName);
         Assert.Equal("UklGRjQfAABXRUJQ", apps[0].IconBase64);

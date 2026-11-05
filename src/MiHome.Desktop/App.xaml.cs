@@ -62,14 +62,23 @@ public partial class App : Application
     /// <summary>主壳里的导航 Frame（设备详情页跳转用）。</summary>
     public Frame? ShellFrame { get; set; }
 
-    /// <summary>主窗口句柄（文件选择器、投屏窗口嵌入等 WinRT / Win32 交互用）。</summary>
+    /// <summary>
+    /// 主窗口根 Frame 里承载的 <see cref="ShellPage"/>（导航切换 / 登录后刷新都用它）。
+    /// <para>
+    /// 注意：<see cref="ShellFrame"/> 是 ShellPage **内部**的导航 Frame，它的 <c>Content</c> 是当前页
+    /// （DevicesPage 等）而不是 ShellPage——拿 ShellPage 必须走根 Frame，否则判断恒为 false。
+    /// </para>
+    /// </summary>
+    private ShellPage? Shell => _window?.RootFrameHost?.Content as ShellPage;
+
+    /// <summary>主窗口句柄（文件选择器等 WinRT / Win32 交互用）。</summary>
     public nint WindowHandle
         => _window is null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(_window);
 
     /// <summary>按导航 Tag 切换页面（互联页内的快捷入口与托盘菜单共用）。</summary>
     public void SelectNav(string tag)
     {
-        if (ShellFrame?.Content is ShellPage shell)
+        if (Shell is { } shell)
         {
             shell.SelectPage(tag);
         }
@@ -80,6 +89,15 @@ public partial class App : Application
     {
         AppLog.Write("OnLaunched 开始");
         AppLog.Write($"运行日志目录：{AppLog.LogDirectory}");
+
+        // 单实例：第二个实例抢不到剪贴板热键（1409），还会撞上原生宿主单实例，
+        // 并让命名管道被前一个实例占着——之后它拉起的宿主永远握手不回来。直接让路。
+        if (!SingleInstanceGuard.TryAcquire())
+        {
+            AppLog.Write("已有米家桌面端在运行：本次启动退出，并把已有窗口叫到前台");
+            Exit();
+            return;
+        }
 
         Settings = SettingsStore.Load();
         Hub = new DeviceHub(Settings);
@@ -184,7 +202,7 @@ public partial class App : Application
     {
         ShowMainWindow();
 
-        if (ShellFrame?.Content is ShellPage shell)
+        if (Shell is { } shell)
         {
             shell.SelectPage("settings");
         }
@@ -313,7 +331,7 @@ public partial class App : Application
         SyncAccount(MiAccountSource.Mijia, false);
         AuthChanged?.Invoke(this, EventArgs.Empty);
 
-        if (ShellFrame?.Content is ShellPage shell)
+        if (Shell is { } shell)
         {
             shell.RefreshAfterAuthChanged();
         }
@@ -370,7 +388,7 @@ public partial class App : Application
         _ = RefreshProfileAsync();
         AuthChanged?.Invoke(this, EventArgs.Empty);
 
-        if (ShellFrame?.Content is ShellPage shell)
+        if (Shell is { } shell)
         {
             shell.RefreshAfterAuthChanged();
         }
@@ -413,7 +431,7 @@ public partial class App : Application
             }
 
             AuthChanged?.Invoke(this, EventArgs.Empty);
-            if (ShellFrame?.Content is ShellPage shell)
+            if (Shell is { } shell)
             {
                 shell.RefreshAfterAuthChanged();
             }
@@ -438,7 +456,7 @@ public partial class App : Application
         _ = RefreshProfileAsync();
         _ = Hub.EnsureLoadedAsync(force: true);
         AuthChanged?.Invoke(this, EventArgs.Empty);
-        if (ShellFrame?.Content is ShellPage refreshed)
+        if (Shell is { } refreshed)
         {
             refreshed.RefreshAfterAuthChanged();
         }

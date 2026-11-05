@@ -57,6 +57,7 @@ public static class JsonRpcFraming
 
         var payload = new byte[length];
         await ReadExactAsync(stream, payload, allowEofAtStart: false, cancellationToken).ConfigureAwait(false);
+        RpcTrace.Inbound(payload);
         return payload;
     }
 
@@ -74,6 +75,8 @@ public static class JsonRpcFraming
         payload.CopyTo(frame, 4);
         await stream.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        // 落盘放在真正写成功之后，才能反映「确实发出去了」。
+        RpcTrace.Outbound(payload);
     }
 
     /// <summary>解码一帧 UTF-8 JSON。</summary>
