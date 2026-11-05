@@ -752,7 +752,7 @@ git push origin v0.1.0
 - 桌面端与 CLI 在**同一个 GitHub Release** 发布，但各自独立打包（GitHub 上不合并成完整运行包）；
   本地需要运行包时有两个发布类型（**2026-11-04 起都不再随包 CLI**）：
   - `PublishWindows`：`artifacts/publish/windows/mihome-windows-<版本>-x64/`（`desktop/`、`LICENSE`、
-    `README-WINDOWS.txt`、`Start-MiHomeDesktop.cmd`）以及同名 `.zip`；
+    `README-WINDOWS.txt`）以及同名 `.zip`；
   - `PublishBin`：`artifacts/publish/bin/mihome-windows-<版本>-x64-bin/`，根目录只留
     `mihome-desktop.exe` + WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`），
     其余 dll 与 `native-interconnect/` 进 `bin/`；启动器内嵌路径由 `build/AppHostPatcher.cs`

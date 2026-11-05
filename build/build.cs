@@ -58,8 +58,7 @@ string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new
     $"MiHome.NET Windows 完整运行包 {version}",
     "",
     "目录说明：",
-    "- desktop/                桌面端 mihome-desktop（WinUI 3）",
-    "- Start-MiHomeDesktop.cmd 桌面端启动脚本",
+    "- desktop/                桌面端 mihome-desktop（WinUI 3），双击 mihome-desktop.exe 直接运行",
     "",
     "运行要求：",
     "- Windows 10 1809 或更高版本（x64）",
@@ -85,7 +84,8 @@ string BinReadmeText(string version) => string.Join(Environment.NewLine, new[]
     "                          这些必须和 exe 放在一起，不能挪进 bin/。",
     "- bin/                    桌面端运行时：dll / deps.json / runtimeconfig.json /",
     "                          native-interconnect（互联原生运行时）",
-    "- Start-MiHomeDesktop.cmd 桌面端启动脚本",
+    "",
+    "根目录不提供 .cmd / .ps1 之类的中转启动脚本：双击 mihome-desktop.exe 即可运行。",
     "",
     "运行要求：",
     "- Windows 10 1809 或更高版本（x64）",
@@ -246,7 +246,7 @@ Task("PublishDesktop")
     });
 
 Task("PublishWindows")
-    .Description("本地运行包：桌面端 + 启动脚本，输出目录与 zip（2026-11-04 起不再随包 CLI）")
+    .Description("本地运行包：桌面端，输出目录与 zip（2026-11-04 起不再随包 CLI）")
     .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
     .IsDependentOn("PublishDesktop")
     .Does(() =>
@@ -270,10 +270,6 @@ Task("PublishWindows")
         System.IO.File.WriteAllText(
             System.IO.Path.Combine(output, "README-WINDOWS.txt"),
             WindowsReadmeText(displayVersion));
-
-        System.IO.File.WriteAllText(
-            System.IO.Path.Combine(output, "Start-MiHomeDesktop.cmd"),
-            "@echo off\r\nstart \"\" \"%~dp0desktop\\mihome-desktop.exe\"\r\n");
 
         Information($"Windows 运行包目录：{output}");
         System.IO.Compression.ZipFile.CreateFromDirectory(
@@ -376,20 +372,17 @@ Task("PublishBin")
         PatchAppHost(launcherPath, "bin");
         AssertAppHostPatched(launcherPath, @"bin\mihome-desktop.dll");
 
-        // 4) 脚本与说明
+        // 4) 说明与许可
         CopyFile("LICENSE", System.IO.Path.Combine(output, "LICENSE"));
         System.IO.File.WriteAllText(
             System.IO.Path.Combine(output, "README-WINDOWS.txt"),
             BinReadmeText(displayVersion));
-        System.IO.File.WriteAllText(
-            System.IO.Path.Combine(output, "Start-MiHomeDesktop.cmd"),
-            "@echo off\r\nstart \"\" \"%~dp0mihome-desktop.exe\"\r\n");
 
-        // 5) 根目录只允许启动器 + XAML 资源 + 脚本 + bin/，多一个都说明布局没整理干净
+        // 5) 根目录只允许启动器 + XAML 资源 + bin/，多一个都说明布局没整理干净
         var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "bin", launcher,
-            "Start-MiHomeDesktop.cmd", "README-WINDOWS.txt", "LICENSE",
+            "README-WINDOWS.txt", "LICENSE",
             // WinUI 资源（必须与 exe 同目录）
             "App.xbf", "MainWindow.xbf", "Views", "Controls", "Themes", "Assets",
         };
@@ -400,6 +393,20 @@ Task("PublishBin")
         if (unexpected.Length > 0)
         {
             throw new CakeException($"根目录出现预期外的条目：{string.Join(", ", unexpected)}");
+        }
+
+        // 6) 根目录不允许出现任何脚本（.cmd / .ps1 / .bat / .sh）：启动器就是 exe 本身，
+        //    留一个中转脚本只会多一条失效路径（改目录名、改文件名后脚本还指向旧目标）。
+        //    只查根目录：bin/ 下随包的原生运行时目录归原生宿主自己管（可能带驱动脚本）。
+        string[] scriptExtensions = [".cmd", ".bat", ".ps1", ".sh"];
+        var leftoverScripts = System.IO.Directory.GetFiles(output, "*.*", SearchOption.TopDirectoryOnly)
+            .Where(f => scriptExtensions.Contains(
+                System.IO.Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+            .Select(f => System.IO.Path.GetFileName(f))
+            .ToArray();
+        if (leftoverScripts.Length > 0)
+        {
+            throw new CakeException($"运行包里不允许遗留脚本：{string.Join(", ", leftoverScripts)}");
         }
 
         Information($"bin 布局运行包目录：{output}");
