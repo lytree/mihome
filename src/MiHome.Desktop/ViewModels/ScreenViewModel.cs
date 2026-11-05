@@ -19,6 +19,7 @@ public sealed class ScreenViewModel : ObservableObject
 {
     private readonly InterconnectSession _hc = AppServices.Interconnect;
     private readonly SettingsService _settings = AppServices.Settings;
+    private readonly SharedDesktopOpenPolicy _openPolicy = new();
 
     private InterconnectDevice? _selectedDevice;
     private string _statusMessage = "就绪";
@@ -26,7 +27,7 @@ public sealed class ScreenViewModel : ObservableObject
     private string _recentAppsStatus = "选择设备后可查看手机最近使用的应用";
     private bool _isBusy;
     private bool _embedMirrorWindow;
-    private string _mirrorStatusText = "未共享桌面（打开共享桌面后这里会显示投屏画面）";
+    private MirrorHostState _mirrorState = MirrorHostState.Idle;
     private string? _recentAppsDeviceId;
     private int _recentAppsSeq;
     private bool _suppressRecentAppsReload;
@@ -80,6 +81,8 @@ public sealed class ScreenViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(DesktopStatusText));
                 OnPropertyChanged(nameof(CanSendBack));
+                // 画面区文案跟随真实打开状态，避免「已打开」与「打开失败」同时出现
+                OnPropertyChanged(nameof(MirrorStatusText));
             }
         }
     }
@@ -105,25 +108,36 @@ public sealed class ScreenViewModel : ObservableObject
             if (SetProperty(ref _embedMirrorWindow, value))
             {
                 _settings.EmbedMirrorWindow = value;
-                UpdateMirrorStatus(value ? MirrorHostState.Waiting : MirrorHostState.Detached);
+                UpdateMirrorStatus(value ? MirrorHostState.Waiting : MirrorHostState.Idle);
             }
         }
     }
 
-    public string MirrorStatusText
+    /// <summary>
+    /// 画面区文案。等待窗口只在真正打开中 / 已打开时才说「等待画面」，
+    /// 未打开时仍然提示「未共享桌面」——否则页一加载就会和状态行矛盾。
+    /// </summary>
+    public string MirrorStatusText => _mirrorState switch
     {
-        get => _mirrorStatusText;
-        private set => SetProperty(ref _mirrorStatusText, value);
-    }
-
-    public void UpdateMirrorStatus(MirrorHostState state) => MirrorStatusText = state switch
-    {
-        MirrorHostState.Waiting => "共享桌面已打开，正在等待投屏画面窗口…",
+        MirrorHostState.Waiting => DesktopStatus is "opening" or "open"
+            ? "正在等待投屏画面窗口…（手机允许后画面会自动嵌入）"
+            : "未共享桌面（打开共享桌面后这里会显示投屏画面）",
         MirrorHostState.Embedded => "投屏画面已嵌入当前窗口（键盘鼠标仍由原生宿主接管）",
         MirrorHostState.Detached => "使用原生投屏独立窗口（MiScreenShare.exe）",
         MirrorHostState.Failed => "投屏画面嵌入失败，已回退到原生独立窗口",
         _ => "未共享桌面（打开共享桌面后这里会显示投屏画面）",
     };
+
+    public void UpdateMirrorStatus(MirrorHostState state)
+    {
+        if (_mirrorState == state)
+        {
+            return;
+        }
+
+        _mirrorState = state;
+        OnPropertyChanged(nameof(MirrorStatusText));
+    }
 
     public string StatusMessage
     {
@@ -397,21 +411,19 @@ public sealed class ScreenViewModel : ObservableObject
             return;
         }
 
+        // in-flight 保护：同一时刻只放行一次打开请求，连点 / 重入不再打到原生。
+        if (!_openPolicy.TryBegin(device.Id))
+        {
+            StatusMessage = $"正在与 {device.DisplayName} 打开共享桌面，请稍候…";
+            AppLog.Write($"HC 共享桌面：已有打开请求在途，跳过重复调用（{device.Id}）");
+            return;
+        }
+
         IsBusy = true;
         try
         {
             var receipt = await client.OpenSharedDesktopAsync(device.Id).ConfigureAwait(true);
-            if (!receipt.Accepted)
-            {
-                DesktopStatus = "failed";
-                StatusMessage = $"打开失败：{receipt.Reason ?? "原生未受理"}";
-                return;
-            }
-
-            DesktopStatus = "opening";
-            StatusMessage = $"已请求与 {device.DisplayName} 打开共享桌面，请在手机上确认（保持解锁、亮屏）";
-            AppLog.Write($"HC 打开共享桌面：{device.DisplayName}（{device.Id}），等待手机确认");
-            StartOpenWatchdog(device);
+            ApplyOpenReceipt(device, receipt, null);
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -421,6 +433,60 @@ public sealed class ScreenViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+            _openPolicy.End(device.Id);
+        }
+    }
+
+    /// <summary>
+    /// 按回执语义落状态：<c>shared-desktop-open-in-progress</c> 是「已有任务在途」的幂等拒绝，
+    /// 继续当作 opening 等待画面；只有真正未受理的原因才落 failed。
+    /// </summary>
+    private void ApplyOpenReceipt(InterconnectDevice device, NativeReceipt receipt, string? recentAppTitle)
+    {
+        var outcome = SharedDesktopOpenPolicy.Classify(receipt);
+        if (recentAppTitle is not null && outcome == SharedDesktopOpenOutcome.Failed)
+        {
+            DesktopStatus = "failed";
+            StatusMessage = $"{recentAppTitle} 已不可接续，打开共享桌面失败：{receipt.Reason ?? "原生未受理"}";
+            AppLog.Write($"HC 打开共享桌面失败：{device.DisplayName}（{device.Id}），reason={receipt.Reason ?? "-"}");
+            return;
+        }
+
+        switch (outcome)
+        {
+            case SharedDesktopOpenOutcome.Accepted:
+                DesktopStatus = "opening";
+                StatusMessage = recentAppTitle is null
+                    ? $"已请求与 {device.DisplayName} 打开共享桌面，请在手机上确认（保持解锁、亮屏）"
+                    : $"{recentAppTitle} 已不可接续，已改为打开共享桌面";
+                AppLog.Write($"HC 打开共享桌面：{device.DisplayName}（{device.Id}），等待手机确认");
+                StartOpenWatchdog(device);
+                break;
+
+            case SharedDesktopOpenOutcome.InProgress:
+                // 原生已有 active task（重复打开 / 设备正在连接）：按进行中处理，不渲染成失败
+                DesktopStatus = "opening";
+                StatusMessage = recentAppTitle is null
+                    ? $"正在与 {device.DisplayName} 打开共享桌面（原生已有进行中的任务），继续等待画面…"
+                    : $"{recentAppTitle} 已不可接续，共享桌面正在打开，继续等待画面…";
+                AppLog.Write($"HC 打开共享桌面：{device.DisplayName}（{device.Id}）返回 {receipt.Reason}，" +
+                    "按进行中处理，继续等待画面");
+                StartOpenWatchdog(device);
+                break;
+
+            case SharedDesktopOpenOutcome.AlreadyOpen:
+                DesktopStatus = "open";
+                StatusMessage = recentAppTitle is null
+                    ? $"与 {device.DisplayName} 的共享桌面已打开，等待投屏画面…"
+                    : $"{recentAppTitle} 已不可接续，共享桌面已经打开";
+                AppLog.Write($"HC 打开共享桌面：{device.DisplayName}（{device.Id}）已打开（already-open）");
+                break;
+
+            default:
+                DesktopStatus = "failed";
+                StatusMessage = $"打开失败：{receipt.Reason ?? "原生未受理"}";
+                AppLog.Write($"HC 打开共享桌面失败：{device.DisplayName}（{device.Id}），reason={receipt.Reason ?? "-"}");
+                break;
         }
     }
 
@@ -580,10 +646,24 @@ public sealed class ScreenViewModel : ObservableObject
         {
             if (!await client.CheckAppIsValidAsync(device.Id, item.Id).ConfigureAwait(true))
             {
-                var fallback = await client.OpenSharedDesktopAsync(device.Id).ConfigureAwait(true);
-                StatusMessage = fallback.Accepted
-                    ? $"{item.Title} 已不可接续，已改为打开共享桌面"
-                    : $"{item.Title} 已不可接续，打开共享桌面失败：{fallback.Reason ?? "原生未受理"}";
+                // 与「打开共享桌面」共用同一份 in-flight 保护，避免两条入口同时打到原生
+                if (!_openPolicy.TryBegin(device.Id))
+                {
+                    StatusMessage = $"{item.Title} 已不可接续，共享桌面正在打开，请稍候…";
+                    AppLog.Write($"HC 共享桌面：已有打开请求在途，跳过最近应用回退（{device.Id}）");
+                    return;
+                }
+
+                try
+                {
+                    var fallback = await client.OpenSharedDesktopAsync(device.Id).ConfigureAwait(true);
+                    ApplyOpenReceipt(device, fallback, item.Title);
+                }
+                finally
+                {
+                    _openPolicy.End(device.Id);
+                }
+
                 return;
             }
 

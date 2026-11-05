@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MiHome.Interconnect.Hosting;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -168,6 +169,13 @@ public sealed class MirrorWindowHost : IDisposable
             var window = FindWindow();
             if (window is null)
             {
+                if (_state != MirrorHostState.Waiting)
+                {
+                    // 排障用：区分「原生没拉起 MiScreenShare」与「拉起了但没有可见窗口」
+                    AppLog.Write($"未找到 {MirrorWindowSelector.DefaultProcessName} 投屏窗口" +
+                        $"（进程 {MirrorProcessCount()} 个），继续等待");
+                }
+
                 SetState(MirrorHostState.Waiting);
                 return;
             }
@@ -191,6 +199,8 @@ public sealed class MirrorWindowHost : IDisposable
             _child = window.Handle;
             _hostHandle = host;
             Layout();
+            AppLog.Write($"已嵌入投屏窗口：handle=0x{window.Handle:X}，class={window.ClassName ?? "-"}，" +
+                $"title={window.Title ?? "-"}，size={window.Width}x{window.Height}");
             SetState(MirrorHostState.Embedded);
         }
         catch (Exception)
@@ -205,6 +215,18 @@ public sealed class MirrorWindowHost : IDisposable
     {
         var windows = WindowInterop.EnumerateProcessWindows();
         return MirrorWindowSelector.Select(windows);
+    }
+
+    private static int MirrorProcessCount()
+    {
+        try
+        {
+            return Process.GetProcessesByName(MirrorWindowSelector.DefaultProcessName).Length;
+        }
+        catch (Exception)
+        {
+            return -1;
+        }
     }
 
     private nint ResolveHostWindow()
