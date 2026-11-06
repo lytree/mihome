@@ -10,8 +10,7 @@
 //   dotnet run build/build.cs -- --target=Ci        # CI 构建测试作业：构建 + 测试
 //   dotnet run build/build.cs -- --target=BuildDesktop
 //   dotnet run build/build.cs -- --target=PublishDesktop --app-version=1.2.3
-//   dotnet run build/build.cs -- --target=PublishWindows --app-version=1.2.3  # 本地完整运行包：CLI + 桌面端
-//   dotnet run build/build.cs -- --target=PublishBin --app-version=1.2.3      # 根启动器 + bin/ 布局（dnSpy 式）
+//   dotnet run build/build.cs -- --target=PublishBin --app-version=1.2.3      # 唯一运行包布局：根启动器 + bin/（dnSpy 式）
 //   dotnet run build/build.cs -- --target=PublishCli --runtime=linux-x64 --app-version=1.2.3
 //   dotnet run build/build.cs -- --description      # 列出全部 target
 //
@@ -52,24 +51,6 @@ string? VersionArg() => string.IsNullOrWhiteSpace(appVersion) ? null : appVersio
 
 ProcessArgumentBuilder WithVersion(ProcessArgumentBuilder args)
     => VersionArg() is { } v ? args.Append($"-p:Version={v}") : args;
-
-string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new[]
-{
-    $"MiHome.NET Windows 完整运行包 {version}",
-    "",
-    "目录说明：",
-    "- desktop/                桌面端 mihome-desktop（WinUI 3），双击 mihome-desktop.exe 直接运行",
-    "",
-    "运行要求：",
-    "- Windows 10 1809 或更高版本（x64）",
-    "- .NET 10 桌面运行时",
-    "- Windows App Runtime 2.6",
-    "",
-    "设备互联 / 妙享桌面：",
-    "- 唯一依赖是「小米互联服务 HyperConnect」原生宿主 MiPcContinuity.exe：应用启动后自动探测并握手，",
-    "  小米互传、妙享桌面、设备互联、跨设备剪贴板都走它的 JSON-RPC；",
-    "- 找不到原生宿主时界面保持未连接并显示原因，不回退进程内演示数据。",
-});
 
 string BinReadmeText(string version) => string.Join(Environment.NewLine, new[]
 {
@@ -245,42 +226,10 @@ Task("PublishDesktop")
         Information($"桌面端产物：{output}");
     });
 
-Task("PublishWindows")
-    .Description("本地运行包：桌面端，输出目录与 zip（2026-11-04 起不再随包 CLI）")
-    .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
-    .IsDependentOn("PublishDesktop")
-    .Does(() =>
-    {
-        if (runtime != "win-x64")
-        {
-            throw new CakeException($"PublishWindows 固定使用 win-x64，当前 --runtime={runtime}");
-        }
-
-        var displayVersion = string.IsNullOrWhiteSpace(appVersion) ? "local" : appVersion;
-        var packageName = $"mihome-windows-{displayVersion}-x64";
-        var parent = $"{artifacts}/publish/windows";
-        var output = $"{parent}/{packageName}";
-        var archive = $"{parent}/{packageName}.zip";
-
-        CleanDirectory(parent);
-        CreateDirectory(output);
-
-        CopyDirectory($"{artifacts}/publish/desktop", $"{output}/desktop");
-        CopyFile("LICENSE", $"{output}/LICENSE");
-        System.IO.File.WriteAllText(
-            System.IO.Path.Combine(output, "README-WINDOWS.txt"),
-            WindowsReadmeText(displayVersion));
-
-        Information($"Windows 运行包目录：{output}");
-        System.IO.Compression.ZipFile.CreateFromDirectory(
-            output,
-            archive,
-            System.IO.Compression.CompressionLevel.Fastest,
-            includeBaseDirectory: true);
-        Information($"Windows 完整运行包压缩文件：{archive}");
-    });
-
 // ------------------------------------------------------------ 根启动器 + bin/ 布局
+//
+// 唯一运行包布局：PublishWindows（desktop/ 整套目录）已于 2026-11-06 移除，
+// 桌面端运行包只出这一种「根启动器 + bin/」，不再维护第二套平铺布局。
 
 // apphost 内嵌的是「与自身同目录的 <name>.dll」；把运行时挪进 bin/ 后必须改写，
 // 否则双击启动会找不到 mihome-desktop.dll（0x80008083）。

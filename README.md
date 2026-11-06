@@ -63,7 +63,7 @@ dotnet test             # 550 个用例
 # 同样的流程也可以走 build/build.cs（Cake.Sdk 单文件脚本，需要 .NET 10 SDK，
 # 且必须在仓库根目录执行——file-based app 没有 RunWorkingDirectory）
 dotnet run build/build.cs                         # 默认：Clean → Build → Test
-dotnet run build/build.cs -- --target=Ci          # CI 的构建测试作业（构建 + 前端语法 + 测试）
+dotnet run build/build.cs -- --target=Ci          # CI 的构建测试作业：构建 → 测试
 dotnet run build/build.cs -- --description        # 列出全部 target
 ```
 
@@ -323,11 +323,11 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 # 与 CI / Release 同一条命令（会校验 App.xbf / 页面 xbf 是否进了发布清单）
 dotnet run build/build.cs -- --target=PublishDesktop
 
-# 本地运行包：桌面端 + 启动脚本，输出目录与 zip（2026-11-04 起不再随包 CLI）
-dotnet run build/build.cs -- --target=PublishWindows
-
-# 根启动器 + bin/ 布局（dnSpy 式：根目录只留 mihome-desktop.exe，运行时进 bin/，apphost 内嵌路径已改写）
-dotnet run build/build.cs -- --target=PublishBin
+# 桌面端运行包（唯一布局，2026-11-04 起不再随包 CLI）：
+# 根启动器 + bin/，dnSpy 式——根目录只留 mihome-desktop.exe，运行时进 bin/，apphost 内嵌路径已改写
+dotnet run build/build.cs -- --target=PublishBin --app-version=0.1.0
+# 不传 --app-version 时包名会是 mihome-windows-local-x64-bin（本地试手用，别拿去发）；
+# CI 会自己初始化版本（见 §5），所以 CI 产出永远带版本号。
 ```
 
 > 发布产物**默认随包 HyperConnect 原生运行时**（`native-interconnect/win32/`，来自仓库 `runtime/native-interconnect/`，
@@ -734,8 +734,8 @@ dotnet test
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
-| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`；再跑一次**发布冒烟**：自包含单文件 CLI 必须能启动并自报版本；桌面端作业额外跑一次 `PublishDesktop`，校验 WinUI 松散资源进了发布清单 |
-| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ 五个 RID 各出自包含 CLI + Windows 桌面端 → 归档 + nupkg + `SHA256SUMS.txt` → 创建 GitHub Release |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`；再跑一次**发布冒烟**：自包含单文件 CLI 必须能启动并自报版本；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishBin` 校验运行包布局（apphost 改写 / 根目录白名单 / 根目录不许有脚本），最后把带版本号的运行包 zip 作为附件上传 |
+| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ 五个 RID 各出自包含 CLI + Windows 运行包（`PublishBin`，根启动器 + `bin/`）→ 归档 + nupkg + `SHA256SUMS.txt` → 创建 GitHub Release |
 
 发布一个版本就是打 tag：
 
@@ -747,16 +747,16 @@ git push origin v0.1.0
 - **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
   `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
 - 产物命名：`mihome-<版本>-<rid>.tar.gz|.zip`（CLI，单文件自包含，解压即用）、
-  `mihome-desktop-<版本>-win-x64.zip`（桌面端，框架依赖），
+  `mihome-windows-<版本>-x64-bin.zip`（Windows 运行包，根启动器 + `bin/`，框架依赖），
   以及 `MiHome.Core.<版本>.nupkg` / `MiHome.Ble.<版本>.nupkg` 和 `SHA256SUMS.txt`。
 - 桌面端与 CLI 在**同一个 GitHub Release** 发布，但各自独立打包（GitHub 上不合并成完整运行包）；
-  本地需要运行包时有两个发布类型（**2026-11-04 起都不再随包 CLI**）：
-  - `PublishWindows`：`artifacts/publish/windows/mihome-windows-<版本>-x64/`（`desktop/`、`LICENSE`、
-    `README-WINDOWS.txt`）以及同名 `.zip`；
-  - `PublishBin`：`artifacts/publish/bin/mihome-windows-<版本>-x64-bin/`，根目录只留
-    `mihome-desktop.exe` + WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`），
-    其余 dll 与 `native-interconnect/` 进 `bin/`；启动器内嵌路径由 `build/AppHostPatcher.cs`
-    改写成 `bin\mihome-desktop.dll`，构建时会校验改写结果和根目录条目。
+  Windows 运行包现在**与本地跑的是同一种布局**（`PublishBin`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**，
+  2026-11-07 起 Release 也改发这一种，不再单独维护平铺目录）：
+  `artifacts/publish/bin/mihome-windows-<版本>-x64-bin/`，根目录只留
+  `mihome-desktop.exe` + WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`）+ `LICENSE`、
+  `README-WINDOWS.txt`，其余 dll 与 `native-interconnect/` 进 `bin/`；启动器内嵌路径由
+  `build/AppHostPatcher.cs` 改写成 `bin\mihome-desktop.dll`，构建时会校验改写结果、根目录条目，
+  并拒绝根目录出现任何 `.cmd` / `.ps1` 中转脚本；产物同名 `.zip`，Release 上直接复用这一个 zip。
 - 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
   互联 / 投屏需要另行安装**小米互联服务（HyperConnect）**；缺失时**不回退进程内 Mock**，
   界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。

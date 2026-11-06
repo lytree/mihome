@@ -1,8 +1,11 @@
 name: CI
 
-# 每次提交与 PR 都跑：构建 + 全量测试 + 发布冒烟。
+# 每次提交与 PR 都跑：构建 + 全量测试 + 发布冒烟 + 运行包布局。
 # 发布冒烟单独一步，是因为「能 build」不等于「能 publish」——
-# 单文件模式下少个 native 库只有 publish 完才暴露。
+# 单文件模式下少个 native 库只有 publish 完才暴露；
+# 运行包（PublishBin）同理：根启动器 + bin/ 的改写与目录白名单只有真跑一遍才会校验。
+# CI 也会先「初始化版本号」（tag → tag 版本，否则 <props 版本>-ci.<构建号>），
+# 保证 CI 产物不是一堆叫 local 的包。
 #
 # 所有构建步骤都走 build/build.cs（Cake.Sdk 单文件脚本），与本地命令完全一致；
 # 它是 file-based app，需要 .NET 10 SDK，所以每个作业都装 10.0.x。
@@ -99,12 +102,62 @@ jobs:
           key: nuget-desktop-${{ runner.os }}-${{ hashFiles('src/MiHome.Desktop/**/*.csproj', 'src/MiHome.Interconnect/**/*.csproj', 'Directory.Build.props', 'build/build.cs') }}
           restore-keys: nuget-desktop-${{ runner.os }}-
 
+      # 版本号初始化：CI 也必须是「有版本」的构建，否则运行包会叫 mihome-windows-local-x64-bin，
+      # 和本地手搓的产物区分不开。打 tag 时用 tag，否则用 <props 版本>-ci.<构建号>。
+      - name: 初始化版本号
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            base=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
+            version="${base:-0.1.0}-ci.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "本次构建版本：${version}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
       - name: 构建
-        run: dotnet run build/build.cs -- --target=BuildDesktop
+        run: dotnet run build/build.cs -- --target=BuildDesktop --app-version=${{ steps.version.outputs.version }}
 
       # 「能 build」不等于「能 publish」：XAML 松散文件漏进发布清单时只有 publish 完才暴露
       - name: 发布冒烟
-        run: dotnet run build/build.cs -- --target=PublishDesktop
+        run: dotnet run build/build.cs -- --target=PublishDesktop --app-version=${{ steps.version.outputs.version }}
+
+      # 唯一运行包布局（根启动器 + bin/）也必须在 CI 上真的产出一遍：
+      # 它多出的三处断言（apphost 内嵌路径改写、根目录条目白名单、根目录不许有脚本）
+      # 只有跑 PublishBin 才会执行，光 publish 桌面端覆盖不到。
+      - name: 运行包（根启动器 + bin/）
+        run: dotnet run build/build.cs -- --target=PublishBin --app-version=${{ steps.version.outputs.version }}
+
+      # --app-version 漏传时脚本不会报错（只是名字退回 local），这里盯住文件名把这种情况挡住
+      - name: 校验运行包版本与布局
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(artifacts/publish/bin/*.zip)
+          if [[ ${#zips[@]} -ne 1 ]]; then
+            echo "::error::预期恰好一个运行包压缩文件，实际 ${#zips[@]} 个"
+            exit 1
+          fi
+          zip="${zips[0]}"
+          echo "运行包：${zip}（$(du -h "${zip}" | cut -f1)）"
+          if [[ "$(basename "${zip}")" != *"${{ steps.version.outputs.version }}"* ]]; then
+            echo "::error::运行包文件名里没有版本号 ${{ steps.version.outputs.version }}（--app-version 没生效？）"
+            exit 1
+          fi
+          case "$(basename "${zip}")" in
+            *local*) echo "::error::运行包退回了 local 版本，说明版本注入没走到发布参数"; exit 1 ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mihome-windows-bin
+          path: artifacts/publish/bin/*.zip
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
     name: 发布冒烟（linux-x64）

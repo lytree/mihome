@@ -3,7 +3,8 @@ name: Release
 # 打 tag 即发布：v1.2.3 / v1.2.3-rc.1
 #   1. prepare  解析 tag → 版本号（tag 是唯一真相，Directory.Build.props 只作参考）
 #   2. verify   先跑全量测试，红了就不发
-#   3. binaries 五个 RID 各出一份自包含 CLI；desktop 另出 win-x64 桌面端（各自独立发布）
+#   3. binaries 五个 RID 各出一份自包含 CLI；desktop 另出 win-x64 运行包
+#      （PublishBin：根启动器 + bin/，与本地跑的是同一种布局，各自独立发布）
 #   4. release  统一打包（tar.gz / zip）、打 nupkg、生成校验和、创建 GitHub Release
 #
 # 构建与打包一律走 build/build.cs（与本地同一条命令），版本用 --app-version 注入。
@@ -120,7 +121,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    name: 发布桌面端（win-x64）
+    name: 发布运行包（win-x64 / 根启动器 + bin/）
     needs: [prepare, verify]
     runs-on: windows-latest
     steps:
@@ -130,16 +131,35 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # 桌面端不进 sln：WinUI 3 的 XAML 编译器只在 Windows 上可用
-      - name: 发布桌面端
+      # 桌面端不进 sln：WinUI 3 的 XAML 编译器只在 Windows 上可用。
+      # 发布的布局与用户本地跑的是同一种（PublishBin），不再另造一套平铺目录。
+      - name: 发布运行包（根启动器 + bin/）
         run: >
-          dotnet run build/build.cs -- --target=PublishDesktop
+          dotnet run build/build.cs -- --target=PublishBin
           --app-version=${{ needs.prepare.outputs.version }}
+
+      # 包名里必须带 tag 版本（漏传 --app-version 会静默退回 local），根目录也不许再混进 dll
+      - name: 校验运行包版本与结构
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="mihome-windows-${{ needs.prepare.outputs.version }}-x64-bin"
+          dir="artifacts/publish/bin/${name}"
+          zip="${dir}.zip"
+          [[ -f "${zip}" ]] || { echo "::error::运行包不存在：${zip}"; exit 1; }
+          [[ -f "${dir}/mihome-desktop.exe" ]] || { echo "::error::根目录缺启动器"; exit 1; }
+          [[ -f "${dir}/App.xbf" ]] || { echo "::error::根目录缺 WinUI 资源 App.xbf"; exit 1; }
+          [[ -f "${dir}/bin/mihome-desktop.dll" ]] || { echo "::error::bin/ 里缺 mihome-desktop.dll"; exit 1; }
+          if compgen -G "${dir}/*.dll" > /dev/null; then
+            echo "::error::根目录出现 dll，说明运行时没进 bin/：$(cd "${dir}" && ls *.dll | tr '\n' ' ')"
+            exit 1
+          fi
+          ls -lh "${zip}"
 
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-win-x64
-          path: artifacts/publish/desktop
+          path: artifacts/publish/bin/*.zip
           if-no-files-found: error
 
   release:
@@ -180,37 +200,37 @@ jobs:
             fi
           done
 
-          desktop_dir="artifacts/desktop-win-x64"
-          if [[ ! -f "${desktop_dir}/mihome-desktop.exe" || ! -f "${desktop_dir}/App.xbf" ]]; then
-            echo "::error::桌面端发布产物缺失（mihome-desktop.exe / App.xbf）"
-            exit 1
-          fi
+          # 桌面端不再重新组包：PublishBin 产出的 zip 就是最终形态
+          # （根启动器 + WinUI 资源 + bin/，自带 README-WINDOWS.txt 与 LICENSE）
+          desktop_zip=$(ls artifacts/desktop-win-x64/*.zip)
+          desktop_name="mihome-windows-${VERSION}-x64-bin"
+          echo "桌面端运行包：${desktop_zip}"
+          cp "${desktop_zip}" "dist/${desktop_name}.zip"
 
-          cat > staging/readme-windows.txt <<EOF
-          MiHome.NET Windows 桌面端 ${VERSION}
+          # 附件名改了，包内根目录名也得对得上，否则解压出来是两层不同名字的目录
+          python3 - "dist/${desktop_name}.zip" "${desktop_name}" <<'PY'
+          import sys, zipfile
 
-          本包是桌面端独立发布包，文件直接位于压缩包根目录。
-          本地一体化构建（CLI + 桌面端）走：
-          dotnet run build/build.cs -- --target=PublishWindows
+          path, name = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(path) as archive:
+              entries = archive.namelist()
 
-          运行要求：
-          - Windows 10 1809 或更高版本（x64）
-          - .NET 10 桌面运行时
-          - Windows App Runtime 2.6
+          roots = {entry.split('/')[0] for entry in entries}
+          if roots != {name}:
+              sys.exit(f"::error::包内根目录应为 {name}，实际 {sorted(roots)}")
 
-          设备互联 / 妙享桌面：
-          - H.264、Miracast RTSP 等原生编解码与传输不随本包分发；
-            需要另行安装「小米互联服务 HyperConnect」（MiPcContinuity.exe）。
-          - 应用启动后自动探测其原生宿主；未安装时界面保持未连接并显示原因，
-            不提供演示数据，也不会真正连接设备或显示投屏画面。
-          EOF
+          required = [
+              f'{name}/mihome-desktop.exe',
+              f'{name}/App.xbf',
+              f'{name}/bin/mihome-desktop.dll',
+              f'{name}/README-WINDOWS.txt',
+          ]
+          missing = [entry for entry in required if entry not in entries]
+          if missing:
+              sys.exit(f"::error::运行包缺文件：{missing}")
 
-          desktop_name="mihome-desktop-${VERSION}-win-x64"
-          mkdir -p "staging/${desktop_name}"
-          cp -r "${desktop_dir}/." "staging/${desktop_name}/"
-          cp LICENSE "staging/${desktop_name}/"
-          cp staging/readme-windows.txt "staging/${desktop_name}/README-WINDOWS.txt"
-          (cd staging && zip -qr "../dist/${desktop_name}.zip" "${desktop_name}")
+          print(f"运行包校验通过：{len(entries)} 个条目，根目录只有启动器与资源")
+          PY
 
           ls -lh dist
 

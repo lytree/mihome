@@ -27,7 +27,7 @@ runtime/
 ## 注意
 
 - **不要提交到 git**：这是小米的闭源二进制，`.gitignore` 已忽略 `runtime/native-interconnect/`。
-  分发时由构建产物（`artifacts/publish/windows/...`）承载，不随源码仓库走。
+  分发时由构建产物（`artifacts/publish/bin/...`）承载，不随源码仓库走。
 - 升级宿主 = 用新版本 HyperConnect 的同名目录整体替换；替换后跑一次
   `dotnet run --project src/MiHome.Desktop` 确认 `%LOCALAPPDATA%\MiHome.NET\logs` 里出现
   「定位原生宿主：… （随包）」且握手成功。
