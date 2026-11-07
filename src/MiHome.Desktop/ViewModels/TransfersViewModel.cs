@@ -200,7 +200,6 @@ public sealed class TransfersViewModel : ObservableObject
     private bool _isBusy;
     private InterconnectDevice? _selectedDevice;
     private DispatcherQueueTimer? _pollTimer;
-    private readonly HashSet<string> _notifiedCompleted = new(StringComparer.Ordinal);
 
     /// <summary>任务首次出现的时间（记录里的开始时间）。</summary>
     private readonly Dictionary<string, DateTimeOffset> _startedAt = new(StringComparer.Ordinal);
@@ -401,6 +400,16 @@ public sealed class TransfersViewModel : ObservableObject
         IsBusy = true;
         try
         {
+            // 与官方客户端一致：互传界面激活时刷新一次发现，避免手机 / 平板看不到本机广播。
+            try
+            {
+                await client.RefreshFileTransferDiscoveryAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+            {
+                AppLog.Write($"HC 互传发现刷新失败（继续展示现有设备）：{ex.Message}");
+            }
+
             var devices = await client.ListFileTransferDevicesAsync().ConfigureAwait(true);
             ApplyDevices(devices);
 
@@ -661,20 +670,6 @@ public sealed class TransfersViewModel : ObservableObject
             ApplyProgress(ToProgress(entry), recordHistory);
         }
 
-        // 等待确认的接收任务也从状态快照里补一次（事件丢失时仍能弹出确认卡片）。
-        var waiting = status.Transfers.FirstOrDefault(item =>
-            item.Direction?.ToLowerInvariant() is "receive" &&
-            item.Status?.ToLowerInvariant() is "waiting" or "pending");
-        if (waiting is not null && Pending is null)
-        {
-            AppServices.TransferInbox.Adopt(
-                waiting.OperationId,
-                waiting.DeviceId,
-                waiting.FileName,
-                Math.Max(waiting.FileCount ?? 0, 1),
-                notify: false);
-        }
-
         OnPropertyChanged(nameof(TransferStatusText));
         OnPropertyChanged(nameof(HasActiveTransfers));
     }
@@ -712,19 +707,12 @@ public sealed class TransfersViewModel : ObservableObject
             RecordHistory(progress);
         }
 
-        if (progress.Status?.ToLowerInvariant() is "completed" or "done" or "success"
-            && _notifiedCompleted.Add(progress.OperationId))
-        {
-            var deviceName = ResolveDeviceName(progress.DeviceId);
-            AppServices.Notifications.ShowTransferCompleted(
-                string.IsNullOrEmpty(deviceName) ? progress.DeviceId ?? string.Empty : deviceName,
-                progress.TitleText,
-                progress.TotalSize ?? 0);
-        }
+        // 完成通知统一由 FileTransferInbox 推送（应用级常驻，不依赖本页是否打开）。
 
-        // 等确认的接收任务：事件里没有 arrived 时，用 receive/waiting 的进度补一条待确认请求。
-        if (progress.Direction?.ToLowerInvariant() is "receive"
-            && progress.Status?.ToLowerInvariant() is "waiting" or "pending")
+        // 等待确认的接收任务：事件里没有 arrived 时，用 waiting/pending 补一条待确认请求。
+        // 状态快照里的条目没有 direction（见 09-file-transfer.md §4.4），不能按 direction 过滤，
+        // 否则手机 / 平板发起的接收会一直停在 waiting 而弹不出确认。
+        if (progress.Status?.ToLowerInvariant() is "waiting" or "pending")
         {
             AppServices.TransferInbox.Adopt(
                 progress.OperationId,

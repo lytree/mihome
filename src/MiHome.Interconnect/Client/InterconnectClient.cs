@@ -621,6 +621,10 @@ public sealed class InterconnectClient
                 {
                     TransferProgressReceived?.Invoke(_normalizer.Normalize(progress));
                 }
+                else
+                {
+                    UnhandledEvent?.Invoke(topic, payload);
+                }
 
                 return;
 
@@ -629,6 +633,12 @@ public sealed class InterconnectClient
                 {
                     _normalizer.TrackDevice(arrival.OperationId, arrival.DeviceId);
                     TransferArrived?.Invoke(arrival);
+                }
+                else
+                {
+                    // 到达事件是接收侧唯一的“有文件要收”信号，解码失败必须暴露原始载荷，
+                    // 否则界面只会表现为“收不到文件”。
+                    UnhandledEvent?.Invoke(topic, payload);
                 }
 
                 return;

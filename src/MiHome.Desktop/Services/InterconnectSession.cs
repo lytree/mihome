@@ -145,6 +145,18 @@ public sealed class InterconnectSession : IAsyncDisposable
             AppLog.Write($"HC 平台状态获取失败（不影响连接）：{ex.Message}");
         }
 
+        // 官方客户端在互传界面可见时会刷新一次发现；不刷新时手机 / 平板可能看不到本机广播，
+        // 发送请求就不会发起，表现就是「收不到文件」。连接成功后主动刷一次。
+        try
+        {
+            var refresh = await client.RefreshFileTransferDiscoveryAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.Write($"HC 互传发现刷新：accepted={refresh?.Accepted} reason={refresh?.Reason ?? "-"}");
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            AppLog.Write($"HC 互传发现刷新失败（不影响连接）：{ex.Message}");
+        }
+
         StatusText = $"已连接 HyperConnect 原生宿主（{host.Location?.Source ?? "未知来源"}）";
         LastError = null;
         StartHeartbeat(client);
@@ -189,14 +201,41 @@ public sealed class InterconnectSession : IAsyncDisposable
 
         client.DevicesChanged += devices => DevicesChanged?.Invoke(devices);
         client.FileTransferDevicesChanged += devices => FileTransferDevicesChanged?.Invoke(devices);
-        client.TransferProgressReceived += progress => TransferProgressReceived?.Invoke(progress);
-        client.TransferArrived += arrival => TransferArrived?.Invoke(arrival);
+        client.TransferProgressReceived += progress =>
+        {
+            // 接收侧排障用：只在等待确认 / 失败时落日志，避免传输过程中每秒刷屏。
+            if (progress.Direction?.ToLowerInvariant() is "receive"
+                && progress.Status?.ToLowerInvariant() is "waiting" or "pending" or "failed")
+            {
+                AppLog.Write(
+                    $"HC 接收进度：status={progress.Status} operation={progress.OperationId ?? "-"} " +
+                    $"device={progress.DeviceId ?? "-"} file={progress.FileName ?? "-"} " +
+                    $"error={progress.Error ?? "-"}");
+            }
+
+            TransferProgressReceived?.Invoke(progress);
+        };
+        client.TransferArrived += arrival =>
+        {
+            AppLog.Write(
+                $"HC 到达事件 transferArrived：operation={arrival.OperationId} " +
+                $"device={arrival.DeviceId ?? "-"} 文件 {arrival.FileCount} 个");
+            TransferArrived?.Invoke(arrival);
+        };
         client.HotspotConfirmRequired += hotspot => HotspotConfirmRequired?.Invoke(hotspot);
         client.SharedDesktopStatusChanged += status => SharedDesktopStatusChanged?.Invoke(status);
         client.RecentAppsChanged += change => RecentAppsChanged?.Invoke(change);
         client.AddDeviceQrStatusChanged += status => AddDeviceQrStatusChanged?.Invoke(status);
         client.NativeErrorReceived += error => NativeErrorReceived?.Invoke(error);
-        client.UnhandledEvent += (topic, payload) => UnhandledEvent?.Invoke(topic, payload);
+        client.UnhandledEvent += (topic, payload) =>
+        {
+            if (topic.Contains("transfer", StringComparison.OrdinalIgnoreCase))
+            {
+                AppLog.Warn($"HC 传输事件未识别：{topic} {payload?.ToJsonString()}");
+            }
+
+            UnhandledEvent?.Invoke(topic, payload);
+        };
     }
 
     private async Task DisposeHostAsync()

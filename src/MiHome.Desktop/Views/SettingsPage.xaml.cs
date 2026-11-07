@@ -65,6 +65,15 @@ public sealed partial class SettingsPage : Page
 
     private void OnResetRoomOrderClick(object sender, RoutedEventArgs e) => ViewModel.ResetRoomOrder();
 
+    private void OnTestNotificationClick(object sender, RoutedEventArgs e)
+    {
+        var notifications = AppServices.Notifications;
+        notifications.ShowTest();
+        NotificationStatusText.Text = notifications.IsAvailable
+            ? "已发送测试通知，请检查系统通知中心。"
+            : $"系统通知不可用：{notifications.LastError ?? "未注册"}";
+    }
+
     private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
     {
         await ViewModel.CheckForUpdatesAsync();

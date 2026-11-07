@@ -79,6 +79,9 @@ public sealed class SettingsPageViewModel : ObservableObject
     private double _refreshSeconds;
     private bool _enableLan;
     private bool _enablePush;
+    private bool _notifyOnSchedule;
+    private bool _notifyOnAutomation;
+    private bool _notifyOnDeviceEvent;
     private bool _autoStart;
     private bool _historyEnabled;
     private double _historyIntervalMinutes;
@@ -105,6 +108,9 @@ public sealed class SettingsPageViewModel : ObservableObject
         _refreshSeconds = settings.RefreshSeconds;
         _enableLan = settings.EnableLan;
         _enablePush = settings.EnablePush;
+        _notifyOnSchedule = settings.NotifyOnSchedule;
+        _notifyOnAutomation = settings.NotifyOnAutomation;
+        _notifyOnDeviceEvent = settings.NotifyOnDeviceEvent;
         _autoStart = StartupRegistrar.IsEnabled();
         _historyEnabled = settings.HistoryEnabled;
         _historyIntervalMinutes = settings.HistoryIntervalMinutes;
@@ -444,6 +450,51 @@ public sealed class SettingsPageViewModel : ObservableObject
                 App.Current.ApplySettings();
                 _hub.Reset();
                 Status = "推送设置已保存，下次刷新设备时生效（需要先执行 mihome login --oauth）";
+            }
+        }
+    }
+
+    /// <summary>定时执行结果弹系统通知。</summary>
+    public bool NotifyOnSchedule
+    {
+        get => _notifyOnSchedule;
+        set
+        {
+            if (SetProperty(ref _notifyOnSchedule, value))
+            {
+                _settings.NotifyOnSchedule = value;
+                App.Current.ApplySettings();
+                Status = value ? "定时执行结果会弹系统通知" : "已关闭定时执行结果通知";
+            }
+        }
+    }
+
+    /// <summary>自动化规则执行结果弹系统通知。</summary>
+    public bool NotifyOnAutomation
+    {
+        get => _notifyOnAutomation;
+        set
+        {
+            if (SetProperty(ref _notifyOnAutomation, value))
+            {
+                _settings.NotifyOnAutomation = value;
+                App.Current.ApplySettings();
+                Status = value ? "自动化执行结果会弹系统通知" : "已关闭自动化执行结果通知";
+            }
+        }
+    }
+
+    /// <summary>设备事件与故障告警弹系统通知。</summary>
+    public bool NotifyOnDeviceEvent
+    {
+        get => _notifyOnDeviceEvent;
+        set
+        {
+            if (SetProperty(ref _notifyOnDeviceEvent, value))
+            {
+                _settings.NotifyOnDeviceEvent = value;
+                App.Current.ApplySettings();
+                Status = value ? "设备事件与告警会弹系统通知" : "已关闭设备事件与告警通知";
             }
         }
     }

@@ -147,6 +147,45 @@
                 </StackPanel>
             </Border>
 
+            <!-- 通知 -->
+            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="通知" />
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="12">
+                    <ToggleSwitch
+                        Header="定时执行结果"
+                        IsOn="{x:Bind ViewModel.NotifyOnSchedule, Mode=TwoWay}" />
+                    <TextBlock
+                        Style="{StaticResource CaptionStyle}"
+                        Text="定时开关执行成功、失败或错过时推一条通知；窗口收进托盘也能看到。"
+                        TextWrapping="Wrap" />
+                    <ToggleSwitch
+                        Header="自动化执行结果"
+                        IsOn="{x:Bind ViewModel.NotifyOnAutomation, Mode=TwoWay}" />
+                    <TextBlock
+                        Style="{StaticResource CaptionStyle}"
+                        Text="自动化规则触发并执行完后推送结果。"
+                        TextWrapping="Wrap" />
+                    <ToggleSwitch
+                        Header="设备事件与告警"
+                        IsOn="{x:Bind ViewModel.NotifyOnDeviceEvent, Mode=TwoWay}" />
+                    <TextBlock
+                        Style="{StaticResource CaptionStyle}"
+                        Text="设备主动上报的事件（门铃、报警等）与故障属性推送；需要账号已授权 OAuth 并开启云 MQTT 推送。"
+                        TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Click="OnTestNotificationClick" Content="发送测试通知" />
+                        <TextBlock
+                            x:Name="NotificationStatusText"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionStyle}" />
+                    </StackPanel>
+                    <TextBlock
+                        Style="{StaticResource CaptionStyle}"
+                        Text="互传到达与传输完成的通知开关在下方「设备互联」区块；所有通知都会记录在左侧「通知」页。"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- 定时开关 -->
             <TextBlock Style="{StaticResource SectionTitleStyle}" Text="定时开关" />
             <Border Style="{StaticResource CardBorderStyle}">

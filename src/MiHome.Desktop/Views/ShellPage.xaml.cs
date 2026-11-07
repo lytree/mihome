@@ -29,6 +29,10 @@ public sealed partial class ShellPage : Page
         App.Current.SettingsApplied += OnSettingsApplied;
         ApplyNavigationSettings();
 
+        var center = App.Current.NotificationCenter;
+        center.Changed += OnNotificationsChanged;
+        RefreshNotificationsBadge();
+
         if (Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault() is { } first)
         {
             Nav.SelectedItem = first;
@@ -38,6 +42,17 @@ public sealed partial class ShellPage : Page
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         App.Current.SettingsApplied -= OnSettingsApplied;
+        App.Current.NotificationCenter.Changed -= OnNotificationsChanged;
+    }
+
+    private void OnNotificationsChanged() => RefreshNotificationsBadge();
+
+    /// <summary>导航项上的未读角标：0 条时隐藏。</summary>
+    private void RefreshNotificationsBadge()
+    {
+        var unread = App.Current.NotificationCenter.UnreadCount;
+        NotificationsBadge.Value = unread;
+        NotificationsBadge.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnSettingsApplied(object? sender, EventArgs e) => ApplyNavigationSettings();
@@ -118,6 +133,7 @@ public sealed partial class ShellPage : Page
         {
             "scenes" => typeof(ScenesPage),
             "automation" => typeof(AutomationPage),
+            "notifications" => typeof(NotificationsPage),
             "settings" => typeof(SettingsPage),
             // 概览就是「互联设备」页：设备面板 + 能力卡片（2026-11-04 合并，导航里不再单列）
             "ihome" => typeof(InterconnectDevicesPage),
@@ -147,6 +163,7 @@ public sealed partial class ShellPage : Page
         {
             nameof(ScenesPage) => "scenes",
             nameof(AutomationPage) => "automation",
+            nameof(NotificationsPage) => "notifications",
             nameof(SettingsPage) => "settings",
             nameof(InterconnectDevicesPage) => "ihome",
             _ => "devices",

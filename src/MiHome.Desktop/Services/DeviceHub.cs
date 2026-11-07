@@ -24,6 +24,22 @@ public sealed class DeviceValueEventArgs : EventArgs
     public object? Value { get; init; }
 }
 
+/// <summary>设备主动上报的事件或故障告警。</summary>
+public sealed class DeviceEventNotice : EventArgs
+{
+    /// <summary>设备 did。</summary>
+    public required string Did { get; init; }
+
+    /// <summary>设备显示名。</summary>
+    public required string DeviceName { get; init; }
+
+    /// <summary>标题：事件 / 告警。</summary>
+    public required string Title { get; init; }
+
+    /// <summary>正文：事件或故障的描述。</summary>
+    public required string Body { get; init; }
+}
+
 /// <summary>
 /// 桌面端的设备中枢：把云客户端、通道路由、MIoT-Spec 缓存与场景服务缝合成一个供界面使用的门面。
 /// </summary>
@@ -105,6 +121,9 @@ public sealed class DeviceHub : IDisposable
 
     /// <summary>设备上下线。</summary>
     public event EventHandler<(string Did, bool Online)>? OnlineChanged;
+
+    /// <summary>设备主动上报的事件或故障告警（云 MQTT 的 <c>event_occured</c> / <c>fault</c> 属性）。</summary>
+    public event EventHandler<DeviceEventNotice>? DeviceEventRaised;
 
     /// <summary>是否已有可用凭据。</summary>
     public bool HasCredentials => Api.HasCredentials;
@@ -439,6 +458,12 @@ public sealed class DeviceHub : IDisposable
             if (property is not null)
             {
                 StoreValue(e.Did, property, e.Value);
+
+                // 故障属性从正常值变成故障值时，单独推一条告警
+                if (IsFaultProperty(property) && IsAbnormalValue(e.Value))
+                {
+                    RaiseDeviceNotice(e.Did, "设备告警", $"{Describe(property)}：{e.Value}");
+                }
             }
 
             ValueChanged?.Invoke(this, new DeviceValueEventArgs
@@ -448,6 +473,18 @@ public sealed class DeviceHub : IDisposable
                 Piid = e.Piid,
                 Value = e.Value,
             });
+        }
+        else if (e.Kind == DeviceEventKind.Event)
+        {
+            var specEvent = FindSpec(e.Did)
+                ?.GetService(e.Siid)
+                ?.Events.FirstOrDefault(item => item.Iid == e.Piid);
+
+            var description = specEvent is null
+                ? $"事件 {e.Siid}.{e.Piid}"
+                : string.IsNullOrWhiteSpace(specEvent.Description) ? specEvent.Name : specEvent.Description;
+
+            RaiseDeviceNotice(e.Did, "设备事件", description);
         }
         else if (e.Kind is DeviceEventKind.Online or DeviceEventKind.Offline)
         {
@@ -464,6 +501,38 @@ public sealed class DeviceHub : IDisposable
             OnlineChanged?.Invoke(this, (e.Did, online));
         }
     }
+
+    private void RaiseDeviceNotice(string did, string title, string body)
+    {
+        DeviceEventRaised?.Invoke(this, new DeviceEventNotice
+        {
+            Did = did,
+            DeviceName = DisplayName(did),
+            Title = title,
+            Body = body,
+        });
+    }
+
+    private static bool IsFaultProperty(MiotProperty property)
+        => property.Name.Contains("fault", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(property.Description, "故障", StringComparison.Ordinal);
+
+    private static bool IsAbnormalValue(object? value) => value switch
+    {
+        null => false,
+        bool boolean => boolean,
+        int number => number != 0,
+        long number => number != 0,
+        double number => number != 0,
+        string text => !string.IsNullOrWhiteSpace(text)
+                       && !string.Equals(text, "0", StringComparison.Ordinal)
+                       && !string.Equals(text, "none", StringComparison.OrdinalIgnoreCase)
+                       && !string.Equals(text, "false", StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    };
+
+    private static string Describe(MiotProperty property)
+        => string.IsNullOrWhiteSpace(property.Description) ? property.Name : property.Description;
 
     // ---------------------------------------------------------------- 值缓存
 
