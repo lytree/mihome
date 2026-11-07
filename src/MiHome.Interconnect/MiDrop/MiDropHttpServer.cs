@@ -20,6 +20,9 @@ namespace MiHome.Interconnect.MiDrop;
 /// </summary>
 public sealed class MiDropHttpServer : IAsyncDisposable
 {
+    /// <summary>发送进度上报的最小步长：每 1 MB 触发一次，避免 64KB 一次把界面刷爆。</summary>
+    private const long ProgressStep = 1024 * 1024;
+
     private readonly int _port;
     private readonly X509Certificate2 _certificate;
     private readonly ConcurrentDictionary<string, TaskEntry> _tasks = new(StringComparer.Ordinal);
@@ -37,6 +40,15 @@ public sealed class MiDropHttpServer : IAsyncDisposable
 
     /// <summary>一次传输任务完成（收到 <c>taskcomplete</c>）。</summary>
     public event Action<MiDropTaskCompletedEventArgs>? TaskCompleted;
+
+    /// <summary>
+    /// 发送进度（对端每拉取约 1 MB 触发一次，含任务累计字节）。
+    /// 与 HC 的 <c>transferProgress</c> 对齐，用来驱动同一个进度条。
+    /// </summary>
+    public event Action<MiDropFileProgressEventArgs>? FileProgressed;
+
+    /// <summary>对端回执的 MD5 校验结果（<c>fileverify</c>）。</summary>
+    public event Action<MiDropFileVerifiedEventArgs>? FileVerified;
 
     /// <summary>收到对端的进度上报（<c>report</c>）。</summary>
     public event Action<MiDropReportEventArgs>? Reported;
@@ -425,9 +437,23 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         await WriteHeadersAsync(stream, status, responseHeaders, cancellationToken);
         await using var source = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
         source.Position = start;
-        await CopyExactAsync(source, stream, length, cancellationToken);
+        var totalSize = entry.TotalSize;
+        var reported = 0L;
+        await CopyExactAsync(source, stream, length, cancellationToken, copied =>
+        {
+            var sent = entry.AddSent(copied);
+            if (sent - reported >= ProgressStep || sent >= totalSize)
+            {
+                reported = sent;
+                FileProgressed?.Invoke(new MiDropFileProgressEventArgs(
+                    entry.User, entry.TaskId, file.Id, file.Name, sent, totalSize, entry.Files.Count, "running"));
+            }
+        });
         await stream.FlushAsync(cancellationToken);
-        Trace($"file id={file.Id} name={file.Name} range={start}+{length}/{metadata.Size} 已发送");
+        var finalSent = entry.SentBytes;
+        FileProgressed?.Invoke(new MiDropFileProgressEventArgs(
+            entry.User, entry.TaskId, file.Id, file.Name, finalSent, totalSize, entry.Files.Count, "running"));
+        Trace($"file id={file.Id} name={file.Name} range={start}+{length}/{metadata.Size} 已发送（任务累计 {finalSent}/{totalSize}）");
     }
 
     private async Task HandleFileVerifyAsync(
@@ -456,6 +482,7 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         var metadata = await file.ReadMetadataAsync(cancellationToken);
         var verified = IsDigestMatch(metadata.Md5, metadata.Md5Bytes, md5);
         Trace($"fileverify user={entry.User} task={entry.TaskId} id={id} md5={md5} 结果={verified}");
+        FileVerified?.Invoke(new MiDropFileVerifiedEventArgs(entry.User, entry.TaskId, id ?? string.Empty, verified));
         var result = new JsonObject
         {
             ["status"] = verified ? 0 : 1,
@@ -856,7 +883,12 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         }
     }
 
-    private static async Task CopyExactAsync(Stream source, Stream destination, long length, CancellationToken cancellationToken)
+    private static async Task CopyExactAsync(
+        Stream source,
+        Stream destination,
+        long length,
+        CancellationToken cancellationToken,
+        Action<long>? copied = null)
     {
         var buffer = new byte[64 * 1024];
         var remaining = length;
@@ -870,6 +902,7 @@ public sealed class MiDropHttpServer : IAsyncDisposable
 
             await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             remaining -= read;
+            copied?.Invoke(read);
         }
     }
 
@@ -993,12 +1026,14 @@ public sealed class MiDropHttpServer : IAsyncDisposable
     {
         private int _completed;
         private int _cancelled;
+        private long _sentBytes;
 
         public TaskEntry(string user, string taskId, IReadOnlyList<FileEntry> files)
         {
             User = user;
             TaskId = taskId;
             Files = files;
+            TotalSize = files.Sum(file => file.Size);
         }
 
         public string User { get; }
@@ -1006,6 +1041,14 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         public string TaskId { get; }
 
         public IReadOnlyList<FileEntry> Files { get; }
+
+        /// <summary>任务里所有文件的总字节数（HC 的 <c>totalSize</c>）。</summary>
+        public long TotalSize { get; }
+
+        /// <summary>已写给对端的累计字节数（HC 的 <c>currentSize</c>）。</summary>
+        public long SentBytes => Volatile.Read(ref _sentBytes);
+
+        public long AddSent(long bytes) => Interlocked.Add(ref _sentBytes, bytes);
 
         public bool Completed => Volatile.Read(ref _completed) != 0;
 
@@ -1078,6 +1121,20 @@ public sealed class MiDropHttpServer : IAsyncDisposable
 }
 
 public sealed record MiDropTaskCompletedEventArgs(string User, string TaskId, int NextTaskId, int NextTaskFileCount);
+
+/// <summary>本机发送任务的当前进度（对齐 HC 的 <c>transferProgress</c> 字段）。</summary>
+public sealed record MiDropFileProgressEventArgs(
+    string User,
+    string TaskId,
+    string FileId,
+    string FileName,
+    long CurrentSize,
+    long TotalSize,
+    int FileCount,
+    string Status);
+
+/// <summary>对端回执的 MD5 校验结果。</summary>
+public sealed record MiDropFileVerifiedEventArgs(string User, string TaskId, string FileId, bool Verified);
 
 public sealed record MiDropReportEventArgs(string User, string TaskId, string FileId, long Total, long Current, string Action);
 

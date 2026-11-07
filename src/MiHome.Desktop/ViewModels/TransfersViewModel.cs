@@ -114,6 +114,14 @@ public sealed class TransfersViewModel : ObservableObject
     private string _midropTicketText = "尚未生成发送任务";
     private string _midropClipboardText = string.Empty;
     private string _midropReceiveText = string.Empty;
+    private bool _hasMiDropProgress;
+    private double _miDropProgressPercent;
+    private string _miDropProgressTitle = string.Empty;
+    private string _miDropProgressText = string.Empty;
+    private bool _miDropSendActive;
+    private bool _isMiDropReceiving;
+    private MiDropSendTicket? _activeSend;
+    private DateTimeOffset _activeSendStartedAt = DateTimeOffset.UtcNow;
 
     public TransfersViewModel()
     {
@@ -135,7 +143,10 @@ public sealed class TransfersViewModel : ObservableObject
         MiDropReceiveCommand = TrackAsync(MiDropReceiveAsync, () => !IsMiDropBusy, ShowError);
         MiDropSendClipboardCommand = TrackAsync(MiDropSendClipboardAsync, () => !IsMiDropBusy, ShowError);
         MiDropFetchClipboardCommand = TrackAsync(MiDropFetchClipboardAsync, () => !IsMiDropBusy, ShowError);
+        CancelMiDropCommand = TrackAsync(CancelMiDropTransferAsync, () => IsMiDropTransferActive, ShowError);
         ClearHistoryCommand = TrackAsync(ClearHistoryAsync, () => History.Count > 0, ShowError);
+
+        AppServices.MiDrop.ProgressChanged += OnMiDropSendProgress;
 
         StartPolling();
         _ = LoadHistoryAsync();
@@ -257,6 +268,32 @@ public sealed class TransfersViewModel : ObservableObject
     public string MiDropServerAddressText => _isMiDropRunning
         ? $"https://{MiDropService.LocalIPv4() ?? "127.0.0.1"}:{AppServices.MiDrop.Port}"
         : string.Empty;
+
+    /// <summary>当前 MiDrop 收发是否在推进度（有传输时才显示进度条）。</summary>
+    public bool HasMiDropProgress => _hasMiDropProgress;
+
+    /// <summary>MiDrop 传输百分比（0–100），与 HC 的 <c>progress</c> 同一套语义。</summary>
+    public double MiDropProgressPercent => _miDropProgressPercent;
+
+    /// <summary>进度条上方的标题（文件名 / 文件数）。</summary>
+    public string MiDropProgressTitle
+    {
+        get => _miDropProgressTitle;
+        private set => SetProperty(ref _miDropProgressTitle, value);
+    }
+
+    /// <summary>进度条下方的收发字节与状态文案。</summary>
+    public string MiDropProgressText
+    {
+        get => _miDropProgressText;
+        private set => SetProperty(ref _miDropProgressText, value);
+    }
+
+    /// <summary>是否有一笔 MiDrop 收发正在进行（决定「取消传输」是否可点）。</summary>
+    public bool IsMiDropTransferActive => _isMiDropReceiving || _miDropSendActive;
+
+    /// <summary>进度区可见：有传输在进行，或刚结束还留着结果。</summary>
+    public bool IsMiDropProgressVisible => _hasMiDropProgress || IsMiDropTransferActive;
 
     public InterconnectDevice? SelectedDevice
     {
@@ -387,10 +424,14 @@ public sealed class TransfersViewModel : ObservableObject
 
     public ICommand MiDropFetchClipboardCommand { get; }
 
+    /// <summary>取消当前 MiDrop 接收（CTS）或本机发送任务（服务端 CancelTask）。</summary>
+    public ICommand CancelMiDropCommand { get; }
+
     public ICommand ClearHistoryCommand { get; }
 
     public void Detach()
     {
+        AppServices.MiDrop.ProgressChanged -= OnMiDropSendProgress;
         _midropCancellation?.Cancel();
         _midropCancellation?.Dispose();
         _midropCancellation = null;
@@ -974,6 +1015,9 @@ public sealed class TransfersViewModel : ObservableObject
         var operationId = $"midrop-{Guid.NewGuid():N}"[..24];
 
         SetMiDropBusy(true);
+        _isMiDropReceiving = true;
+        OnPropertyChanged(nameof(IsMiDropTransferActive));
+        OnPropertyChanged(nameof(IsMiDropProgressVisible));
         MiDropReceiveText = "正在读取任务清单…";
         MiDropStatusText = $"正在从 {host}:{port} 接收任务 {task}";
         AppLog.Write($"MiDrop: 开始接收 {host}:{port} user={user} task={task}");
@@ -985,9 +1029,14 @@ public sealed class TransfersViewModel : ObservableObject
             var total = files.Sum(file => file.Size);
             MiDropReceiveText = $"共 {files.Count} 个文件，合计 {TransferHistoryEntry.FormatSize(total)}";
             AppLog.Write($"MiDrop: fileinfo 返回 {files.Count} 个文件，合计 {TransferHistoryEntry.FormatSize(total)}");
+            UpdateMiDropProgress(true, 0, $"{files.Count} 个文件", $"等待接收 · 0 / {TransferHistoryEntry.FormatSize(total)}");
 
             var progress = new Progress<long>(bytes => AppServices.Post(() =>
-                MiDropReceiveText = $"已接收 {TransferHistoryEntry.FormatSize(bytes)} / {TransferHistoryEntry.FormatSize(total)}"));
+            {
+                var percent = total > 0 ? Math.Clamp(bytes * 100.0 / total, 0, 100) : 0;
+                MiDropReceiveText = $"已接收 {TransferHistoryEntry.FormatSize(bytes)} / {TransferHistoryEntry.FormatSize(total)}";
+                UpdateMiDropProgress(true, percent, $"{files.Count} 个文件", $"{MiDropReceiveText}（{percent:0}%）");
+            }));
 
             var results = await AppServices.MiDrop
                 .ReceiveAsync(host, port, user, task, deviceId: null, progress: progress, cancellationToken: token)
@@ -995,6 +1044,13 @@ public sealed class TransfersViewModel : ObservableObject
             var received = results.Sum(result => result.Size);
             MiDropReceiveText = "MD5 校验通过，任务已回执完成";
             MiDropStatusText = $"已接收 {results.Count} 个文件（{TransferHistoryEntry.FormatSize(received)}）到 {AppServices.Settings.EffectiveTransferSaveDirectory}";
+            UpdateMiDropProgress(true, 100, $"{results.Count} 个文件", $"{TransferHistoryEntry.FormatSize(received)} · 已完成");
+            if (_notifiedCompleted.Add(operationId))
+            {
+                AppServices.Notifications.ShowTransferCompleted(
+                    $"{host}:{port}", $"{results.Count} 个文件", received);
+            }
+
             foreach (var result in results)
             {
                 AppLog.Write($"MiDrop: 已接收 {System.IO.Path.GetFileName(result.Path)}（{TransferHistoryEntry.FormatSize(result.Size)}）→ {result.Path}");
@@ -1009,6 +1065,7 @@ public sealed class TransfersViewModel : ObservableObject
         {
             MiDropStatusText = "接收已取消";
             MiDropReceiveText = string.Empty;
+            UpdateMiDropProgress(false, 0, string.Empty, string.Empty);
             AppLog.Warn($"MiDrop: 接收已取消 user={user} task={task}");
             await PersistHistoryAsync(
                 "midrop", "receive", operationId, host, task, 0, "cancelled", null, started).ConfigureAwait(true);
@@ -1018,12 +1075,17 @@ public sealed class TransfersViewModel : ObservableObject
         {
             MiDropStatusText = $"接收失败：{ex.Message}";
             MiDropReceiveText = string.Empty;
+            UpdateMiDropProgress(false, 0, string.Empty, string.Empty);
+            App.Current.Notify($"MiDrop 接收失败：{ex.Message}", error: true);
             AppLog.Error($"MiDrop 接收失败 user={user} task={task}", ex);
             await PersistHistoryAsync(
                 "midrop", "receive", operationId, host, task, 0, "failed", ex.Message, started).ConfigureAwait(true);
         }
         finally
         {
+            _isMiDropReceiving = false;
+            OnPropertyChanged(nameof(IsMiDropTransferActive));
+        OnPropertyChanged(nameof(IsMiDropProgressVisible));
             SetMiDropBusy(false);
         }
     }
@@ -1118,15 +1180,14 @@ public sealed class TransfersViewModel : ObservableObject
         try
         {
             var ticket = AppServices.MiDrop.RegisterSend(filePaths);
+            _activeSend = ticket;
+            _activeSendStartedAt = DateTimeOffset.UtcNow;
             MiDropTicketText =
                 $"任务 {ticket.TaskId}（{ticket.FileCount} 个文件）\nuser={ticket.User}\n{ticket.Url}";
             MiDropStatusText = "已生成发送任务：把地址、user、task 告诉对端，由对端拉取";
-            var totalSize = filePaths
-                .Where(System.IO.File.Exists)
-                .Sum(path => new System.IO.FileInfo(path).Length);
-            AppLog.Write($"MiDrop: 已注册发送任务 user={ticket.User} task={ticket.TaskId} 文件数={ticket.FileCount} 合计={TransferHistoryEntry.FormatSize(totalSize)} url={ticket.Url}");
+            AppLog.Write($"MiDrop: 已注册发送任务 user={ticket.User} task={ticket.TaskId} 文件数={ticket.FileCount} 合计={TransferHistoryEntry.FormatSize(ticket.TotalSize)} url={ticket.Url}");
             await PersistHistoryAsync(
-                "midrop", "send", ticket.TaskId, null, $"{ticket.FileCount} 个文件", totalSize, "waiting", null, DateTimeOffset.UtcNow)
+                "midrop", "send", ticket.TaskId, null, $"{ticket.FileCount} 个文件", ticket.TotalSize, "waiting", null, _activeSendStartedAt)
                 .ConfigureAwait(true);
         }
         catch (InvalidOperationException ex)
@@ -1134,6 +1195,126 @@ public sealed class TransfersViewModel : ObservableObject
             MiDropStatusText = ex.Message;
             AppLog.Error("MiDrop 注册发送任务失败", ex);
         }
+    }
+
+    private void OnMiDropSendProgress(TransferProgress progress)
+        => AppServices.Post(() => ApplyMiDropSendProgress(progress));
+
+    /// <summary>
+    /// 把本机发送端的状态（waiting / running / completed / failed / cancelled）套到界面与历史：
+    /// 与 HC 的 <c>transferProgress</c> 完全同一条渲染路径。
+    /// </summary>
+    private void ApplyMiDropSendProgress(TransferProgress progress)
+    {
+        if (string.IsNullOrWhiteSpace(progress.OperationId))
+        {
+            return;
+        }
+
+        var status = progress.Status.Trim().ToLowerInvariant();
+        if (status is "waiting" or "running" or "transferring" or "connecting")
+        {
+            _miDropSendActive = true;
+            OnPropertyChanged(nameof(IsMiDropTransferActive));
+        OnPropertyChanged(nameof(IsMiDropProgressVisible));
+            UpdateMiDropProgress(
+                visible: true,
+                percent: progress.Percent * 100,
+                title: progress.TitleText,
+                text: $"{progress.SizeText}（{progress.Percent * 100:0}%）");
+            MiDropStatusText = status == "waiting"
+                ? $"发送任务已就绪，等待对端拉取（{progress.SizeText}）"
+                : $"对端正在拉取（{progress.SizeText}）";
+            return;
+        }
+
+        _miDropSendActive = false;
+        OnPropertyChanged(nameof(IsMiDropTransferActive));
+        OnPropertyChanged(nameof(IsMiDropProgressVisible));
+        if (status is "completed" or "done" or "success")
+        {
+            UpdateMiDropProgress(true, 100, progress.TitleText, $"{progress.SizeText} · 已完成");
+            MiDropStatusText = "对端已完成接收";
+            if (_notifiedCompleted.Add(progress.OperationId))
+            {
+                AppServices.Notifications.ShowTransferCompleted(
+                    "MiDrop 对端", progress.TitleText, progress.TotalSize ?? 0);
+            }
+
+            PersistMiDropTerminal(progress, "send", "completed", null);
+            return;
+        }
+
+        if (status is "cancelled" or "canceled")
+        {
+            UpdateMiDropProgress(false, 0, string.Empty, string.Empty);
+            MiDropStatusText = "发送任务已取消（对端后续请求会被拒绝）";
+            PersistMiDropTerminal(progress, "send", "cancelled", null);
+            return;
+        }
+
+        if (status is "failed" or "rejected" or "timeout")
+        {
+            UpdateMiDropProgress(false, 0, string.Empty, string.Empty);
+            MiDropStatusText = $"发送失败：{progress.Error ?? "对端未完成接收"}";
+            App.Current.Notify($"MiDrop 发送失败：{progress.Error ?? "对端未完成接收"}", error: true);
+            PersistMiDropTerminal(progress, "send", status, progress.Error);
+        }
+    }
+
+    /// <summary>取消当前 MiDrop 传输：接收走 CTS，发送走服务端 <c>CancelTask</c>。</summary>
+    private Task CancelMiDropTransferAsync()
+    {
+        if (_isMiDropReceiving)
+        {
+            _midropCancellation?.Cancel();
+            MiDropStatusText = "正在取消接收…";
+            AppLog.Write("MiDrop: 用户取消接收");
+            return Task.CompletedTask;
+        }
+
+        if (_activeSend is { } ticket && _miDropSendActive)
+        {
+            MiDropStatusText = AppServices.MiDrop.CancelSend(ticket.User, ticket.TaskId)
+                ? "已取消发送任务"
+                : "取消失败：任务已结束或本机服务未运行";
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void UpdateMiDropProgress(bool visible, double percent, string title, string text)
+    {
+        _hasMiDropProgress = visible;
+        _miDropProgressPercent = Math.Clamp(percent, 0, 100);
+        OnPropertyChanged(nameof(HasMiDropProgress));
+        OnPropertyChanged(nameof(MiDropProgressPercent));
+        OnPropertyChanged(nameof(IsMiDropProgressVisible));
+        MiDropProgressTitle = title;
+        MiDropProgressText = text;
+    }
+
+    private void PersistMiDropTerminal(TransferProgress progress, string direction, string status, string? error)
+    {
+        var operationId = progress.OperationId!;
+        if (!_historyKeys.Add($"midrop|{operationId}|{progress.FileName}|{status}"))
+        {
+            return;
+        }
+
+        var started = string.Equals(operationId, _activeSend?.TaskId, StringComparison.Ordinal)
+            ? _activeSendStartedAt
+            : DateTimeOffset.UtcNow;
+        _ = PersistHistoryAsync(
+            "midrop",
+            direction,
+            operationId,
+            progress.DeviceId,
+            progress.FileName ?? progress.TitleText,
+            progress.TotalSize ?? 0,
+            status,
+            error,
+            started);
     }
 
     private async Task RestoreMiDropAsync()

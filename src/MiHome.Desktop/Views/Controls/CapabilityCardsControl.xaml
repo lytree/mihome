@@ -118,6 +118,34 @@
                     Text="{Binding Transfers.MiDropStatusText, Mode=OneWay}"
                     TextWrapping="Wrap" />
 
+                <!-- 收发进度：字段与 HC 的 transferProgress 一致（currentSize / totalSize / status） -->
+                <StackPanel Spacing="4" Visibility="{Binding Transfers.IsMiDropProgressVisible, Converter={StaticResource BoolToVisibility}}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionStyle}"
+                            Text="{Binding Transfers.MiDropProgressTitle, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <Button
+                            Grid.Column="1"
+                            Command="{Binding Transfers.CancelMiDropCommand}"
+                            Content="取消传输"
+                            IsEnabled="{Binding Transfers.IsMiDropTransferActive, Mode=OneWay}" />
+                    </Grid>
+                    <ProgressBar
+                        Height="4"
+                        Maximum="100"
+                        Value="{Binding Transfers.MiDropProgressPercent, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource CaptionStyle}"
+                        Text="{Binding Transfers.MiDropProgressText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock
                         VerticalAlignment="Center"

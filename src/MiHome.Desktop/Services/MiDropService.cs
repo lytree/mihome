@@ -1,12 +1,14 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using MiHome.Interconnect.Client;
 using MiHome.Interconnect.MiDrop;
 
 namespace MiHome.Desktop.Services;
 
 /// <summary>本机 MiDrop 发送票据：对端用 <see cref="User"/>/<see cref="TaskId"/> 拉取 <see cref="Url"/> 指向的任务。</summary>
-public sealed record MiDropSendTicket(string User, string TaskId, string Url, int FileCount);
+public sealed record MiDropSendTicket(string User, string TaskId, string Url, int FileCount, long TotalSize);
 
 /// <summary>
 /// 桌面端的 MiDrop 数据面入口：把 <see cref="MiDropHttpServer"/>（本机作为发送端）与
@@ -15,11 +17,35 @@ public sealed record MiDropSendTicket(string User, string TaskId, string Url, in
 /// <remarks>
 /// 这是 HTTPS 数据面本身（TCP 10000，自签证书），不依赖 HyperConnect 的控制面；
 /// 端地址、user、task 由界面显式给出 —— 设备发现仍只有官方 Lyra 通道，本层不做伪造发现。
+/// 收发状态统一用 <see cref="TransferProgress"/>（与 HC 的事件同模型），界面与历史共用一套渲染。
 /// </remarks>
 public sealed class MiDropService : IAsyncDisposable
 {
+    private sealed class SendState
+    {
+        public SendState(long totalSize, int fileCount, string fileName)
+        {
+            TotalSize = totalSize;
+            FileCount = fileCount;
+            FileName = fileName;
+        }
+
+        public long TotalSize { get; }
+
+        public int FileCount { get; }
+
+        public string FileName { get; }
+    }
+
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ConcurrentDictionary<string, SendState> _sends = new(StringComparer.Ordinal);
     private MiDropHttpServer? _server;
+
+    /// <summary>
+    /// 本机作为发送端的进度 / 状态变化（waiting / running / completed / failed / cancelled），
+    /// 字段与 HC 的 <c>transferProgress</c> 一一对应，界面直接用同一套进度条与历史。
+    /// </summary>
+    public event Action<TransferProgress>? ProgressChanged;
 
     /// <summary>服务是否在监听。</summary>
     public bool IsRunning => _server is not null;
@@ -60,8 +86,55 @@ public sealed class MiDropService : IAsyncDisposable
 
             _server = server;
             server.Traced += message => AppLog.Write($"MiDrop: {message}");
+            server.FileProgressed += args => Emit(new TransferProgress
+            {
+                OperationId = args.TaskId,
+                DeviceId = args.User,
+                Direction = "send",
+                Status = args.Status,
+                Progress = args.TotalSize > 0 ? (double)args.CurrentSize / args.TotalSize : null,
+                CurrentSize = args.CurrentSize,
+                TotalSize = args.TotalSize,
+                FileCount = args.FileCount,
+                FileName = args.FileName,
+            });
+            server.FileVerified += args =>
+            {
+                if (args.Verified)
+                {
+                    return;
+                }
+
+                var state = GetState(args.User, args.TaskId);
+                Emit(new TransferProgress
+                {
+                    OperationId = args.TaskId,
+                    DeviceId = args.User,
+                    Direction = "send",
+                    Status = "failed",
+                    Error = "对端 MD5 校验失败",
+                    FileName = state?.FileName,
+                    FileCount = state?.FileCount,
+                    TotalSize = state?.TotalSize,
+                });
+            };
             server.TaskCompleted += args =>
+            {
                 AppLog.Write($"MiDrop 任务完成：user={args.User} task={args.TaskId}");
+                var state = GetState(args.User, args.TaskId);
+                Emit(new TransferProgress
+                {
+                    OperationId = args.TaskId,
+                    DeviceId = args.User,
+                    Direction = "send",
+                    Status = "completed",
+                    Progress = 1.0,
+                    CurrentSize = state?.TotalSize,
+                    TotalSize = state?.TotalSize,
+                    FileCount = state?.FileCount,
+                    FileName = state?.FileName,
+                });
+            };
             server.Reported += args =>
             {
                 if (!args.Action.Equals("progress", StringComparison.OrdinalIgnoreCase))
@@ -92,6 +165,7 @@ public sealed class MiDropService : IAsyncDisposable
 
             var server = _server;
             _server = null;
+            _sends.Clear();
             await server.DisposeAsync().ConfigureAwait(false);
             AppLog.Write("MiDrop 数据面已停止");
         }
@@ -118,11 +192,52 @@ public sealed class MiDropService : IAsyncDisposable
         var task = "t-" + Guid.NewGuid().ToString("N")[..12];
         server.RegisterTask(user, task, files);
 
+        var totalSize = files.Sum(file => new FileInfo(file.Path).Length);
+        _sends[Key(user, task)] = new SendState(totalSize, files.Count, Path.GetFileName(files[0].Path));
+
         var url =
             $"https://{LocalIPv4() ?? "127.0.0.1"}:{Port}{MiDropHttpProtocol.FileInfoPath}" +
             $"?user={Uri.EscapeDataString(user)}&task={Uri.EscapeDataString(task)}";
-        AppLog.Write($"MiDrop 已注册发送任务：文件 {files.Count} 个，任务 {task}");
-        return new MiDropSendTicket(user, task, url, files.Count);
+        AppLog.Write($"MiDrop 已注册发送任务：文件 {files.Count} 个（{totalSize} 字节），任务 {task}");
+        Emit(new TransferProgress
+        {
+            OperationId = task,
+            DeviceId = user,
+            Direction = "send",
+            Status = "waiting",
+            Progress = 0,
+            CurrentSize = 0,
+            TotalSize = totalSize,
+            FileCount = files.Count,
+            FileName = Path.GetFileName(files[0].Path),
+        });
+        return new MiDropSendTicket(user, task, url, files.Count, totalSize);
+    }
+
+    /// <summary>取消一个尚未完成的本机发送任务：对端后续的 <c>file</c> 请求会返回 403。</summary>
+    public bool CancelSend(string user, string taskId)
+    {
+        var server = _server;
+        if (server is null || !server.CancelTask(user, taskId))
+        {
+            return false;
+        }
+
+        var state = GetState(user, taskId);
+        Emit(new TransferProgress
+        {
+            OperationId = taskId,
+            DeviceId = user,
+            Direction = "send",
+            Status = "cancelled",
+            Progress = 0,
+            CurrentSize = 0,
+            TotalSize = state?.TotalSize,
+            FileCount = state?.FileCount,
+            FileName = state?.FileName,
+        });
+        AppLog.Write($"MiDrop 发送任务已取消：user={user} task={taskId}");
+        return true;
     }
 
     /// <summary>列出对端任务里的文件（用于接收前展示数量与总大小）。</summary>
@@ -175,6 +290,13 @@ public sealed class MiDropService : IAsyncDisposable
         using var client = new MiDropHttpClient(host, port is >= 1 and <= 65535 ? port : MiDropHttpProtocol.Port);
         return await client.GetClipDataAsync(user, "json", cancellationToken).ConfigureAwait(false);
     }
+
+    private SendState? GetState(string user, string taskId)
+        => _sends.TryGetValue(Key(user, taskId), out var state) ? state : null;
+
+    private static string Key(string user, string taskId) => $"{user}|{taskId}";
+
+    private void Emit(TransferProgress progress) => ProgressChanged?.Invoke(progress);
 
     /// <summary>本机首个非环回 IPv4（对端要用这个地址访问本机服务）；没有时回退 127.0.0.1。</summary>
     public static string? LocalIPv4()

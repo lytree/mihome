@@ -243,6 +243,73 @@ public class MiDropHttpTests
         }
     }
 
+    /// <summary>
+    /// 发送端进度与校验事件：对端拉取时按 1 MB 步长上报累计字节，fileverify 回写校验结果。
+    /// 这两个事件驱动界面进度条与「已完成 / 失败」状态，字段与 HC 的 transferProgress 一致。
+    /// </summary>
+    [Fact]
+    public async Task Server_ReportsSendProgressAndVerifyResult()
+    {
+        var root = CreateTempRoot();
+        var source = Path.Combine(root, "big.bin");
+        var bytes = new byte[3 * 1024 * 1024 + 4096];
+        Random.Shared.NextBytes(bytes);
+        await File.WriteAllBytesAsync(source, bytes);
+        var progress = new List<MiDropFileProgressEventArgs>();
+        var verified = new List<MiDropFileVerifiedEventArgs>();
+
+        try
+        {
+            await using var server = new MiDropHttpServer(port: 0);
+            server.RegisterTask("u", "t", new[] { new MiDropHttpFileSource("1", source, "big.bin") });
+            server.FileProgressed += args =>
+            {
+                lock (progress)
+                {
+                    progress.Add(args);
+                }
+            };
+            server.FileVerified += args =>
+            {
+                lock (verified)
+                {
+                    verified.Add(args);
+                }
+            };
+            await server.StartAsync();
+
+            using var client = new MiDropHttpClient("127.0.0.1", server.BoundPort);
+            var files = await client.GetFileInfoAsync("u", "t", "dev");
+            var download = await client.DownloadFileAsync("u", "t", files[0], Path.Combine(root, "copy.bin"));
+            Assert.True(download.Verified);
+            var verify = await client.VerifyAsync("u", "t", files[0].Id, files[0].Md5);
+
+            lock (progress)
+            {
+                Assert.NotEmpty(progress);
+                Assert.All(progress, item =>
+                {
+                    Assert.Equal("u", item.User);
+                    Assert.Equal("t", item.TaskId);
+                    Assert.Equal(bytes.Length, item.TotalSize);
+                    Assert.Equal("running", item.Status);
+                });
+                Assert.Equal(bytes.Length, progress[^1].CurrentSize);
+            }
+
+            lock (verified)
+            {
+                Assert.True(Assert.Single(verified).Verified);
+            }
+
+            Assert.True(verify.Verified);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static async Task<SslStream> ConnectAsync(int port)
     {
         var tcp = new TcpClient();
