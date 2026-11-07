@@ -203,7 +203,7 @@ public static class FileTransferCodec
             Direction = "send",
             Status = "failed",
             Progress = 0,
-            Error = hotspot.Error ?? "热点连接失败",
+            Error = string.IsNullOrWhiteSpace(hotspot.Error) ? "热点连接失败" : hotspot.Error,
         };
     }
 

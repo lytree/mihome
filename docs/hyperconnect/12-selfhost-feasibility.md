@@ -11,9 +11,10 @@
 1. **「全部自实现、只留 MiService」在当前证据下不可行**。RPC 之上的适配层（`continuity_rpc_host/adapters/*`）可以在 C# 里重写，但**发现、配对、通道、流传输全部在 `micont_rtm.dll` / `micontinuity_sdk.dll` / Lyra 运行时**，当前只有字符串级证据，没有逐字节协议、密钥交换、报文 schema。
 2. **可被替换的是「编排层」，不是「协议层」**：`listDevices` 合并、`sendFileTransfer` 读盘与进度、`openSharedDesktop` 状态机、剪贴板开关，这些是适配器逻辑；真正的字节搬运、mDNS/Lyra 发现、P2P 打洞、屏幕流都在原生运行时。
 3. **妙享桌面是「接收端」而非「发送端」**：`MiScreenShare.exe` 只做 H.264/H.265 **解码**（FFmpeg）+ D3D11 渲染 + 触摸板输入采集，**整个反编译集里找不到任何编码器、也找不到 Desktop Duplication / WGC 采集调用**。因此自实现不需要写 H.264 编码器，与 AGENTS.md「不自研编解码」的冲突比预期小。
-4. **小米互传是「PC 当 HTTP 服务端 + PC 管 SoftAP」**：`MiDropTransfer.dll` 里可见 `WSAStartup` / `bind` / `listen` / `AcceptEx`、`X-Device-*` HTTP 头常量、`multipart/form-data`；但热点参数、设备发现（Lyra）与鉴权头内容**证据不足**。
-5. **跨设备剪贴板是真同步，不只是开关位**：`ClipboardSyncServiceMgr::Init` 会初始化 `dist_clipboard` 剪贴板服务并从注册表读开关，`SyncClipboardMessageHandler` / `HandleClipboardMessage` 走 Lyra 会话通道；内容协议与通道同样证据不足。
-6. **建议路线**：先补证据（抓包 + 符号），再落 Phase 1「本地后端骨架 + 账号态（MiService）+ 设备历史 + 能力探测」；Phase 2 起才碰发现/通道。不要在证据不足时开写传输层。
+4. **跨设备剪贴板是真同步，不只是开关位**：`ClipboardSyncServiceMgr::Init` 会初始化 `dist_clipboard` 剪贴板服务并从注册表读开关，`SyncClipboardMessageHandler` / `HandleClipboardMessage` 走 Lyra 会话通道；内容协议与通道同样证据不足。
+5. **建议路线**：先补证据（抓包 + 符号），再落 Phase 1「本地后端骨架 + 账号态（MiService）+ 设备历史 + 能力探测」；Phase 2 起才碰发现/通道。不要在证据不足时开写传输层。
+
+> 备注：小米互传已移出自实现范围 —— 2026-11-07 产品决定只走 HC 原生传输，MiDrop 自建实现（`MiHome.Interconnect/MiDrop`）已删除。
 
 ---
 
@@ -43,9 +44,6 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 设备互联 · `listDevices` | `DeviceAdapter` 合并「原生快照 + 互传发现设备」，计算 `sameAccount` | `MiSmartShareDLL.c:258706`/`:261264`（序列化 `nativeSnapshot`）；`:328602`（`HandleGetDeviceList` 需 `user_id`）；`:147283`（`sameAccount=false source=uidHashComparison reason=localAccountLoggedOut`）；`:263656` `FileAdapter::ParseDeviceId` | **有条件可** | 需自实现 Lyra/netbus 发现与账号设备列表（`lyra-account-device-list`、`lyra-identity-p2p-pair-keypair`）；协议 schema 缺失 | L | 同机双端对比「原生 vs 自实现」设备数与字段；断网/登出/换账号三类场景 |
 | 设备互联 · `sameAccount`/配对态 | UID hash 比较 + Lyra 身份密钥对 | 同上 `:147283-:147660`；`micont_rtm.c:5989` | **有条件可** | 需复刻 UID hash 规则与身份密钥存储（`\mi_login`、`SOFTWARE\Mi_SSO`，见 `DataStorage.c:32592/32645`） | M | 单元测试用固定 UID/uidHash 黄金向量 |
-| 小米互传 · 发送与传输 | `FileAdapter` 读盘、注册 pending transfer；`MiDropTransfer` 以 HTTP 服务端承载字节；PC 创建/回收 SoftAP | `MiSmartShareDLL.c:263656`（`FileAdapter::ParseDeviceId`）、`:176296`「`[midrop] update skip_softap state false`」、`:176912`「`[midrop][Cancel] TaskType=Send, ... StopSoftAP`」；`MiDropTransfer.c:84376/84709`（bind/listen）、`:84500`（AcceptEx）、`:20311`（multipart） | **有条件可**（协议外形可见） | SoftAP 参数与创建方角色、`X-Device-*` 鉴权内容、手机端 MiDrop 服务版本/路径未知；Lyra 服务发现缺失 | XL | 真机 + Wireshark 抓包对齐；先复刻 GET/POST 语义再验证大文件与断点 |
-| 小米互传 · `requestHotspot`/`disconnectHotspot` | 热点控制（midrop 模块 + SDK 热点错误码） | `MiSmartShareDLL.c:135027/135065`（`[midrop][lyra]StartServerFound / StartBroadcastFound`）；`micontinuity_sdk.c` 热点错误码字符串 | **有条件可** | 需 Windows 移动热点/wlanapi 封装（Desktop 侧）+ 热点凭据传递协议；具体热点 RPC 实现函数**证据不足** | M（封装）/ L（协议） | 实机：开关热点后手机能否自动加入；用 `netsh wlan show hostednetwork`/移动热点 API 观测 |
-| 小米互传 · 接收确认/取消/进度 | `FileAdapter::RegisterPendingTransfer` + midrop Cancel + 事件回传 | `MiSmartShareDLL.c:264033`（`RegisterPendingTransfer`）、`:176912`（Cancel/StopSoftAP） | **可**（本层是编排） | 无（可与传输层解耦） | S | 现有 `FileTransferCodecTests`/`TransferDropPolicyTests` 扩展 |
 | 妙享桌面 · 打开/激活/断开/状态 | `SharedDesktopAdapter` 状态机 + 通过 `miscreenshare` 管道拉起/驱动 `MiScreenShare.exe` | `MiSmartShareDLL.c:201197`（`miscreenshare_pipe_server.cpp`）、`:201263`（`HandleStreamShow`）、`:201530`（pipe disconnected）；画面通道 `:366063` `lyra_cast::LyraCastChannelListener::OnChannelCreated` | **有条件可**（仅接收端） | 需 LyraCast 通道协议 + H.264 帧封装；解码可用系统 Media Foundation H.264 MFT；渲染 `SwapChainPanel`/D3D11 在 Desktop；输入报文 schema 缺失 | XL | 双机实机：打开/断开/断网；抓包对齐帧边界；40–60fps 下 CPU/GPU 占用对比原生 |
 | 妙享桌面 · `sendNavigationCommand` | 经 `miscreenshare` 管道 -> 设备（返回键等） | `MiSmartShareDLL.c:201215-201530`（pipe handler 各分支） | **有条件可** | 需输入/导航消息编码（`TouchpadInputManager` 只解释了 PC 侧采集，消息体未还原） | M | 双机：点返回键后设备侧行为一致；抓包比对消息体 |
 | 跨设备剪贴板 · 开关 | 注册表开关位 + 能力校验 | `MiSmartShareDLL.c:70617`「Loaded switch state from registry, enabled=」 | **可** | 无 | S | 现有 `ClipboardSyncPolicyTests`（14 条）可直接复用 |
@@ -69,16 +67,7 @@
 - **能否不碰 MiService**：不能。账号态与 Lyra 运行时由 MiService 供给（`MiPcContinuity.c:23493` 链接了 MiService `TimiSDK` 的 `IPCAsync`；本地痕迹见 `DataStorage.c:32592` `\mi_login`、`:32645` `SOFTWARE\Mi_SSO`）。保留 MiService 的前提是允许的，所以这不是阻塞项；但「只保留 MiService、其余全自实现」等价于要重写 Lyra 发现与身份体系。
 - **结论**：`listDevices` 的**合并与格式**可自实现；**发现与账号设备列表**不可（证据不足）。
 
-### 3.2 互传：字节怎么真的送过去
-
-- RPC 只收 `{deviceId, filePaths}`，**文件内容由原生自己读盘**（`FileAdapter::RegisterPendingTransfer`，`MiSmartShareDLL.c:264033`；`docs/hyperconnect/09-file-transfer.md` 实测一致）。
-- 传输是 **HTTP**：`MiDropTransfer.c` 有 `WSAStartup`（`:17`）、`bind`（`:84376`）、`listen`（`:84709`）、`AcceptEx`（`:84500`/`:84563`）、HTTP 头常量 `X-Device-Accept*`（`:15055-15059`）、`multipart/form-data; boundary=`（`:20311`）。**PC 侧是 HTTP 服务端（上传/下载端点），不是自研 TCP**。
-- **热点角色**：PC 是创建方/管理方——`[midrop] update skip_softap state false`（`MiSmartShareDLL.c:176296`）与取消时 `[midrop][Cancel] TaskType=Send, ... StopSoftAP`（`:176912`）；手机加入。发现侧由手机广播 `MiLyraShareService`（`:148046`）。
-- **对端服务**：手机上的 MiDrop/互传服务（`MiLyraShareServiceListener`），PC 依赖 Lyra 发现它；版本/鉴权**证据不足**（只能看到 `X-Device-*` 头名，看不到取值与校验逻辑）。
-- 分段对应：`sendFileTransfer`→`FileAdapter` 读盘注册；`respondToTransfer`→接收确认回调；`cancelFileTransfer`→midrop Cancel + `StopSoftAP`；`transferProgress`→`FileAdapter` 事件；`requestHotspot`/`disconnectHotspot`→midrop 热点模块（具体函数**证据不足**）。
-- **结论**：HTTP 语义可自实现，但「设备发现 + 热点凭据 + 鉴权」链条缺失，端到端不可。
-
-### 3.3 妙享桌面链路
+### 3.2 妙享桌面链路
 
 - `openSharedDesktop` / `activateSharedDesktop` / `sendNavigationCommand` / `getSharedDesktopStatus` / `disconnectSharedDesktop` 都落在 `SharedDesktopAdapter`（`MiSmartShareDLL.c:300252` 起）；它通过 `miscreenshare` 命名管道驱动 `MiScreenShare.exe`（管道服务端在 `MiSmartShareDLL`：`:201197`、`:201263`、`:201530`）。
 - **画面采集**：**不存在**。全量检索无 Desktop Duplication / WGC / `Bitmap` 采集；PC 只收到设备侧推来的 H.264/H.265 流（通道为 `lyra_cast`，`:366063` `LyraCastChannelListener::OnChannelCreated`）。
@@ -88,18 +77,18 @@
 - **纯 C# 可行性**：**有条件可**。可行部分：Media Foundation H.264/H.265 解码 MFT（系统自带，无需第三方）、D3D11/SwapChainPanel 渲染（放 `MiHome.Desktop`）、触摸/键盘输入采集（Win32）。不可行部分：LyraCast 通道协议与帧封装、输入消息 schema。性能上系统硬解 + DX 渲染可打平原生，风险主要在通道未知，不在编解码。
 - **MiHome.Interconnect 约束**：解码/渲染/输入全部是 Windows 专属 → 必须落 `MiHome.Desktop`；契约层只保留「打开/状态/导航」的抽象接口。
 
-### 3.4 跨设备剪贴板深度
+### 3.3 跨设备剪贴板深度
 
 - **是真内容同步**：`ClipboardSyncServiceMgr::Init` 初始化剪贴板服务（`:70392`、`:70547`），从注册表读开关（`:70617`），`SyncClipboardMessageHandler`（`:447967`）与 `HandleClipboardMessage`（`:463811`）负责收发，另有 seq_id 粘贴取消与文件接收取消（`docs/hyperconnect/02-native-binaries.md` §2.4.2）。
 - **通道**：Lyra 会话通道（与设备互联同一套会话），不是我们 JSON-RPC 面；协议体是 `com.mi.aiot.ClipData` protobuf（字段名与发送函数**证据不足**）。
 - **前提**：已配对的同账号设备在线（与 `setFeatureSetting{crossDeviceClipboardEnabled}` 的能力位一致）。
 - **自实现需要**：Lyra 会话通道 + ClipData schema + 本机剪贴板 Win32 监听（Desktop）。**若只要「开关 + 生效状态 + 热键 + 托盘」，今天就能自实现（S）；内容同步是 L 且被通道阻塞**。
 
-### 3.5 架构落差
+### 3.4 架构落差
 
 - 现状方向（我们是 JSON-RPC 服务端、宿主是客户端）**存在的唯一理由**是原生服务封装了 RPC 方法、适配器与传输，我们只能被动提供回调面。
 - 自实现后宿主不存在，**应当反转**：由我们在本地进程内主动发现/发起，RPC 面退化为内部 API（`IInterconnectBackend`），仅在需要兼容或做契约测试时保留一层「JSON-RPC 适配器」。
-- 对 4 项能力：设备互联可先翻（只读聚合）；互传/妙享/剪贴板必须随通道一起翻，翻不动则保持原生。
+- 对 4 项能力：设备互联可先翻（只读聚合）；妙享桌面/剪贴板必须随通道一起翻，翻不动则保持原生。
 - 对 73 条定向用例（12 client + 11 host + 9 protocol + 16 file codec + 14 clipboard policy + 11 transfer drop）：
   - **可直接复用 41 条**：`FileTransferCodecTests`(16)、`ClipboardSyncPolicyTests`(14)、`TransferDropPolicyTests`(11)；
   - **需改写 12 条**：`InterconnectClientTests`（从 RPC 客户端改为后端调用）；
@@ -127,7 +116,7 @@
 > 原则：Phase 1 独立编译、独立验证、不改变现网 4 项能力的默认路径；Phase 2 起每一步都以「证据」为入口门槛。
 
 ### Phase 0（先行，不写产品代码）· 证据补采
-- 双机抓包（Lyra 发现、MiDrop HTTP、LyraCast 流、ClipData），导出报文样本；补齐 `micont_rtm` / `micontinuity_sdk` 的导出符号与调用点。
+- 双机抓包（Lyra 发现、LyraCast 流、ClipData），导出报文样本；补齐 `micont_rtm` / `micontinuity_sdk` 的导出符号与调用点。
 - **出口条件**：至少 1 条能力（建议剪贴板文本）拿到完整报文样本；否则后续阶段不启动。
 
 ### Phase 1 · 本地后端骨架（可独立交付）
@@ -148,11 +137,7 @@
 - 复用 Phase 2 通道 + `ClipData` schema + Desktop 剪贴板监听。
 - 验收：文本/图片/文件列表三类双机往返；seq_id 粘贴取消时序正确；开关关闭时不收不发。
 
-### Phase 4 · 小米互传 · XL
-- 复刻 HTTP 端点与 multipart、SoftAP 创建/回收、发现与接收确认、进度事件。
-- 验收：与真机互传 1 GB 文件成功、进度单调、取消后热点关闭、断网报错明确；抓包与原生同构。
-
-### Phase 5 · 妙享桌面 · XL
+### Phase 4 · 妙享桌面 · XL
 - LyraCast 通道 + 系统 H.264 解码 + D3D11 渲染 + 输入/导航回传（全部 Windows 侧）。
 - 验收：双机打开/激活/断开；1080p 30fps 下 CPU/GPU 占用不高于原生 120%；返回键/触摸事件行为一致；无画面时明确报不可用。
 
@@ -160,7 +145,7 @@
 
 ## 6. 注定做不到的部分（不美化）
 
-1. **手机端协议**：MiDrop/妙享桌面的对端在 Android 设备上，PC 侧反编译无法给出对端的服务实现与版本差异 → 端到端兼容只能靠抓包试错。
+1. **手机端协议**：妙享桌面的对端在 Android 设备上，PC 侧反编译无法给出对端的服务实现与版本差异 → 端到端兼容只能靠抓包试错。
 2. **Lyra 身份与云端设备列表**：`lyra-identity-p2p-pair-keypair`、`lyra-account-device-list` 只有 proto 名，没有字段、签名算法、云端端点与证书链 → 无法保证配对与账号列表一致。
 3. **PPCS/P2P 打洞与中继**：`PPCS_API.dll` 只有流程外壳与错误码，没有打洞/中继报文 → 跨网段（非同一局域网）传输无法自实现。
 4. **LyraCast 流封装与输入报文**：仅有通道回调名与 `parseH264NAL` 片段，没有时间戳/分片/丢包恢复规则 → 妙享桌面无法保证帧同步与输入语义。
@@ -174,10 +159,8 @@
 | 缺口 | 影响能力 | 现状 |
 | --- | --- | --- |
 | Lyra 设备列表云端拉取调用点与报文 | 设备互联 | 只有 proto 名（`micont_rtm.c:6551`），调用点未还原 |
-| MiDrop 鉴权头取值与校验、手机端服务版本 | 小米互传 | 只见头名（`MiDropTransfer.c:15055-15059`） |
-| `requestHotspot`/`disconnectHotspot` 具体实现函数 | 小米互传 | 只见 `skip_softap`/`StopSoftAP` 日志（`:176296`、`:176912`） |
 | LyraCast 帧封装/时间戳/输入消息 schema | 妙享桌面 | 只有通道回调与解码器证据 |
 | `ClipData` 字段与序列化、seq_id 规则 | 剪贴板 | 只有处理器与 vtable 名 |
 | `deviceId` 十六进制逐字节规则 | 设备互联 | 只有 `FileAdapter::ParseDeviceId` 函数级证据 |
 
-> 结论：**当前证据足以支撑「Phase 1 本地后端 + 控制面」，不足以支撑「Phase 4/5 传输层」**。若目标是「完全不依赖原生」的 4 项能力，正确路径是先做 Phase 0 证据补采，否则会在传输层反复试错且无法验收。
+> 结论：**当前证据足以支撑「Phase 1 本地后端 + 控制面」，不足以支撑「Phase 4 妙享桌面传输层」**。若目标是「完全不依赖原生」的 4 项能力，正确路径是先做 Phase 0 证据补采，否则会在传输层反复试错且无法验收。

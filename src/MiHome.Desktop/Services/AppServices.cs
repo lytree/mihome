@@ -22,6 +22,7 @@ public static class AppServices
     private static MiServiceAccountBridge? _accounts;
     private static ClipboardSyncService? _clipboard;
     private static ClipboardHotkeyService? _clipboardHotkeys;
+    private static FileTransferInbox? _transferInbox;
 
     /// <summary>互联设置门面。</summary>
     public static SettingsService Settings => _settings
@@ -50,6 +51,12 @@ public static class AppServices
     public static ClipboardHotkeyService ClipboardHotkeys => _clipboardHotkeys
         ?? throw new InvalidOperationException("AppServices 尚未初始化");
 
+    /// <summary>
+    /// 文件接收收件箱（应用级常驻）：`transferArrived` 与接收确认不再依赖概览页是否打开。
+    /// </summary>
+    public static FileTransferInbox TransferInbox => _transferInbox
+        ?? throw new InvalidOperationException("AppServices 尚未初始化");
+
     /// <summary>UI 线程调度器（在 App.OnLaunched 绑定）。</summary>
     public static DispatcherQueue? Dispatcher { get; private set; }
 
@@ -68,6 +75,7 @@ public static class AppServices
         _accounts = new MiServiceAccountBridge(new MiServicePipeClient());
         _clipboard = new ClipboardSyncService(_interconnect, _settings);
         _clipboardHotkeys = new ClipboardHotkeyService();
+        _transferInbox = new FileTransferInbox(_interconnect, _notifications, dispatcher);
     }
 
     /// <summary>把回调切到 UI 线程。</summary>
@@ -112,6 +120,8 @@ public static class AppServices
             _accounts = null;
         }
 
+        _transferInbox?.Dispose();
+        _transferInbox = null;
         await Interconnect.DisposeAsync().ConfigureAwait(false);
         _clipboardHotkeys?.Dispose();
         _clipboardHotkeys = null;

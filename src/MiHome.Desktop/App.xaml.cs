@@ -12,6 +12,7 @@ public partial class App : Application
     private MainWindow? _window;
     private TrayIconService? _tray;
     private LoginDialog? _loginDialog;
+    private bool _transferDialogOpen;
 
     /// <summary>创建应用。</summary>
     public App()
@@ -120,6 +121,8 @@ public partial class App : Application
 
         // 互联域的组合根：必须在任何互联页面创建之前初始化
         AppServices.Initialize(Settings, _window.DispatcherQueue);
+        // 手机 / 平板发来的接收请求不依赖当前停在哪个页面：这里统一弹确认对话框
+        AppServices.TransferInbox.ArrivalPending += OnTransferArrivalPending;
         _ = StartInterconnectAsync();
 
         // 账号态统一从这一处进系统 MiService：启动时先按本地凭据同步一次，之后由登录 / 登出驱动
@@ -220,6 +223,7 @@ public partial class App : Application
 
         History?.Dispose();
         Automation?.Dispose();
+        AppServices.TransferInbox.ArrivalPending -= OnTransferArrivalPending;
 
         try
         {
@@ -306,6 +310,56 @@ public partial class App : Application
 
     /// <summary>在窗口底部弹一条提示。</summary>
     public void Notify(string message, bool error = false) => _window?.ShowNotification(message, error);
+
+    /// <summary>收到手机 / 平板发来的接收请求：不管当前停在哪个页面，都弹一次接受 / 拒绝对话框。</summary>
+    private void OnTransferArrivalPending(PendingTransfer pending) => _ = ShowTransferDialogAsync();
+
+    private async Task ShowTransferDialogAsync()
+    {
+        if (_transferDialogOpen || _window?.Content?.XamlRoot is not { } xamlRoot)
+        {
+            return;
+        }
+
+        _transferDialogOpen = true;
+        try
+        {
+            var inbox = AppServices.TransferInbox;
+            var dialog = new ContentDialog
+            {
+                Title = "收到文件传输请求",
+                Content = inbox.IncomingText,
+                PrimaryButtonText = "接受",
+                SecondaryButtonText = "拒绝",
+                CloseButtonText = "稍后",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = xamlRoot,
+            };
+
+            switch (await dialog.ShowAsync())
+            {
+                case ContentDialogResult.Primary:
+                    if (!await inbox.RespondAsync(accept: true))
+                    {
+                        Notify($"接受传输失败：{inbox.StatusMessage}", error: true);
+                    }
+
+                    break;
+
+                case ContentDialogResult.Secondary:
+                    await inbox.RespondAsync(accept: false);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("弹出接收确认对话框失败", ex);
+        }
+        finally
+        {
+            _transferDialogOpen = false;
+        }
+    }
 
     /// <summary>重新注册剪贴板同步开关的全局热键（启动与设置变更时调用）。</summary>
     public void ApplyClipboardHotkey()

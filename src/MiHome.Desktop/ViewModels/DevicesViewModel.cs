@@ -699,11 +699,22 @@ public sealed class DevicesViewModel : ObservableObject
 
             TransferPercent = Math.Clamp(progress.Percent * 100d, 0d, 100d);
             HasActiveTransfer = progress.IsActive;
-            TransferStatusText = progress.IsActive
-                ? string.IsNullOrWhiteSpace(progress.SizeText)
+
+            // 卡片只展示「正在传输」和「传输失败」：已完成 / 已取消 / 已拒绝之外的终态直接收起。
+            if (progress.IsActive)
+            {
+                TransferStatusText = string.IsNullOrWhiteSpace(progress.SizeText)
                     ? progress.TitleText
-                    : $"{progress.TitleText} · {progress.SizeText}"
-                : $"{progress.TitleText}（{TransferStatusWord(progress.Status)}）";
+                    : $"{progress.TitleText} · {progress.SizeText}";
+                return;
+            }
+
+            var resilient = progress.Error ?? progress.Message;
+            TransferStatusText = progress.Status?.ToLowerInvariant() is "failed" or "rejected" or "timeout"
+                ? string.IsNullOrWhiteSpace(resilient)
+                    ? $"{progress.TitleText}（{TransferStatusWord(progress.Status)}）"
+                    : $"{progress.TitleText}（{TransferStatusWord(progress.Status)}：{resilient}）"
+                : string.Empty;
         });
 
     private static string TransferStatusWord(string? status) => status?.ToLowerInvariant() switch

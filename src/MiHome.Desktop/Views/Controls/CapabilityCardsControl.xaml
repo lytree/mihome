@@ -70,8 +70,70 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Command="{Binding Transfers.RefreshCommand}" Content="刷新状态" />
-                        <Button Command="{Binding Transfers.CancelCommand}" Content="取消传输" />
+                        <Button
+                            Command="{Binding Transfers.CancelCommand}"
+                            Content="取消传输"
+                            Visibility="{Binding Transfers.HasActiveTransfers, Converter={StaticResource BoolToVisibility}}" />
+                        <Button
+                            Command="{Binding Transfers.ClearHistoryCommand}"
+                            Content="清除记录"
+                            Visibility="{Binding Transfers.HasHistory, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+
+                    <!-- 失败记录：只留在当前运行期（不落库），可重发 / 可清除；进行中的任务显示在状态行里 -->
+                    <StackPanel Spacing="6" Visibility="{Binding Transfers.HasHistory, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource CaptionStyle}" Text="{Binding Transfers.HistorySummaryText, Mode=OneWay}" />
+
+                        <ItemsControl ItemsSource="{Binding Transfers.History}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Padding="0,4" ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Spacing="1">
+                                            <TextBlock
+                                                Style="{StaticResource ShellBodyStyle}"
+                                                Text="{Binding TitleText}"
+                                                TextTrimming="CharacterEllipsis" />
+                                            <TextBlock
+                                                Style="{StaticResource CaptionStyle}"
+                                                Text="{Binding MetaText}"
+                                                TextTrimming="CharacterEllipsis" />
+                                            <TextBlock
+                                                Style="{StaticResource CaptionStyle}"
+                                                Text="{Binding Error}"
+                                                TextWrapping="Wrap"
+                                                Foreground="{ThemeResource ShellWarningBrush}"
+                                                Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+
+                                        <StackPanel
+                                            Grid.Column="1"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Spacing="1">
+                                            <TextBlock
+                                                HorizontalAlignment="Right"
+                                                Style="{StaticResource CaptionStyle}"
+                                                Text="{Binding StatusText}" />
+                                            <TextBlock
+                                                HorizontalAlignment="Right"
+                                                Style="{StaticResource CaptionStyle}"
+                                                Text="{Binding SizeText}"
+                                                Visibility="{Binding HasSize, Converter={StaticResource BoolToVisibility}}" />
+                                            <Button
+                                                Command="{Binding RetryCommand}"
+                                                CommandParameter="{Binding}"
+                                                Content="重发"
+                                                Visibility="{Binding CanRetry, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </StackPanel>
 

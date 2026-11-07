@@ -54,7 +54,7 @@ public sealed class NotificationService : IDisposable
 
         Show(
             "收到新文件",
-            $"{deviceName} 想向你发送 {fileCount} 个文件，请在「文件互传」页确认。",
+            $"{deviceName} 想向你发送 {fileCount} 个文件，请在弹窗里接受，或到「概览 › 小米互传」确认。",
             "transfer-arrived");
     }
 

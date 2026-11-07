@@ -5,6 +5,7 @@ using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
+using MiHome.Interconnect.Protocol;
 
 namespace MiHome.Desktop.ViewModels;
 
@@ -38,7 +39,19 @@ public sealed class TransferItem : ObservableObject
         _ => "未知",
     };
 
-    public string ErrorText => _progress.Error ?? string.Empty;
+    public string ErrorText
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(_progress.Error))
+            {
+                return _progress.Error!;
+            }
+
+            // 原生偶尔只给 status=failed 不给 error，界面不能只留一个没有解释的「失败」。
+            return _progress.Status?.ToLowerInvariant() == "failed" ? "原生未说明失败原因" : string.Empty;
+        }
+    }
 
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
 
@@ -72,8 +85,95 @@ public sealed class TransferItem : ObservableObject
     }
 }
 
-/// <summary>待确认的接收请求（HC <c>transferArrived</c>）。</summary>
-public sealed record PendingTransfer(string OperationId, string? DeviceId, int FileCount, string? FileName);
+/// <summary>一条失败传输记录（仅保存在当前运行期，不落库；供卡片展示与重发）。</summary>
+public sealed class TransferHistoryEntry
+{
+    /// <summary><c>send</c> / <c>receive</c>。</summary>
+    public string Direction { get; init; } = "send";
+
+    /// <summary>HC 传输任务 id。</summary>
+    public string OperationId { get; init; } = string.Empty;
+
+    public string DeviceId { get; init; } = string.Empty;
+
+    public string DeviceName { get; init; } = string.Empty;
+
+    public string FileName { get; init; } = string.Empty;
+
+    public int FileCount { get; init; }
+
+    public long TotalSize { get; init; }
+
+    /// <summary>原生日志里的状态原值（failed / rejected / timeout）。</summary>
+    public string Status { get; init; } = string.Empty;
+
+    public string? Error { get; init; }
+
+    /// <summary>失败发送的原文件路径（换行分隔）；接收失败没有本地路径，不支持重发。</summary>
+    public string LocalFilePaths { get; init; } = string.Empty;
+
+    public DateTimeOffset StartedAt { get; init; }
+
+    public DateTimeOffset UpdatedAt { get; init; }
+
+    public string DirectionText => Direction.ToLowerInvariant() is "receive" ? "接收" : "发送";
+
+    public string StatusText => Status.ToLowerInvariant() switch
+    {
+        "failed" => "失败",
+        "rejected" => "已拒绝",
+        "timeout" => "超时",
+        _ => "失败",
+    };
+
+    public string TitleText
+    {
+        get
+        {
+            var name = string.IsNullOrWhiteSpace(FileName)
+                ? (FileCount > 1 ? $"{FileCount} 个文件" : "传输任务")
+                : (FileCount > 1 ? $"{FileName} 等 {FileCount} 个文件" : FileName);
+            return $"{DirectionText} {name}";
+        }
+    }
+
+    public string SizeText => TotalSize > 0 ? FormatSize(TotalSize) : string.Empty;
+
+    public string DeviceText => string.IsNullOrWhiteSpace(DeviceName) ? "未知设备" : DeviceName;
+
+    public string TimeText => UpdatedAt.ToLocalTime().ToString("MM-dd HH:mm");
+
+    public string MetaText => $"{DeviceText} · {TimeText}";
+
+    public bool HasError => !string.IsNullOrWhiteSpace(Error);
+
+    public bool HasSize => TotalSize > 0;
+
+    /// <summary>可重发：本地发起的失败任务，且原始文件路径仍在。</summary>
+    public bool CanRetry => Direction.Equals("send", StringComparison.OrdinalIgnoreCase)
+        && LocalFilePaths.Length > 0;
+
+    public IReadOnlyList<string> LocalPaths => LocalFilePaths.Length == 0
+        ? []
+        : LocalFilePaths.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>失败记录行内的「重发」按钮（由 VM 注入）。</summary>
+    public ICommand? RetryCommand { get; set; }
+
+    private static string FormatSize(long bytes)
+    {
+        const double kb = 1024d;
+        const double mb = kb * 1024d;
+        const double gb = mb * 1024d;
+        return bytes switch
+        {
+            >= (long)gb => $"{bytes / gb:0.##} GB",
+            >= (long)mb => $"{bytes / mb:0.##} MB",
+            >= (long)kb => $"{bytes / kb:0.#} KB",
+            _ => $"{bytes} B",
+        };
+    }
+}
 
 /// <summary>
 /// 文件互传页（HC 主口径）：发送（选择器 / 拖拽）、接收确认、取消、进度与传输列表。
@@ -89,31 +189,64 @@ public sealed class TransfersViewModel : ObservableObject
 
     private string _statusMessage = "就绪";
     private bool _isBusy;
-    private PendingTransfer? _pending;
-    private string _incomingText = string.Empty;
     private InterconnectDevice? _selectedDevice;
     private DispatcherQueueTimer? _pollTimer;
     private readonly HashSet<string> _notifiedCompleted = new(StringComparer.Ordinal);
+
+    /// <summary>任务首次出现的时间（记录里的开始时间）。</summary>
+    private readonly Dictionary<string, DateTimeOffset> _startedAt = new(StringComparer.Ordinal);
+
+    /// <summary>本次会话发起过的发送路径：失败记录靠它支持「重发」。</summary>
+    private readonly Dictionary<string, IReadOnlyList<string>> _sendPathsByOperation = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyList<string>> _sendPathsByDevice = new(StringComparer.Ordinal);
+
+    /// <summary>概览卡片里只保留最近 10 条失败记录。</summary>
+    private const int HistoryDisplayLimit = 10;
+
+    /// <summary>启动后的第一次状态快照已扫描（之后不再从快照补记录，避免清除后被快照重新填回）。</summary>
+    private bool _snapshotHistoryScanned;
 
     public TransfersViewModel()
     {
         Transfers = [];
         Devices = [];
+        History = [];
         _hc.TransferProgressReceived += OnProgress;
-        _hc.TransferArrived += OnArrival;
         _hc.FileTransferDevicesChanged += OnDevicesChanged;
         _hc.StateChanged += OnSessionStateChanged;
 
-        RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
-        CancelCommand = TrackAsync(CancelAsync, () => !IsBusy, ShowError);
+        CancelCommand = TrackAsync(CancelAsync, () => !IsBusy && HasActiveTransfers, ShowError);
+        RetryCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is TransferHistoryEntry entry)
+            {
+                _ = RetryAsync(entry);
+            }
+        });
         AcceptCommand = TrackAsync(() => RespondAsync(accept: true), () => Pending is not null, ShowError);
         RejectCommand = TrackAsync(() => RespondAsync(accept: false), () => Pending is not null, ShowError);
         CancelReceiveCommand = TrackAsync(CancelReceiveAsync, () => Pending is not null, ShowError);
+        ClearHistoryCommand = TrackAsync(ClearHistoryAsync, () => HasHistory && !IsBusy, ShowError);
+
+        // 待确认请求由应用级收件箱维护（不随本页卸载消失），这里只转发命令并刷新卡片
+        AppServices.TransferInbox.StateChanged += OnInboxChanged;
 
         StartPolling();
     }
 
     public ObservableCollection<TransferItem> Transfers { get; }
+
+    /// <summary>当前运行期的失败传输记录（按时间倒序，用于重发；不落库）。</summary>
+    public ObservableCollection<TransferHistoryEntry> History { get; }
+
+    public bool HasHistory => History.Count > 0;
+
+    /// <summary>有进行中的任务时「取消传输」才可用。</summary>
+    public bool HasActiveTransfers => Transfers.Any(item => item.IsActive);
+
+    public string HistorySummaryText => History.Count == 0
+        ? "暂无传输失败记录"
+        : $"最近 {History.Count} 条传输失败记录";
 
     /// <summary>可互传的目标设备（HC 能力位 <c>fileTransfer</c>）。</summary>
     public ObservableCollection<InterconnectDevice> Devices { get; }
@@ -197,25 +330,12 @@ public sealed class TransfersViewModel : ObservableObject
         }
     }
 
-    public PendingTransfer? Pending
-    {
-        get => _pending;
-        private set
-        {
-            if (SetProperty(ref _pending, value))
-            {
-                OnPropertyChanged(nameof(HasPending));
-            }
-        }
-    }
+    /// <summary>待确认的接收请求（来自应用级收件箱）。</summary>
+    public PendingTransfer? Pending => AppServices.TransferInbox.Pending;
 
     public bool HasPending => Pending is not null;
 
-    public string IncomingText
-    {
-        get => _incomingText;
-        private set => SetProperty(ref _incomingText, value);
-    }
+    public string IncomingText => AppServices.TransferInbox.IncomingText;
 
     public string StatusMessage
     {
@@ -229,9 +349,10 @@ public sealed class TransfersViewModel : ObservableObject
         private set => SetProperty(ref _isBusy, value);
     }
 
-    public ICommand RefreshCommand { get; }
-
     public ICommand CancelCommand { get; }
+
+    /// <summary>失败发送的重发命令，参数为一条 <see cref="TransferHistoryEntry"/>。</summary>
+    public ICommand RetryCommand { get; }
 
     public ICommand AcceptCommand { get; }
 
@@ -239,12 +360,15 @@ public sealed class TransfersViewModel : ObservableObject
 
     public ICommand CancelReceiveCommand { get; }
 
+    /// <summary>清除全部传输记录（只清历史，不影响进行中的任务）。</summary>
+    public ICommand ClearHistoryCommand { get; }
+
     public void Detach()
     {
         _hc.TransferProgressReceived -= OnProgress;
-        _hc.TransferArrived -= OnArrival;
         _hc.FileTransferDevicesChanged -= OnDevicesChanged;
         _hc.StateChanged -= OnSessionStateChanged;
+        AppServices.TransferInbox.StateChanged -= OnInboxChanged;
         StopPolling();
     }
 
@@ -270,7 +394,9 @@ public sealed class TransfersViewModel : ObservableObject
             ApplyDevices(devices);
 
             var status = await client.GetFileTransferStatusAsync().ConfigureAwait(true);
-            ApplySnapshot(status);
+            var scanSnapshot = !_snapshotHistoryScanned;
+            _snapshotHistoryScanned = true;
+            ApplySnapshot(status, scanSnapshot);
 
             StatusMessage = Devices.Count == 0
                 ? "未发现可互传设备，请确认两台设备在同一网络且已开启小米互传"
@@ -333,6 +459,7 @@ public sealed class TransfersViewModel : ObservableObject
                 return;
             }
 
+            RememberSendPaths(receipt.OperationId, target, plan.Paths);
             AppLog.Write(
                 $"HC 发送文件：device={target}，文件 {plan.Paths.Count} 个，operation={receipt.OperationId ?? "无"}");
             StatusMessage = $"已开始发送 {plan.Paths.Count} 个文件";
@@ -383,59 +510,67 @@ public sealed class TransfersViewModel : ObservableObject
 
     private async Task RespondAsync(bool accept)
     {
-        var client = _hc.Client;
-        var pending = Pending;
-        if (client is null || pending is null)
+        var inbox = AppServices.TransferInbox;
+        if (!await inbox.RespondAsync(accept).ConfigureAwait(true))
         {
+            StatusMessage = inbox.StatusMessage;
             return;
         }
 
-        try
-        {
-            var receipt = await client.RespondToTransferAsync(
-                pending.OperationId,
-                accept,
-                pending.DeviceId).ConfigureAwait(true);
-
-            if (!receipt.Accepted)
-            {
-                StatusMessage = $"{(accept ? "接受" : "拒绝")}失败：{DescribeReject(receipt.Reason)}";
-                return;
-            }
-
-            StatusMessage = accept ? "已接受传输" : "已拒绝传输";
-            AppLog.Write($"{(accept ? "接受" : "拒绝")} HC 传输：operation={pending.OperationId}");
-            Pending = null;
-            await RefreshAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-        {
-            StatusMessage = $"{(accept ? "接受" : "拒绝")}失败：{DescribeFailure(ex)}";
-        }
+        StatusMessage = inbox.StatusMessage;
+        await RefreshAsync().ConfigureAwait(true);
     }
 
     private async Task CancelReceiveAsync()
     {
-        var client = _hc.Client;
-        var pending = Pending;
-        if (client is null || pending is null)
+        var inbox = AppServices.TransferInbox;
+        await inbox.CancelReceiveAsync().ConfigureAwait(true);
+        StatusMessage = inbox.StatusMessage;
+        if (inbox.Pending is null)
         {
+            await RefreshAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>记住本次发送的路径，失败记录里用它支持重发（原生回执没有 operationId 时按设备兜底）。</summary>
+    private void RememberSendPaths(string? operationId, string deviceId, IReadOnlyList<string> paths)
+    {
+        if (!string.IsNullOrWhiteSpace(operationId))
+        {
+            _sendPathsByOperation[operationId] = paths;
+        }
+
+        _sendPathsByDevice[deviceId] = paths;
+    }
+
+    private IReadOnlyList<string>? FindSendPaths(string operationId, string? deviceId)
+    {
+        if (_sendPathsByOperation.TryGetValue(operationId, out var byOperation))
+        {
+            return byOperation;
+        }
+
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return null;
+        }
+
+        var match = _sendPathsByDevice.Keys.FirstOrDefault(
+            key => DeviceIdCodec.AreEquivalent(key, deviceId));
+        return match is null ? null : _sendPathsByDevice[match];
+    }
+
+    /// <summary>重发一条失败发送记录（依赖记录里的原文件路径）。</summary>
+    private async Task RetryAsync(TransferHistoryEntry entry)
+    {
+        var paths = entry.LocalPaths;
+        if (paths.Count == 0)
+        {
+            StatusMessage = "该记录没有可重发的本地文件路径";
             return;
         }
 
-        try
-        {
-            var receipt = await client.CancelReceiveTransferAsync(
-                pending.OperationId,
-                pending.DeviceId).ConfigureAwait(true);
-            StatusMessage = receipt.Accepted ? "已取消接收" : $"取消接收失败：{DescribeReject(receipt.Reason)}";
-            Pending = null;
-            await RefreshAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-        {
-            StatusMessage = $"取消接收失败：{DescribeFailure(ex)}";
-        }
+        await SendFilesAsync(paths, entry.DeviceId).ConfigureAwait(true);
     }
 
     private void OnSessionStateChanged()
@@ -460,13 +595,13 @@ public sealed class TransfersViewModel : ObservableObject
 
     private void OnProgress(TransferProgress progress) => AppServices.Post(() => ApplyProgress(progress));
 
-    private void OnArrival(TransferArrival arrival)
+    /// <summary>收件箱状态变化（待确认请求、接受 / 拒绝结果）后刷新卡片。</summary>
+    private void OnInboxChanged()
     {
-        AppServices.Post(() =>
-        {
-            SetPending(arrival, notify: true);
-            OnPropertyChanged(nameof(TransferStatusText));
-        });
+        OnPropertyChanged(nameof(Pending));
+        OnPropertyChanged(nameof(HasPending));
+        OnPropertyChanged(nameof(IncomingText));
+        OnPropertyChanged(nameof(TransferStatusText));
     }
 
     private void ApplyDevices(IReadOnlyList<InterconnectDevice> devices)
@@ -488,17 +623,18 @@ public sealed class TransfersViewModel : ObservableObject
         OnPropertyChanged(nameof(TargetDeviceText));
     }
 
-    private void ApplySnapshot(FileTransferStatus? status)
+    private void ApplySnapshot(FileTransferStatus? status, bool recordHistory = false)
     {
         if (status is null)
         {
             OnPropertyChanged(nameof(TransferStatusText));
+            OnPropertyChanged(nameof(HasActiveTransfers));
             return;
         }
 
         foreach (var entry in status.Transfers)
         {
-            ApplyProgress(ToProgress(entry));
+            ApplyProgress(ToProgress(entry), recordHistory);
         }
 
         // 等待确认的接收任务也从状态快照里补一次（事件丢失时仍能弹出确认卡片）。
@@ -507,21 +643,19 @@ public sealed class TransfersViewModel : ObservableObject
             item.Status?.ToLowerInvariant() is "waiting" or "pending");
         if (waiting is not null && Pending is null)
         {
-            SetPending(
-                new TransferArrival
-                {
-                    OperationId = waiting.OperationId ?? string.Empty,
-                    DeviceId = waiting.DeviceId,
-                    FileName = waiting.FileName,
-                    FileCount = Math.Max(waiting.FileCount ?? 0, 1),
-                },
+            AppServices.TransferInbox.Adopt(
+                waiting.OperationId,
+                waiting.DeviceId,
+                waiting.FileName,
+                Math.Max(waiting.FileCount ?? 0, 1),
                 notify: false);
         }
 
         OnPropertyChanged(nameof(TransferStatusText));
+        OnPropertyChanged(nameof(HasActiveTransfers));
     }
 
-    private void ApplyProgress(TransferProgress progress)
+    private void ApplyProgress(TransferProgress progress, bool recordHistory = true)
     {
         if (string.IsNullOrWhiteSpace(progress.OperationId))
         {
@@ -529,13 +663,29 @@ public sealed class TransfersViewModel : ObservableObject
         }
 
         var item = Transfers.FirstOrDefault(t => t.OperationId == progress.OperationId);
+        var previousStatus = item?.Status;
+
+        // 「已完成」是终态：原生在收尾阶段（热点断开等）还会再来一条 failed，不能把已完成翻回失败。
+        if (item is not null && IsSuccessStatus(previousStatus) && !IsSuccessStatus(progress.Status))
+        {
+            AppLog.Write($"HC 忽略终态回退：op={progress.OperationId} {previousStatus} → {progress.Status}");
+            return;
+        }
+
         if (item is null)
         {
             Transfers.Insert(0, new TransferItem(progress));
+            _startedAt.TryAdd(progress.OperationId, DateTimeOffset.Now);
         }
         else
         {
             item.Apply(progress);
+        }
+
+        // 只留失败记录：进行中的显示在卡片状态里，已完成 / 已取消不再落库或展示。
+        if (recordHistory && IsFailureStatus(progress.Status))
+        {
+            RecordHistory(progress);
         }
 
         if (progress.Status?.ToLowerInvariant() is "completed" or "done" or "success"
@@ -548,55 +698,20 @@ public sealed class TransfersViewModel : ObservableObject
                 progress.TotalSize ?? 0);
         }
 
-        // 等确认的接收任务：事件里没有 arrived 时，用 running/waiting 的 receive 刷新待确认卡片。
+        // 等确认的接收任务：事件里没有 arrived 时，用 receive/waiting 的进度补一条待确认请求。
         if (progress.Direction?.ToLowerInvariant() is "receive"
             && progress.Status?.ToLowerInvariant() is "waiting" or "pending")
         {
-            SetPending(
-                new TransferArrival
-                {
-                    OperationId = progress.OperationId ?? string.Empty,
-                    DeviceId = progress.DeviceId,
-                    FileName = progress.FileName,
-                    FileCount = progress.FileCount ?? 0,
-                },
+            AppServices.TransferInbox.Adopt(
+                progress.OperationId,
+                progress.DeviceId,
+                progress.FileName,
+                progress.FileCount ?? 0,
                 notify: true);
         }
 
         OnPropertyChanged(nameof(TransferStatusText));
-    }
-
-    private void SetPending(TransferArrival arrival, bool notify)
-    {
-        var next = new PendingTransfer(
-            arrival.OperationId,
-            arrival.DeviceId,
-            Math.Max(arrival.FileCount, 1),
-            arrival.FileName);
-
-        if (Pending is { } current
-            && string.Equals(current.OperationId, next.OperationId, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        Pending = next;
-        AppLog.Write($"HC 收到互传请求：operation={next.OperationId}，文件 {next.FileCount} 个");
-
-        var deviceName = Devices.FirstOrDefault(d => d.Id == arrival.DeviceId)?.DisplayName;
-        if (string.IsNullOrWhiteSpace(deviceName))
-        {
-            deviceName = string.IsNullOrWhiteSpace(arrival.DeviceId) ? "设备" : arrival.DeviceId;
-        }
-        IncomingText = string.IsNullOrWhiteSpace(arrival.FileName)
-            ? $"{deviceName} 请求发送 {next.FileCount} 个文件"
-            : $"{deviceName} 请求发送 {next.FileCount} 个文件：{arrival.FileNamesText}";
-        StatusMessage = "有新的传输请求待确认";
-
-        if (notify)
-        {
-            AppServices.Notifications.ShowTransferArrived(deviceName, next.FileCount);
-        }
+        OnPropertyChanged(nameof(HasActiveTransfers));
     }
 
     private static TransferProgress ToProgress(FileTransferItem item)
@@ -665,6 +780,82 @@ public sealed class TransfersViewModel : ObservableObject
             // 轮询失败不打断页面，下一次 Tick 会重试
             _ = ex;
         }
+    }
+
+    private static bool IsFailureStatus(string? status)
+        => status?.Trim().ToLowerInvariant() is "failed" or "rejected" or "timeout";
+
+    private static bool IsSuccessStatus(string? status)
+        => status?.Trim().ToLowerInvariant() is "completed" or "done" or "success";
+
+    /// <summary>失败原因；原生不给 error 时补一句说明，记录里不留没有解释的「失败」。</summary>
+    private static string? DescribeError(TransferProgress progress)
+    {
+        if (!string.IsNullOrWhiteSpace(progress.Error))
+        {
+            return progress.Error;
+        }
+
+        if (!string.IsNullOrWhiteSpace(progress.Message))
+        {
+            return progress.Message;
+        }
+
+        return progress.Status?.Trim().ToLowerInvariant() == "failed" ? "原生未说明失败原因" : null;
+    }
+
+    /// <summary>把失败任务写进当前运行期的记录列表；同一 operationId 只写一次。</summary>
+    private void RecordHistory(TransferProgress progress)
+    {
+        var operationId = progress.OperationId ?? string.Empty;
+
+        // 原生会把失败任务留在状态快照里：已经记录过的任务不再重复添加。
+        if (string.IsNullOrWhiteSpace(operationId)
+            || History.Any(entry => entry.OperationId == operationId))
+        {
+            return;
+        }
+
+        var startedAt = _startedAt.TryGetValue(operationId, out var at) ? at : DateTimeOffset.Now;
+        var deviceName = Devices.FirstOrDefault(d => d.Id == progress.DeviceId)?.DisplayName ?? string.Empty;
+        var sendPaths = progress.Direction?.ToLowerInvariant() is "receive"
+            ? null
+            : FindSendPaths(operationId, progress.DeviceId);
+
+        var entry = new TransferHistoryEntry
+        {
+            Direction = progress.Direction ?? "send",
+            OperationId = operationId,
+            DeviceId = progress.DeviceId ?? string.Empty,
+            DeviceName = deviceName,
+            FileName = progress.FileName ?? string.Empty,
+            FileCount = progress.FileCount ?? 0,
+            TotalSize = progress.TotalSize ?? 0,
+            Status = progress.Status,
+            Error = DescribeError(progress),
+            LocalFilePaths = sendPaths is null ? string.Empty : string.Join('\n', sendPaths),
+            StartedAt = startedAt,
+            UpdatedAt = DateTimeOffset.Now,
+            RetryCommand = RetryCommand,
+        };
+
+        History.Insert(0, entry);
+        while (History.Count > HistoryDisplayLimit)
+        {
+            History.RemoveAt(History.Count - 1);
+        }
+
+        OnPropertyChanged(nameof(HasHistory));
+        OnPropertyChanged(nameof(HistorySummaryText));
+    }
+
+    private Task ClearHistoryAsync()
+    {
+        History.Clear();
+        StatusMessage = "已清除传输记录";
+        OnPropertyChanged(nameof(HasHistory));
+        OnPropertyChanged(nameof(HistorySummaryText));
+        return Task.CompletedTask;
     }
 
     private static string DescribeReject(string? reason)

@@ -431,12 +431,18 @@ public static class NativeHostLauncher
             ? pipeName
             : @"\\.\pipe\" + pipeName;
 
+        // 有日志通道时才重定向：原生宿主的 stdout/stderr 里带 [FileAdapter] 之类的排障原文。
+        // 没有日志通道就不重定向，否则读不完的管道缓冲区会把原生宿主写阻塞。
+        var redirect = log is not null;
+
         var startInfo = new ProcessStartInfo
         {
             FileName = executablePath,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(executablePath) ?? string.Empty,
+            RedirectStandardOutput = redirect,
+            RedirectStandardError = redirect,
         };
         startInfo.ArgumentList.Add("--socket");
         startInfo.ArgumentList.Add(socketPath);
@@ -449,7 +455,38 @@ public static class NativeHostLauncher
                 InterconnectErrors.NativeHostNotReady,
                 "无法启动原生互联宿主进程");
 
+        if (redirect)
+        {
+            Forward(process, log!);
+        }
+
         log?.Invoke($"已拉起原生宿主 pid={process.Id} socket={socketPath}");
         return process;
+    }
+
+    /// <summary>
+    /// 把原生宿主的 stdout/stderr 逐行转发到 <paramref name="log"/>。
+    /// 必须用异步事件读取，读线程在管道关闭前一直挂着，不会和 <see cref="Process.Dispose"/> 抢锁。
+    /// </summary>
+    private static void Forward(Process process, Action<string> log)
+    {
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (!string.IsNullOrWhiteSpace(e.Data))
+            {
+                log($"[native-host stdout] {e.Data}");
+            }
+        };
+
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (!string.IsNullOrWhiteSpace(e.Data))
+            {
+                log($"[native-host stderr] {e.Data}");
+            }
+        };
+
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
     }
 }
