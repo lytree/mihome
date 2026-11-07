@@ -18,7 +18,10 @@
                 <NavigationViewItemHeader Content="设备互联" />
 
                 <!-- 互联只保留「概览」一页：互传、妙享桌面、设备互联与剪贴板设置都已并入概览/设置 -->
-                <NavigationViewItem Content="概览" Tag="ihome">
+                <NavigationViewItem
+                    x:Name="OverviewNavItem"
+                    Content="概览"
+                    Tag="ihome">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE80F;" />
                     </NavigationViewItem.Icon>

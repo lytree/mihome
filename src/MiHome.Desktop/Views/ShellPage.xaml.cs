@@ -33,8 +33,8 @@ public sealed partial class ShellPage : Page
         center.Changed += OnNotificationsChanged;
         RefreshNotificationsBadge();
 
-        // 导航顶部现在是「设备互联 › 概览」，启动仍落在米家设备页
-        Nav.SelectedItem = DevicesNavItem;
+        // 启动默认进入「概览」（导航顶部第一项），选中项与页面内容一起由这一处决定
+        Nav.SelectedItem = OverviewNavItem;
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
