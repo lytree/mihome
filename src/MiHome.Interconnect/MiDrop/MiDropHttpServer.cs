@@ -14,7 +14,8 @@ namespace MiHome.Interconnect.MiDrop;
 
 /// <summary>
 /// MiDrop 数据面服务端：在 TCP 10000 上提供 HTTPS，按任务暴露
-/// <c>fileinfo</c> / <c>file</c> / <c>fileverify</c> / <c>taskcomplete</c> / <c>report</c>。
+/// <c>fileinfo</c> / <c>file</c> / <c>fileverify</c> / <c>taskcomplete</c> / <c>report</c>，
+/// 并按用户暴露 <c>clipdata</c> / <c>thumbnail</c>。
 /// 电脑作为发送端时由本类直接把文件给对端拉取；不依赖电脑管家 Thrift 控制面。
 /// </summary>
 public sealed class MiDropHttpServer : IAsyncDisposable
@@ -22,6 +23,8 @@ public sealed class MiDropHttpServer : IAsyncDisposable
     private readonly int _port;
     private readonly X509Certificate2 _certificate;
     private readonly ConcurrentDictionary<string, TaskEntry> _tasks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ThumbnailEntry> _thumbnails = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, MiDropClipData> _clips = new(StringComparer.Ordinal);
     private TcpListener? _listener;
     private CancellationTokenSource? _stop;
     private Task? _acceptLoop;
@@ -68,6 +71,38 @@ public sealed class MiDropHttpServer : IAsyncDisposable
 
         _tasks[Key(user, taskId)] = new TaskEntry(user, taskId, entries);
     }
+
+    /// <summary>注册目录：递归展开全部文件，文件名保留目录内相对路径。</summary>
+    public void RegisterTask(string user, string taskId, string directory)
+        => RegisterTask(user, taskId, MiDropHttpProtocol.FromDirectory(directory));
+
+    /// <summary>注册文件 / 目录混合列表，自动分配文件 id。</summary>
+    public void RegisterTask(string user, string taskId, IEnumerable<string> paths)
+        => RegisterTask(user, taskId, MiDropHttpProtocol.FromPaths(paths));
+
+    /// <summary>注册缩略图（<c>GET /api/1.0/thumbnail?user=&amp;id=</c>）。</summary>
+    public void RegisterThumbnail(string user, string id, string path, string? contentType = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(user);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException($"缩略图不存在：{path}", path);
+        }
+
+        _thumbnails[Key(user, id)] = new ThumbnailEntry(path, contentType);
+    }
+
+    /// <summary>设置用户当前剪贴板内容（<c>GET /api/1.0/clipdata?user=&amp;format=</c>）。</summary>
+    public void SetClipData(string user, MiDropClipData clip)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(user);
+        _clips[user] = clip;
+    }
+
+    /// <summary>取消任务（对齐原生 <c>cancel_task(user, task)</c>）：后续 <c>fileinfo</c> 返回 status 8，<c>file</c> 返回 403。</summary>
+    public bool CancelTask(string user, string taskId)
+        => _tasks.TryGetValue(Key(user, taskId), out var entry) && entry.MarkCancelled();
 
     public bool RemoveTask(string user, string taskId) => _tasks.TryRemove(Key(user, taskId), out _);
 
@@ -198,6 +233,12 @@ public sealed class MiDropHttpServer : IAsyncDisposable
             case MiDropHttpProtocol.ReportPath when request.Method == "POST":
                 await HandleReportAsync(stream, query, request.Body, cancellationToken);
                 break;
+            case MiDropHttpProtocol.ClipDataPath when request.Method == "GET":
+                await HandleClipDataAsync(stream, query, cancellationToken);
+                break;
+            case MiDropHttpProtocol.ThumbnailPath when request.Method == "GET":
+                await HandleThumbnailAsync(stream, query, cancellationToken);
+                break;
             case var _ when request.Path.StartsWith("/api/1.0/", StringComparison.Ordinal):
                 await WriteJsonAsync(stream, HttpStatus.MethodNotAllowed, ErrorJson(405, "method not allowed"), cancellationToken);
                 break;
@@ -209,9 +250,16 @@ public sealed class MiDropHttpServer : IAsyncDisposable
 
     private async Task HandleFileInfoAsync(Stream stream, IReadOnlyDictionary<string, string> query, CancellationToken cancellationToken)
     {
-        if (!TryGetTask(query, out var entry))
+        var entry = ResolveTask(query, out var error);
+        if (entry is null)
         {
-            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "task not found"), cancellationToken);
+            await WriteTaskErrorAsync(stream, error!, cancellationToken);
+            return;
+        }
+
+        if (entry.Cancelled)
+        {
+            await WriteJsonAsync(stream, HttpStatus.Ok, ErrorJson(8, "cancel"), cancellationToken);
             return;
         }
 
@@ -244,16 +292,29 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken)
     {
-        if (!TryGetTask(query, out var entry) || !query.TryGetValue("id", out var id))
+        var entry = ResolveTask(query, out var error);
+        if (entry is null)
         {
-            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "file not found"), cancellationToken);
+            await WriteTaskErrorAsync(stream, error!, cancellationToken);
+            return;
+        }
+
+        if (!query.TryGetValue("id", out var id) || string.IsNullOrEmpty(id))
+        {
+            await WriteJsonAsync(stream, HttpStatus.BadRequest, ErrorJson(400, "file id or user or task is empty!"), cancellationToken);
+            return;
+        }
+
+        if (entry.Cancelled)
+        {
+            await WriteJsonAsync(stream, HttpStatus.Forbidden, ErrorJson(403, "you have no authority to download this file"), cancellationToken);
             return;
         }
 
         var file = entry.Files.FirstOrDefault(candidate => candidate.Id == id);
         if (file is null)
         {
-            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "file not found"), cancellationToken);
+            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "file id not found!"), cancellationToken);
             return;
         }
 
@@ -300,9 +361,10 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         byte[] body,
         CancellationToken cancellationToken)
     {
-        if (!TryGetTask(query, out var entry))
+        var entry = ResolveTask(query, out var error);
+        if (entry is null)
         {
-            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "task not found"), cancellationToken);
+            await WriteTaskErrorAsync(stream, error!, cancellationToken);
             return;
         }
 
@@ -312,7 +374,7 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         var file = id is null ? null : entry.Files.FirstOrDefault(candidate => candidate.Id == id);
         if (file is null || md5 is null)
         {
-            await WriteJsonAsync(stream, HttpStatus.Ok, ErrorJson(1, "invalid verify payload"), cancellationToken);
+            await WriteJsonAsync(stream, HttpStatus.BadRequest, ErrorJson(400, "invalid verify payload"), cancellationToken);
             return;
         }
 
@@ -323,8 +385,8 @@ public sealed class MiDropHttpServer : IAsyncDisposable
             ["status"] = verified ? 0 : 1,
             ["data"] = new JsonObject
             {
-                ["code"] = verified ? 0 : 1,
-                ["reason"] = verified ? string.Empty : "md5 mismatch",
+                ["code"] = verified ? 0 : 4,
+                ["reason"] = verified ? string.Empty : "md5 verfiy failed",
             },
         };
         await WriteJsonAsync(stream, HttpStatus.Ok, result.ToJsonString(), cancellationToken);
@@ -336,9 +398,16 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         byte[] body,
         CancellationToken cancellationToken)
     {
-        if (!TryGetTask(query, out var entry))
+        var entry = ResolveTask(query, out var error);
+        if (entry is null)
         {
-            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "task not found"), cancellationToken);
+            await WriteTaskErrorAsync(stream, error!, cancellationToken);
+            return;
+        }
+
+        if (entry.Cancelled)
+        {
+            await WriteJsonAsync(stream, HttpStatus.Forbidden, ErrorJson(8, "cancel"), cancellationToken);
             return;
         }
 
@@ -356,9 +425,10 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         byte[] body,
         CancellationToken cancellationToken)
     {
-        if (!TryGetTask(query, out var entry))
+        var entry = ResolveTask(query, out var error);
+        if (entry is null)
         {
-            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "task not found"), cancellationToken);
+            await WriteTaskErrorAsync(stream, error!, cancellationToken);
             return;
         }
 
@@ -371,21 +441,108 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         await WriteJsonAsync(stream, HttpStatus.Ok, """{"status":0,"data":{"code":0,"reason":""}}""", cancellationToken);
     }
 
-    private bool TryGetTask(IReadOnlyDictionary<string, string> query, out TaskEntry entry)
+    private async Task HandleClipDataAsync(
+        Stream stream,
+        IReadOnlyDictionary<string, string> query,
+        CancellationToken cancellationToken)
     {
-        entry = null!;
-        if (!query.TryGetValue("user", out var user) || !query.TryGetValue("task", out var task))
+        if (!query.TryGetValue("user", out var user) || string.IsNullOrWhiteSpace(user))
         {
-            return false;
+            await WriteJsonAsync(stream, HttpStatus.BadRequest, ErrorJson(400, "user or task is empty!"), cancellationToken);
+            return;
         }
 
-        if (_tasks.TryGetValue(Key(user, task), out var found))
+        if (!query.TryGetValue("format", out var format) || string.IsNullOrWhiteSpace(format))
         {
-            entry = found;
-            return true;
+            await WriteJsonAsync(stream, HttpStatus.BadRequest, ErrorJson(400, "clipdata format is empty!"), cancellationToken);
+            return;
         }
 
-        return false;
+        if (!_clips.TryGetValue(user, out var clip))
+        {
+            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "clip data not found!"), cancellationToken);
+            return;
+        }
+
+        if (format.Equals("json", StringComparison.OrdinalIgnoreCase))
+        {
+            await WriteJsonAsync(stream, HttpStatus.Ok, MiDropHttpProtocol.SerializeClipData(clip), cancellationToken);
+            return;
+        }
+
+        var bytes = clip.Bytes;
+        await WriteHeadersAsync(
+            stream,
+            HttpStatus.Ok,
+            new Dictionary<string, string>
+            {
+                ["Content-Type"] = string.IsNullOrEmpty(clip.Subtype) ? "application/octet-stream" : clip.Subtype,
+                ["Content-Length"] = bytes.Length.ToString(CultureInfo.InvariantCulture),
+            },
+            cancellationToken);
+        await stream.WriteAsync(bytes, cancellationToken);
+        await stream.FlushAsync(cancellationToken);
+    }
+
+    private async Task HandleThumbnailAsync(
+        Stream stream,
+        IReadOnlyDictionary<string, string> query,
+        CancellationToken cancellationToken)
+    {
+        if (!query.TryGetValue("user", out var user) || string.IsNullOrWhiteSpace(user) ||
+            !query.TryGetValue("id", out var id) || string.IsNullOrWhiteSpace(id))
+        {
+            await WriteJsonAsync(stream, HttpStatus.BadRequest, ErrorJson(400, "user or id is empty!"), cancellationToken);
+            return;
+        }
+
+        if (!_thumbnails.TryGetValue(Key(user, id), out var entry))
+        {
+            await WriteJsonAsync(stream, HttpStatus.NotFound, ErrorJson(404, "thumbnail not found by this user id!"), cancellationToken);
+            return;
+        }
+
+        var size = new FileInfo(entry.Path).Length;
+        await WriteHeadersAsync(
+            stream,
+            HttpStatus.Ok,
+            new Dictionary<string, string>
+            {
+                ["Content-Type"] = entry.ContentType ?? GuessContentType(entry.Path),
+                ["Content-Length"] = size.ToString(CultureInfo.InvariantCulture),
+            },
+            cancellationToken);
+        await using var source = new FileStream(entry.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
+        await source.CopyToAsync(stream, cancellationToken);
+    }
+
+    private TaskEntry? ResolveTask(IReadOnlyDictionary<string, string> query, out string? error)
+    {
+        error = null;
+        if (!query.TryGetValue("user", out var user) || !query.TryGetValue("task", out var task) ||
+            string.IsNullOrEmpty(user) || string.IsNullOrEmpty(task))
+        {
+            error = "user or task is empty!";
+            return null;
+        }
+
+        if (_tasks.TryGetValue(Key(user, task), out var entry))
+        {
+            return entry;
+        }
+
+        error = "file information not found by this user id!";
+        return null;
+    }
+
+    private static Task WriteTaskErrorAsync(Stream stream, string error, CancellationToken cancellationToken)
+    {
+        var empty = string.Equals(error, "user or task is empty!", StringComparison.Ordinal);
+        return WriteJsonAsync(
+            stream,
+            empty ? HttpStatus.BadRequest : HttpStatus.NotFound,
+            ErrorJson(empty ? 400 : 404, error),
+            cancellationToken);
     }
 
     private static string Key(string user, string taskId) => $"{user}\u001f{taskId}";
@@ -718,6 +875,7 @@ public sealed class MiDropHttpServer : IAsyncDisposable
     private sealed class TaskEntry
     {
         private int _completed;
+        private int _cancelled;
 
         public TaskEntry(string user, string taskId, IReadOnlyList<FileEntry> files)
         {
@@ -734,8 +892,14 @@ public sealed class MiDropHttpServer : IAsyncDisposable
 
         public bool Completed => Volatile.Read(ref _completed) != 0;
 
+        public bool Cancelled => Volatile.Read(ref _cancelled) != 0;
+
         public void MarkCompleted() => Interlocked.Exchange(ref _completed, 1);
+
+        public bool MarkCancelled() => Interlocked.Exchange(ref _cancelled, 1) == 0;
     }
+
+    private sealed record ThumbnailEntry(string Path, string? ContentType);
 
     private sealed class FileEntry
     {
@@ -804,6 +968,8 @@ internal static class HttpStatus
 {
     public const string Ok = "200 OK";
     public const string PartialContent = "206 Partial Content";
+    public const string BadRequest = "400 Bad Request";
+    public const string Forbidden = "403 Forbidden";
     public const string NotFound = "404 Not Found";
     public const string MethodNotAllowed = "405 Method Not Allowed";
     public const string RangeNotSatisfiable = "416 Range Not Satisfiable";

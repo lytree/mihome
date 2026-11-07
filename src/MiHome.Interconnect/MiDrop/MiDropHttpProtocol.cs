@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace MiHome.Interconnect.MiDrop;
 
@@ -15,6 +18,8 @@ public static class MiDropHttpProtocol
     public const string FileVerifyPath = "/api/1.0/fileverify";
     public const string TaskCompletePath = "/api/1.0/taskcomplete";
     public const string ReportPath = "/api/1.0/report";
+    public const string ClipDataPath = "/api/1.0/clipdata";
+    public const string ThumbnailPath = "/api/1.0/thumbnail";
 
     /// <summary>反编译 <c>MiDropTransfer.dll</c> 内嵌的自签名证书（C=CN/O=Mi，2019–2101）。</summary>
     public const string CertificatePem = """
@@ -78,6 +83,93 @@ public static class MiDropHttpProtocol
         using var ephemeral = X509Certificate2.CreateFromPem(CertificatePem, PrivateKeyPem);
         return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pkcs12), password: null);
     }
+
+    /// <summary>把目录展开成任务文件项：按路径排序，文件名保留目录内相对路径（<c>/</c> 分隔）。</summary>
+    public static IReadOnlyList<MiDropHttpFileSource> FromDirectory(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        if (!Directory.Exists(directory))
+        {
+            throw new DirectoryNotFoundException($"互传目录不存在：{directory}");
+        }
+
+        return Directory
+            .EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Select((path, index) => new MiDropHttpFileSource(
+                Id: (index + 1).ToString(CultureInfo.InvariantCulture),
+                Path: path,
+                Name: Path.GetRelativePath(directory, path).Replace('\\', '/')))
+            .ToArray();
+    }
+
+    /// <summary>把文件 / 目录混合列表展开成任务文件项。</summary>
+    public static IReadOnlyList<MiDropHttpFileSource> FromPaths(IEnumerable<string> paths)
+    {
+        var files = new List<string>();
+        foreach (var path in paths)
+        {
+            if (Directory.Exists(path))
+            {
+                files.AddRange(Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories));
+            }
+            else if (File.Exists(path))
+            {
+                files.Add(path);
+            }
+            else
+            {
+                throw new FileNotFoundException($"互传文件不存在：{path}", path);
+            }
+        }
+
+        return files
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Select((path, index) => new MiDropHttpFileSource(
+                Id: (index + 1).ToString(CultureInfo.InvariantCulture),
+                Path: path))
+            .ToArray();
+    }
+
+    /// <summary><c>clipdata</c> 的 JSON 形态：<c>{"bytes":[...],"subtype":"..."}</c>。</summary>
+    public static string SerializeClipData(MiDropClipData clip)
+    {
+        var bytes = new JsonArray();
+        foreach (var value in clip.Bytes)
+        {
+            bytes.Add(JsonValue.Create(value));
+        }
+
+        return new JsonObject
+        {
+            ["bytes"] = bytes,
+            ["subtype"] = clip.Subtype,
+        }.ToJsonString();
+    }
+
+    /// <summary>解析 <c>clipdata</c> JSON；形态不符时返回 <c>null</c>。</summary>
+    public static MiDropClipData? ParseClipData(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject root || root["bytes"] is not JsonArray array)
+            {
+                return null;
+            }
+
+            var bytes = new byte[array.Count];
+            for (var index = 0; index < array.Count; index++)
+            {
+                bytes[index] = (byte)array[index]!.GetValue<int>();
+            }
+
+            return new MiDropClipData(bytes, root["subtype"]?.GetValue<string>() ?? string.Empty);
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
 }
 
 /// <summary><c>fileinfo</c> 返回的文件项（<c>data.files[]</c>）。</summary>
@@ -91,3 +183,9 @@ public sealed record MiDropVerifyResult(bool Verified, int Code, string Reason);
 
 /// <summary>单文件下载结果。</summary>
 public sealed record MiDropDownloadResult(string Id, string Path, long Size, string Md5, bool Verified);
+
+/// <summary><c>clipdata</c> 返回的剪贴板内容（原始字节 + 子类型）。</summary>
+public sealed record MiDropClipData(byte[] Bytes, string Subtype = "");
+
+/// <summary>服务端注册的缩略图（按用户 + id 暴露）。</summary>
+public sealed record MiDropHttpThumbnail(string Id, string Path, string? ContentType = null);
