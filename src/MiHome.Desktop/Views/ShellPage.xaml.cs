@@ -183,9 +183,20 @@ public sealed partial class ShellPage : Page
         var speakers = hub.Speakers.ToList();
         if (speakers.Count == 0)
         {
-            App.Current.Notify("没有找到小爱音箱：需要账号里有一台在线的音箱设备", error: true);
+            App.Current.Notify("没有找到小爱音箱：需要账号里有一台音箱设备", error: true);
             return;
         }
+
+        // 音箱离线时指令发不出去，只列在线的；全离线就直说，别让人发完没反应
+        var online = speakers.Where(s => s.IsOnline != false).ToList();
+        if (online.Count == 0)
+        {
+            var names = string.Join("、", speakers.Select(s => s.Name));
+            App.Current.Notify($"小爱音箱都不在线（{names}），请先通电并联网后再试", error: true);
+            return;
+        }
+
+        speakers = online;
 
         var speakerBox = new ComboBox
         {
@@ -216,6 +227,10 @@ public sealed partial class ShellPage : Page
             Header = "静默执行（不语音播报）",
             IsOn = true,
         };
+
+        // 朗读文本没有「静默」这个选项，只在执行指令时显示
+        mode.SelectionChanged += (_, _) =>
+            quiet.Visibility = mode.SelectedIndex == 1 ? Visibility.Collapsed : Visibility.Visible;
 
         var content = new StackPanel { Spacing = 10 };
         content.Children.Add(new TextBlock { Text = "小爱音箱" });

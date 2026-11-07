@@ -744,14 +744,15 @@ public sealed class DeviceHub : IDisposable
         CancellationToken cancellationToken = default)
     {
         var facade = FacadeOf(did);
-        return await facade.RunActionAsync(facade.Spec.GetAction(siid, aiid)?.FullName
-                                           ?? throw new MiHomeException($"动作 {siid}.{aiid} 不存在"), arguments, cancellationToken)
-            .ConfigureAwait(false);
+        var action = facade.Spec.GetAction(siid, aiid)
+                     ?? throw new MiHomeException($"动作 {siid}.{aiid} 不存在");
+        return await facade.RunActionAsync(action, arguments, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>设备里可作为小爱音箱的条目。</summary>
+    /// <summary>设备里可作为小爱音箱的条目（在线的排前面）。</summary>
     public IReadOnlyList<DeviceInfo> Speakers => Devices
-        .Where(d => d.Model?.Contains("wifispeaker", StringComparison.OrdinalIgnoreCase) == true)
+        .Where(XiaoiSpeaker.IsSpeaker)
+        .OrderByDescending(d => d.IsOnline == true)
         .ToList();
 
     /// <summary>让小爱音箱执行自然语言指令（<c>execute-text-directive</c>）。</summary>
@@ -762,11 +763,7 @@ public sealed class DeviceHub : IDisposable
         CancellationToken cancellationToken = default)
     {
         var facade = await SpeakerFacadeAsync(did, cancellationToken).ConfigureAwait(false);
-        return await facade.RunActionAsync(
-                "execute-text-directive",
-                new object?[] { prompt, quiet ? 1 : 0 },
-                cancellationToken)
-            .ConfigureAwait(false);
+        return await facade.RunSpeakerDirectiveAsync(prompt, quiet, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>让小爱音箱朗读一段文本（<c>play-text</c>）。</summary>
@@ -776,8 +773,7 @@ public sealed class DeviceHub : IDisposable
         CancellationToken cancellationToken = default)
     {
         var facade = await SpeakerFacadeAsync(did, cancellationToken).ConfigureAwait(false);
-        return await facade.RunActionAsync("play-text", new object?[] { text }, cancellationToken)
-            .ConfigureAwait(false);
+        return await facade.RunSpeakerPlayTextAsync(text, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<MijiaDevice> SpeakerFacadeAsync(string did, CancellationToken cancellationToken)
@@ -785,10 +781,16 @@ public sealed class DeviceHub : IDisposable
         var info = Devices.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal))
                    ?? throw new MiHomeException($"设备不存在：{did}");
 
+        if (!XiaoiSpeaker.IsSpeaker(info))
+        {
+            throw new MiHomeException($"「{info.Name}」不是小爱音箱（型号 {info.Model ?? "未知"}），不能用语音控制");
+        }
+
         var spec = FindSpec(did) ?? await LoadSpecAsync(info, cancellationToken).ConfigureAwait(false);
         if (spec is null)
         {
-            throw new MiHomeException($"「{info.Name}」没有可用的功能规格，无法作为小爱音箱使用");
+            var reason = SpecError(did) ?? "规格加载失败";
+            throw new MiHomeException($"「{info.Name}」没有可用的功能规格，无法作为小爱音箱使用：{reason}");
         }
 
         return FacadeOf(did);

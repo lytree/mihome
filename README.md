@@ -350,7 +350,7 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.1.0
 | **场景** | 米家手动场景一键执行，标注「本地可执行」，执行结果显示在卡片上；可在设置里隐藏导航入口 |
 | **系统托盘** | Win32 `Shell_NotifyIcon` + 隐藏顶层消息窗口；左键弹快捷控制面板、双击回主窗口、右键出菜单（主界面 / 快捷面板 / 显示或隐藏挂件 / 设置 / 退出）；关窗可收进托盘，Explorer 重启后自动恢复图标 |
 | **桌面挂件** | 独立置顶窗口，显示自选设备与场景；可调内容不透明度、可收起为细条；设备清单在挂件内点「选择设备」维护 |
-| **小爱语音** | 右下角悬浮按钮：选择账号里的音箱，发送自然语言指令（`execute-text-directive`）或朗读文本（`play-text`），可静默执行 |
+| **小爱语音** | 导航里的「小爱语音」：选择账号里在线的音箱，发送自然语言指令（`execute-text-directive`）或朗读文本（`play-text`），指令可静默执行 |
 | **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、界面缩放（50%–200%）、托盘与挂件、开机自启动（HKCU Run）、隐藏离线或无规格设备、场景入口开关、默认房间与房间排序、刷新间隔、局域网与云推送开关、定时开关规则、历史采样（开关 / 间隔 / 保留天数）、自定义名称管理、检查更新、退出登录、数据目录 |
 
 **几个实现取舍**
@@ -378,7 +378,7 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.1.0
 | --- | --- |
 | 系统托盘 | `TrayIconService` 用 `Shell_NotifyIcon` + 一个隐藏的顶层窗口收消息；图标来自 `Assets/mihome.ico`（同时作为程序图标），缺失时退回系统默认应用图标；托盘初始化失败时关窗仍是退出，不会把窗口藏到找不回来的地方 |
 | 桌面挂件 | `BoardWindow` 是独立置顶窗口，透明度和置顶直接改窗口属性；「不透明度」作用于内容层（不是分层透明窗口），效果是控件整体变淡 |
-| 小爱语音 | 走音箱规格里的 `execute-text-directive` / `play-text`；找不到音箱或规格拉不下来时会明确报错，不静默失败 |
+| 小爱语音 | 走音箱规格里的 `intelligent-speaker.execute-text-directive` / `play-text`，入参按规格里的属性名填（音箱规格用属性 iid 下标声明入参，解析时还原成短名）；只列在线音箱，型号没有语音动作时直接说明，改走音量 / 静音 / 播放控制，不静默失败 |
 | 界面缩放 | `ScaleHost` 自定义面板按倍数重排子元素并同步 `RenderTransform`，滚动与命中区域一起缩放，不是把位图拉大 |
 | 自定义强调色 | 覆盖 `AccentFillColor*` / `AccentButtonBackground` / `ToggleSwitchFillOn` 等主题画刷；「跟随系统」时移除覆盖 |
 | 更新检测 | `UpdateService` 读 GitHub Releases `latest`，比对程序集版本；启动时静默检查，手动检查才把网络错误弹出来 |

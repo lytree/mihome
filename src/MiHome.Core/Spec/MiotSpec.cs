@@ -315,15 +315,15 @@ public sealed class MiotProperty
 /// <summary>动作（action）。</summary>
 public sealed class MiotAction
 {
-    internal MiotAction(JsonObject data, MiotService service)
+    internal MiotAction(JsonObject data, MiotService service, IReadOnlyList<MiotProperty>? serviceProperties = null)
     {
         Service = service;
         Iid = data["iid"]?.GetValue<int>() ?? 0;
         Type = data["type"]?.GetValue<string>() ?? string.Empty;
         _name = MiotSpec.ShortName(Type);
         Description = data["description"]?.GetValue<string>() ?? _name;
-        In = ReadArguments(data["in"]);
-        Out = ReadArguments(data["out"]);
+        In = ReadArguments(data["in"], serviceProperties);
+        Out = ReadArguments(data["out"], serviceProperties);
     }
 
     /// <summary>动作 ID。</summary>
@@ -355,18 +355,45 @@ public sealed class MiotAction
     /// <summary>服务名.动作名，例如 <c>vacuum.start-clean</c>。</summary>
     public string FullName => $"{Service.Name}.{Name}";
 
-    private static IReadOnlyList<string> ReadArguments(JsonNode? node)
+    private static IReadOnlyList<string> ReadArguments(JsonNode? node, IReadOnlyList<MiotProperty>? serviceProperties)
     {
         if (node is not JsonArray array)
         {
             return Array.Empty<string>();
         }
 
-        return array.Select(item => item?["type"]?.GetValue<string>() is { } type
-                ? MiotSpec.ShortName(type)
-                : item?.GetValue<string>() ?? string.Empty)
-            .Where(name => name.Length > 0)
-            .ToArray();
+        var names = new List<string>(array.Count);
+        foreach (var item in array)
+        {
+            if (item is JsonObject obj)
+            {
+                if (obj["type"]?.GetValue<string>() is { Length: > 0 } type)
+                {
+                    names.Add(MiotSpec.ShortName(type));
+                }
+
+                continue;
+            }
+
+            // 小爱音箱等规格用「属性 iid」下标声明入参，例如 "in": [1, 2]，
+            // 需要还原成该服务内对应属性的短名（text-content / silent-execution）。
+            if (item is JsonValue value)
+            {
+                if (value.TryGetValue<int>(out var iid)
+                    && serviceProperties?.FirstOrDefault(p => p.Iid == iid) is { } property)
+                {
+                    names.Add(property.Name);
+                    continue;
+                }
+
+                if (value.TryGetValue<string>(out var text) && text.Length > 0)
+                {
+                    names.Add(text);
+                }
+            }
+        }
+
+        return names;
     }
 
     /// <inheritdoc />
@@ -434,7 +461,7 @@ public sealed class MiotService
             {
                 if (item is JsonObject obj)
                 {
-                    actions.Add(new MiotAction(obj, this));
+                    actions.Add(new MiotAction(obj, this, properties));
                 }
             }
         }

@@ -675,7 +675,7 @@ public static class MijiaTools
             "通过小爱音箱执行自然语言指令（如“打开卧室台灯”）。quiet 表示不语音播报。",
             Schema(
                 ("prompt", "string", "自然语言指令"),
-                ("speaker_name", "string", "小爱音箱名称，默认取第一个小爱音箱"),
+                ("speaker_name", "string", "小爱音箱名称，默认取第一台在线的小爱音箱"),
                 ("quiet", "boolean", "是否静默执行，默认 true"),
                 required: new[] { "prompt" }),
             async (args, ct) =>
@@ -685,22 +685,18 @@ public static class MijiaTools
                 var speaker = await FindSpeakerAsync(context, args, ct).ConfigureAwait(false);
                 if (speaker is null)
                 {
-                    return SpeakerNotFound(args);
+                    return await SpeakerNotFoundAsync(context, args, ct).ConfigureAwait(false);
                 }
 
                 var device = await CreateDeviceAsync(context, speaker, ct).ConfigureAwait(false);
-                await device.RunActionAsync(
-                        "execute-text-directive",
-                        new object?[] { prompt, quiet ? 1 : 0 },
-                        ct)
-                    .ConfigureAwait(false);
+                await device.RunSpeakerDirectiveAsync(prompt, quiet, ct).ConfigureAwait(false);
                 return $"已通过 {speaker.Name} 执行: {prompt}";
             }),
 
         new("speaker_play", "通过小爱音箱朗读指定文本（play-text），不是执行设备控制指令。",
             Schema(
                 ("text", "string", "要朗读的文本"),
-                ("speaker_name", "string", "小爱音箱名称，默认取第一个小爱音箱"),
+                ("speaker_name", "string", "小爱音箱名称，默认取第一台在线的小爱音箱"),
                 required: new[] { "text" }),
             async (args, ct) =>
             {
@@ -708,11 +704,11 @@ public static class MijiaTools
                 var speaker = await FindSpeakerAsync(context, args, ct).ConfigureAwait(false);
                 if (speaker is null)
                 {
-                    return SpeakerNotFound(args);
+                    return await SpeakerNotFoundAsync(context, args, ct).ConfigureAwait(false);
                 }
 
                 var device = await CreateDeviceAsync(context, speaker, ct).ConfigureAwait(false);
-                await device.RunActionAsync("play-text", new object?[] { text }, ct).ConfigureAwait(false);
+                await device.RunSpeakerPlayTextAsync(text, ct).ConfigureAwait(false);
                 return $"已通过 {speaker.Name} 播放: {text}";
             }),
 
@@ -781,17 +777,37 @@ public static class MijiaTools
     {
         var api = await context.GetApiAsync(cancellationToken).ConfigureAwait(false);
         var devices = await api.GetDevicesListAsync(null, cancellationToken).ConfigureAwait(false);
+        var speakers = devices.Where(XiaoiSpeaker.IsSpeaker).ToList();
         var name = GetString(args, "speaker_name");
-        return name is not null
-            ? devices.FirstOrDefault(d => d.Name == name)
-            : devices.FirstOrDefault(d => d.Model?.Contains("xiaoxiaomi.wifispeaker", StringComparison.Ordinal) == true
-                || d.Model?.Contains("xiaomi.wifispeaker", StringComparison.Ordinal) == true);
+
+        if (name is not null)
+        {
+            return speakers.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
+        }
+
+        // 默认取一台在线的，避免指令发到离线音箱上静默失败
+        return speakers.FirstOrDefault(d => d.IsOnline != false) ?? speakers.FirstOrDefault();
     }
 
-    private static string SpeakerNotFound(JsonObject args) =>
-        GetString(args, "speaker_name") is { } name
-            ? $"未找到名为 {name} 的小爱音箱"
-            : "未找到小爱音箱设备";
+    private static async Task<string> SpeakerNotFoundAsync(
+        MijiaMcpContext context,
+        JsonObject args,
+        CancellationToken cancellationToken)
+    {
+        var api = await context.GetApiAsync(cancellationToken).ConfigureAwait(false);
+        var speakers = (await api.GetDevicesListAsync(null, cancellationToken).ConfigureAwait(false))
+            .Where(XiaoiSpeaker.IsSpeaker)
+            .ToList();
+
+        if (GetString(args, "speaker_name") is { } name)
+        {
+            return speakers.Count == 0
+                ? $"未找到名为 {name} 的小爱音箱：账号里没有小爱音箱"
+                : $"未找到名为 {name} 的小爱音箱，可用：{string.Join("、", speakers.Select(s => s.Name))}";
+        }
+
+        return "未找到小爱音箱设备";
+    }
 
     /// <summary>取网关本地保存的场景 id；本地通道不可用时返回 <c>null</c>。</summary>
     private static async Task<HashSet<string>?> TryGetLocalActionGroupsAsync(

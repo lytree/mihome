@@ -207,6 +207,38 @@ public class MiotSpecTests
     }
 
     [Fact]
+    public void Parse_AcceptsIndexArguments()
+    {
+        // 小爱音箱这类规格用「属性 iid」下标声明动作入参（"in": [1, 2]），不是对象数组
+        var spec = MiotSpec.Parse(JsonNode.Parse("""
+        {
+          "type": "urn:miot-spec-v2:device:speaker:0000A015:xiaomi-l05c:1",
+          "description": "Speaker",
+          "services": [{
+            "iid": 5,
+            "type": "urn:miot-spec-v2:service:intelligent-speaker:0000789B:xiaomi-l05c:1",
+            "description": "Intelligent Speaker",
+            "properties": [
+              { "iid": 1, "type": "urn:miot-spec-v2:property:text-content:000000FA:xiaomi-l05c:1", "description": "Text Content", "format": "string", "access": [] },
+              { "iid": 2, "type": "urn:miot-spec-v2:property:silent-execution:000000FB:xiaomi-l05c:1", "description": "Silent Execution", "format": "bool", "access": [] }
+            ],
+            "actions": [
+              { "iid": 3, "type": "urn:miot-spec-v2:action:play-text:00002841:xiaomi-l05c:1", "description": "Play Text", "in": [1], "out": [] },
+              { "iid": 4, "type": "urn:miot-spec-v2:action:execute-text-directive:00002842:xiaomi-l05c:1", "description": "Execute Text Directive", "in": [1, 2], "out": [] }
+            ]
+          }]
+        }
+        """)!);
+
+        var play = spec.GetAction("play-text")!;
+        Assert.Equal(new[] { "text-content" }, play.In);
+
+        var directive = spec.GetAction("execute-text-directive")!;
+        Assert.Equal(new[] { "text-content", "silent-execution" }, directive.In);
+        Assert.Equal("intelligent-speaker.execute-text-directive", directive.FullName);
+    }
+
+    [Fact]
     public void ShortName_ExtractsFourthSegment()
     {
         Assert.Equal("on", MiotSpec.ShortName("urn:miot-spec-v2:property:on:00000006:yeelink-lamp4:1"));

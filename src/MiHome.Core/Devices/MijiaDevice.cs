@@ -284,7 +284,7 @@ public sealed class MijiaDevice
     }
 
     /// <summary>执行动作。</summary>
-    public async Task<ActionResult> RunActionAsync(
+    public Task<ActionResult> RunActionAsync(
         string actionName,
         IReadOnlyList<object?>? arguments = null,
         CancellationToken cancellationToken = default)
@@ -303,17 +303,68 @@ public sealed class MijiaDevice
             }
         }
 
+        return RunActionAsync(action, arguments, cancellationToken);
+    }
+
+    /// <summary>执行动作（已知动作对象时直接按 siid/aiid 下发，不受重名改名影响）。</summary>
+    public async Task<ActionResult> RunActionAsync(
+        MiotAction action,
+        IReadOnlyList<object?>? arguments = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
         var result = Router is { } router
             ? await router.RunActionAsync(Did, action.Service.Iid, action.Iid, arguments, cancellationToken).ConfigureAwait(false)
             : await _api.RunActionAsync(Did, action.Service.Iid, action.Iid, arguments, cancellationToken).ConfigureAwait(false);
 
         if (result.Code is not (0 or 1))
         {
-            throw new DeviceActionException(Name, actionName, result.Code);
+            throw new DeviceActionException(Name, action.FullName, result.Code);
         }
 
         await DelayAsync(cancellationToken).ConfigureAwait(false);
         return result;
+    }
+
+    /// <summary>让小爱音箱执行自然语言指令（<c>intelligent-speaker.execute-text-directive</c>）。</summary>
+    /// <param name="prompt">自然语言指令，例如「打开卧室台灯」。</param>
+    /// <param name="quiet">是否静默执行（不语音播报）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public Task<ActionResult> RunSpeakerDirectiveAsync(
+        string prompt,
+        bool quiet = true,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+
+        var action = XiaoiSpeaker.FindAction(Spec, XiaoiSpeaker.DirectiveAction)
+                     ?? throw new MiHomeException(
+                         XiaoiSpeaker.MissingActionMessage(Name, Spec, XiaoiSpeaker.DirectiveAction));
+
+        return RunActionAsync(
+            action,
+            XiaoiSpeaker.BuildDirectiveArguments(action, prompt, quiet),
+            cancellationToken);
+    }
+
+    /// <summary>让小爱音箱朗读一段文本（<c>intelligent-speaker.play-text</c>）。</summary>
+    /// <param name="text">要朗读的文本。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public Task<ActionResult> RunSpeakerPlayTextAsync(
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+
+        var action = XiaoiSpeaker.FindAction(Spec, XiaoiSpeaker.PlayTextAction)
+                     ?? throw new MiHomeException(
+                         XiaoiSpeaker.MissingActionMessage(Name, Spec, XiaoiSpeaker.PlayTextAction));
+
+        return RunActionAsync(
+            action,
+            XiaoiSpeaker.BuildPlayTextArguments(action, text),
+            cancellationToken);
     }
 
     /// <summary>执行属性对应的服务动作（用于 <c>toggle</c> 等无参数动作）。</summary>
