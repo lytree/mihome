@@ -51,6 +51,9 @@ public partial class App : Application
     /// <summary>自动化规则引擎（属性 / 定时触发 + 动作链）。</summary>
     public AutomationService Automation { get; private set; } = null!;
 
+    /// <summary>应用内通知中心（记录定时 / 自动化 / 设备 / 互传的推送）。</summary>
+    public NotificationCenter NotificationCenter { get; private set; } = null!;
+
     /// <summary>主窗口。</summary>
     public MainWindow Window => _window ?? throw new InvalidOperationException("窗口尚未创建");
 
@@ -108,19 +111,31 @@ public partial class App : Application
         AppLog.Write($"设置已加载：数据目录 {SettingsStore.DataDirectory}，已有凭据={Hub.HasCredentials}");
 
         _window = new MainWindow();
+        NotificationCenter = new NotificationCenter(_window.DispatcherQueue);
+
         Scheduler = new ScheduleService(Hub, _window.DispatcherQueue);
-        Scheduler.Notified += message => _window.DispatcherQueue.TryEnqueue(() => Notify(message));
+        Scheduler.Notified += notice => _window.DispatcherQueue.TryEnqueue(() =>
+        {
+            Notify(notice.Body, notice.IsError);
+            AppServices.Notifications.ShowSchedule(notice.Title, notice.Body);
+        });
         Scheduler.Start();
 
         History = new HistorySampler(Hub, _window.DispatcherQueue);
         History.Start();
 
         Automation = new AutomationService(Hub, _window.DispatcherQueue);
-        Automation.Notified += message => _window.DispatcherQueue.TryEnqueue(() => Notify(message));
+        Automation.Notified += notice => _window.DispatcherQueue.TryEnqueue(() =>
+        {
+            Notify(notice.Body, notice.IsError);
+            AppServices.Notifications.ShowAutomation(notice.Title, notice.Body);
+        });
         Automation.Start();
 
         // 互联域的组合根：必须在任何互联页面创建之前初始化
-        AppServices.Initialize(Settings, _window.DispatcherQueue);
+        AppServices.Initialize(Settings, _window.DispatcherQueue, NotificationCenter);
+        // 云 MQTT 的设备事件 / 故障告警：统一转成系统通知
+        Hub.DeviceEventRaised += OnDeviceEventRaised;
         // 手机 / 平板发来的接收请求不依赖当前停在哪个页面：这里统一弹确认对话框
         AppServices.TransferInbox.ArrivalPending += OnTransferArrivalPending;
         _ = StartInterconnectAsync();
@@ -311,6 +326,14 @@ public partial class App : Application
     /// <summary>在窗口底部弹一条提示。</summary>
     public void Notify(string message, bool error = false) => _window?.ShowNotification(message, error);
 
+    /// <summary>收到设备主动上报的事件 / 故障：写日志并推送一条系统通知。</summary>
+    private void OnDeviceEventRaised(object? sender, DeviceEventNotice notice)
+    {
+        AppLog.Write($"设备事件：{notice.DeviceName} — {notice.Title}：{notice.Body}");
+        _window?.DispatcherQueue.TryEnqueue(
+            () => AppServices.Notifications.ShowDeviceEvent(notice.Title, notice.Body));
+    }
+
     /// <summary>收到手机 / 平板发来的接收请求：不管当前停在哪个页面，都弹一次接受 / 拒绝对话框。</summary>
     private void OnTransferArrivalPending(PendingTransfer pending) => _ = ShowTransferDialogAsync();
 
@@ -319,6 +342,13 @@ public partial class App : Application
         if (_transferDialogOpen || _window?.Content?.XamlRoot is not { } xamlRoot)
         {
             return;
+        }
+
+        // 托盘常驻时窗口是隐藏的，隐藏窗口里的对话框用户看不到，手机 / 平板会一直等到超时。
+        // 收到接收请求先把主窗口恢复到前台，再弹确认框。
+        if (_window is { } window && !window.AppWindow.IsVisible)
+        {
+            window.RestoreFromTray();
         }
 
         _transferDialogOpen = true;

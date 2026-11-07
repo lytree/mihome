@@ -18,6 +18,7 @@ public static class AppServices
 {
     private static SettingsService? _settings;
     private static NotificationService? _notifications;
+    private static NotificationCenter? _notificationCenter;
     private static InterconnectSession? _interconnect;
     private static MiServiceAccountBridge? _accounts;
     private static ClipboardSyncService? _clipboard;
@@ -30,6 +31,10 @@ public static class AppServices
 
     /// <summary>系统通知。</summary>
     public static NotificationService Notifications => _notifications
+        ?? throw new InvalidOperationException("AppServices 尚未初始化");
+
+    /// <summary>应用内通知中心（导航角标与「通知」页共用）。</summary>
+    public static NotificationCenter NotificationCenter => _notificationCenter
         ?? throw new InvalidOperationException("AppServices 尚未初始化");
 
     /// <summary>HyperConnect 互联会话（主口径：HC JSON-RPC；找不到原生宿主时保持未连接）。</summary>
@@ -60,8 +65,8 @@ public static class AppServices
     /// <summary>UI 线程调度器（在 App.OnLaunched 绑定）。</summary>
     public static DispatcherQueue? Dispatcher { get; private set; }
 
-    /// <summary>注入应用设置与 UI 调度器；必须在任何互联页面创建之前调用一次。</summary>
-    public static void Initialize(AppSettings appSettings, DispatcherQueue dispatcher)
+    /// <summary>注入应用设置、通知中心与 UI 调度器；必须在任何互联页面创建之前调用一次。</summary>
+    public static void Initialize(AppSettings appSettings, DispatcherQueue dispatcher, NotificationCenter notificationCenter)
     {
         if (_settings is not null)
         {
@@ -69,8 +74,9 @@ public static class AppServices
         }
 
         Dispatcher = dispatcher;
+        _notificationCenter = notificationCenter;
         _settings = new SettingsService(appSettings);
-        _notifications = new NotificationService(_settings);
+        _notifications = new NotificationService(_settings, appSettings, notificationCenter);
         _interconnect = new InterconnectSession(_settings);
         _accounts = new MiServiceAccountBridge(new MiServicePipeClient());
         _clipboard = new ClipboardSyncService(_interconnect, _settings);

@@ -76,6 +76,15 @@ public sealed class AppSettings
     /// <summary>规则命中通知（Webhook）。</summary>
     public WebhookSettings Webhook { get; set; } = new();
 
+    /// <summary>定时开关执行结果弹系统通知。</summary>
+    public bool NotifyOnSchedule { get; set; } = true;
+
+    /// <summary>自动化规则执行结果弹系统通知。</summary>
+    public bool NotifyOnAutomation { get; set; } = true;
+
+    /// <summary>米家设备事件（门铃、告警、故障）弹系统通知。</summary>
+    public bool NotifyOnDeviceEvent { get; set; } = true;
+
     /// <summary>是否做历史采样（设备详情页的趋势曲线靠它）。</summary>
     public bool HistoryEnabled { get; set; } = true;
 

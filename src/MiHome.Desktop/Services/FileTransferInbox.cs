@@ -29,6 +29,9 @@ public sealed class FileTransferInbox : IDisposable
     /// <summary>已接受 / 拒绝 / 取消的 operationId；防止状态快照还停在 waiting 时重复弹确认。</summary>
     private readonly HashSet<string> _handled = new(StringComparer.Ordinal);
 
+    /// <summary>已推过「传输完成」通知的 operationId；事件重放时不再重复推送。</summary>
+    private readonly HashSet<string> _completedNotified = new(StringComparer.Ordinal);
+
     private PendingTransfer? _pending;
     private string _incomingText = string.Empty;
     private string _statusMessage = string.Empty;
@@ -49,7 +52,7 @@ public sealed class FileTransferInbox : IDisposable
         if (dispatcher is not null)
         {
             _pollTimer = dispatcher.CreateTimer();
-            _pollTimer.Interval = TimeSpan.FromSeconds(15);
+            _pollTimer.Interval = TimeSpan.FromSeconds(5);
             _pollTimer.IsRepeating = true;
             _pollTimer.Tick += OnPollTick;
             _pollTimer.Start();
@@ -206,7 +209,15 @@ public sealed class FileTransferInbox : IDisposable
 
     private void OnProgress(TransferProgress progress)
     {
+        // 完成通知不分接收 / 发送、也不依赖当前停在哪个页面：一律在这里补
+        if (progress.Status?.ToLowerInvariant() is "completed" or "done" or "success")
+        {
+            var completed = progress;
+            AppServices.Post(() => NotifyCompleted(completed));
+        }
+
         // 事件里没有 transferArrived 时，用 receive/waiting 的进度补一条待确认请求。
+        // 必须走 notify：否则用户停在别的页面时只会静默登记，手机端等不到确认而超时。
         if (progress.Direction?.ToLowerInvariant() is not "receive"
             || progress.Status?.ToLowerInvariant() is not ("waiting" or "pending"))
         {
@@ -218,7 +229,30 @@ public sealed class FileTransferInbox : IDisposable
             progress.DeviceId,
             progress.FileName,
             progress.FileCount ?? 0,
-            notify: false));
+            notify: true));
+    }
+
+    /// <summary>传输完成通知（UI 线程执行，按 operationId 去重）。</summary>
+    private void NotifyCompleted(TransferProgress progress)
+    {
+        var operationId = progress.OperationId;
+        if (string.IsNullOrWhiteSpace(operationId) || !_completedNotified.Add(operationId))
+        {
+            return;
+        }
+
+        var deviceName = _deviceNames.GetValueOrDefault(progress.DeviceId ?? string.Empty);
+        if (string.IsNullOrWhiteSpace(deviceName))
+        {
+            deviceName = string.IsNullOrWhiteSpace(progress.DeviceId) ? "对方设备" : progress.DeviceId;
+        }
+
+        AppLog.Write($"HC 传输完成：operation={operationId}，direction={progress.Direction}，file={progress.FileName}");
+        _notifications.ShowTransferCompleted(
+            deviceName,
+            progress.FileName,
+            progress.TotalSize ?? progress.CurrentSize ?? 0,
+            progress.Direction);
     }
 
     private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
@@ -242,7 +276,9 @@ public sealed class FileTransferInbox : IDisposable
 
     private async Task PollAsync()
     {
-        if (_busy || _pending is not null || !_session.IsConnected || _session.Client is not { } client)
+        // 已有待确认请求也要继续轮询：手机端超时后重发会生成新的 operationId，
+        // 只有事件时才换新请求的话，用户点过「稍后」后重发的传输仍然弹不出来。
+        if (_busy || !_session.IsConnected || _session.Client is not { } client)
         {
             return;
         }
@@ -250,8 +286,9 @@ public sealed class FileTransferInbox : IDisposable
         try
         {
             var status = await client.GetFileTransferStatusAsync().ConfigureAwait(true);
+            // 真实 getFileTransferStatus 的条目没有 direction（见 09-file-transfer.md §4.4），
+            // 只能按 status=waiting/pending 判定待确认的接收请求，不能再按 direction 过滤。
             var waiting = status?.Transfers.FirstOrDefault(item =>
-                item.Direction?.ToLowerInvariant() is "receive" &&
                 item.Status?.ToLowerInvariant() is "waiting" or "pending");
 
             if (waiting is not null)

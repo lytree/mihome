@@ -33,8 +33,8 @@ public sealed class ScheduleService : IDisposable
         _timer.Tick += async (_, _) => await TickAsync().ConfigureAwait(false);
     }
 
-    /// <summary>需要提示给用户的一句话（执行成功、失败、错过）。</summary>
-    public event Action<string>? Notified;
+    /// <summary>需要提示给用户的提示（执行成功、失败、错过）：窗口内提示条与系统通知共用。</summary>
+    public event Action<AppNotice>? Notified;
 
     /// <summary>规则被触发后（无论成功失败）通知界面刷新。</summary>
     public event EventHandler? RulesChanged;
@@ -94,7 +94,7 @@ public sealed class ScheduleService : IDisposable
 
                 if (late > LateTolerance)
                 {
-                    Notify($"错过了 {rule.Time} 的「{rule.DeviceName}」定时，未补执行");
+                    Notify("定时未执行", $"错过了 {rule.Time} 的「{rule.DeviceName}」定时，未补执行", error: true);
                     continue;
                 }
 
@@ -133,44 +133,44 @@ public sealed class ScheduleService : IDisposable
             var info = _hub.Devices.FirstOrDefault(d => string.Equals(d.Did, rule.Did, StringComparison.Ordinal));
             if (info is null)
             {
-                Notify($"定时失败：设备「{name}」已不在家庭里");
+                Notify("定时执行失败", $"设备「{name}」已不在家庭里", error: true);
                 return false;
             }
 
             name = info.Name ?? name;
             if (info.IsOnline == false)
             {
-                Notify($"定时跳过：{name} 当前离线");
+                Notify("定时已跳过", $"{name} 当前离线", error: true);
                 return false;
             }
 
             var spec = _hub.FindSpec(rule.Did) ?? await _hub.LoadSpecAsync(info).ConfigureAwait(false);
             if (spec is null)
             {
-                Notify($"定时失败：{name} 没有可用的功能规格");
+                Notify("定时执行失败", $"{name} 没有可用的功能规格", error: true);
                 return false;
             }
 
             var power = FindPowerProperty(spec);
             if (power is null)
             {
-                Notify($"定时失败：{name} 没有可写的开关属性");
+                Notify("定时执行失败", $"{name} 没有可写的开关属性", error: true);
                 return false;
             }
 
             var result = await _hub.SetPropertyAsync(rule.Did, power, rule.TurnOn).ConfigureAwait(false);
             if (result.Code is 0 or 1)
             {
-                Notify($"已执行定时：{rule.Time} {name} → {(rule.TurnOn ? "开" : "关")}");
+                Notify("定时已执行", $"已执行定时：{rule.Time} {name} → {(rule.TurnOn ? "开" : "关")}");
                 return true;
             }
 
-            Notify($"定时失败：{name} 返回 code={result.Code}");
+            Notify("定时执行失败", $"「{name}」返回 code={result.Code}", error: true);
             return false;
         }
         catch (Exception ex)
         {
-            Notify($"定时失败：{name}：{ex.Message}");
+            Notify("定时执行失败", $"{name}：{ex.Message}", error: true);
             return false;
         }
     }
@@ -187,7 +187,11 @@ public sealed class ScheduleService : IDisposable
         return spec.Properties.FirstOrDefault(p => p.Writable && p.Format == MiotFormat.Bool);
     }
 
-    private void Notify(string message) => _dispatcher.TryEnqueue(() => Notified?.Invoke(message));
+    private void Notify(string title, string body, bool error = false)
+    {
+        var notice = new AppNotice(title, body, error);
+        _dispatcher.TryEnqueue(() => Notified?.Invoke(notice));
+    }
 
     /// <inheritdoc />
     public void Dispose() => _timer.Stop();

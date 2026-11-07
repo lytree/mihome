@@ -38,8 +38,8 @@ public sealed class AutomationService : IDisposable
         _timer.Tick += async (_, _) => await TickAsync().ConfigureAwait(false);
     }
 
-    /// <summary>需要提示给用户的一句话（执行成功、失败、错过）。</summary>
-    public event Action<string>? Notified;
+    /// <summary>需要提示给用户的提示（执行成功、失败、错过）：窗口内提示条与系统通知共用。</summary>
+    public event Action<AppNotice>? Notified;
 
     /// <summary>规则执行完（无论成败）后触发，界面刷新列表。</summary>
     public event EventHandler? RulesChanged;
@@ -130,7 +130,7 @@ public sealed class AutomationService : IDisposable
                 if (moment - todayTarget > LateTolerance)
                 {
                     rule.LastResult = $"错过 {rule.Time}，未补执行";
-                    Notify($"错过了「{rule.Name}」的定时（{rule.Time}），未补执行");
+                    Notify("自动化未执行", $"错过了「{rule.Name}」的定时（{rule.Time}），未补执行", error: true);
                     continue;
                 }
 
@@ -188,7 +188,10 @@ public sealed class AutomationService : IDisposable
             rule.LastRunAt = DateTimeOffset.UtcNow;
             SettingsStore.Save(_hub.Settings);
 
-            Notify($"「{rule.Name}」{reason}：{summary}");
+            Notify(
+                success ? "自动化已执行" : "自动化执行有失败",
+                $"「{rule.Name}」{reason}：{summary}",
+                error: !success);
             RaiseRulesChanged();
 
             return new AutomationRun(success, summary, steps);
@@ -447,7 +450,11 @@ public sealed class AutomationService : IDisposable
 
     private void RaiseRulesChanged() => _dispatcher.TryEnqueue(() => RulesChanged?.Invoke(this, EventArgs.Empty));
 
-    private void Notify(string message) => _dispatcher.TryEnqueue(() => Notified?.Invoke(message));
+    private void Notify(string title, string body, bool error = false)
+    {
+        var notice = new AppNotice(title, body, error);
+        _dispatcher.TryEnqueue(() => Notified?.Invoke(notice));
+    }
 
     /// <inheritdoc />
     public void Dispose() => Stop();
