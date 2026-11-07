@@ -7,6 +7,9 @@ namespace MiHome.Tests;
 public sealed class DeviceFeatureCatalogTests
 {
     private static InterconnectDevice Phone(params (string Key, bool Value)[] capabilities)
+        => Device("phone", capabilities);
+
+    private static InterconnectDevice Device(string type, params (string Key, bool Value)[] capabilities)
     {
         var obj = new JsonObject();
         foreach (var (key, value) in capabilities)
@@ -18,7 +21,7 @@ public sealed class DeviceFeatureCatalogTests
         {
             Id = "7A6B12A2",
             Name = "lytree",
-            Type = "phone",
+            Type = type,
             MarketName = "Xiaomi 15",
             Capabilities = InterconnectCapabilities.FromJson(obj),
         };
@@ -78,15 +81,50 @@ public sealed class DeviceFeatureCatalogTests
     }
 
     [Fact]
-    public void Describe_AlwaysListsEveryFeatureInStableOrder()
+    public void Describe_Phone_ListsPhoneFeaturesWithoutPadExtension()
     {
         var features = DeviceFeatureCatalog.Describe(Phone(("fileTransfer", true)));
+
+        Assert.Equal(
+            ["fileTransfer", "sharedDesktop", "recentApps", "clipboard", "screenMirroring",
+             "keyboardMouseShare", "ring", "hotspot", "networkCollaboration", "distributedCamera"],
+            features.Select(f => f.Key).ToArray());
+        Assert.DoesNotContain(features, f => f.Key == "padExtension");
+    }
+
+    [Fact]
+    public void Describe_Pad_IncludesPadExtension()
+    {
+        var features = DeviceFeatureCatalog.Describe(Device("pad", ("padExtension", true)));
 
         Assert.Equal(
             ["fileTransfer", "sharedDesktop", "recentApps", "clipboard", "screenMirroring",
              "keyboardMouseShare", "ring", "hotspot", "networkCollaboration", "distributedCamera",
              "padExtension"],
             features.Select(f => f.Key).ToArray());
+    }
+
+    [Theory]
+    [InlineData("tv")]
+    [InlineData("car")]
+    [InlineData("earphone")]
+    [InlineData("camera")]
+    public void Describe_NonPhoneDevices_ListOnlyCrossDeviceFeatures(string type)
+    {
+        var features = DeviceFeatureCatalog.Describe(Device(type, ("fileTransfer", true)));
+
+        Assert.Equal(
+            ["fileTransfer", "clipboard", "hotspot", "networkCollaboration"],
+            features.Select(f => f.Key).ToArray());
+    }
+
+    [Fact]
+    public void Describe_UnknownType_KeepsEveryFeature()
+    {
+        var features = DeviceFeatureCatalog.Describe(Device(string.Empty, ("fileTransfer", true)));
+
+        Assert.Equal(11, features.Count);
+        Assert.Contains(features, f => f.Key == "padExtension");
     }
 
     [Fact]

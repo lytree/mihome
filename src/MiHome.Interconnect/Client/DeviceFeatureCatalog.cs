@@ -60,7 +60,47 @@ public static class DeviceFeatureCatalog
     private const string CameraGlyph = "\uE722";
     private const string PadGlyph = "\uE7F8";
 
-    /// <summary>按固定顺序给出当前设备的功能项（含未实现项，便于如实展示）。</summary>
+    private enum DeviceKind
+    {
+        Unknown,
+        Phone,
+        Pad,
+        Tv,
+        Car,
+        Earphone,
+        Camera,
+    }
+
+    private static readonly DeviceKind[] AllKinds =
+    [
+        DeviceKind.Phone,
+        DeviceKind.Pad,
+        DeviceKind.Tv,
+        DeviceKind.Car,
+        DeviceKind.Earphone,
+        DeviceKind.Camera,
+    ];
+
+    private static readonly DeviceKind[] PhoneOrPad = [DeviceKind.Phone, DeviceKind.Pad];
+
+    private static readonly DeviceKind[] PadOnly = [DeviceKind.Pad];
+
+    private static DeviceKind Classify(string type) => type.ToLowerInvariant() switch
+    {
+        "phone" => DeviceKind.Phone,
+        "pad" or "tablet" => DeviceKind.Pad,
+        "tv" => DeviceKind.Tv,
+        "car" => DeviceKind.Car,
+        "earphone" or "earbuds" => DeviceKind.Earphone,
+        "camera" => DeviceKind.Camera,
+        _ => DeviceKind.Unknown,
+    };
+
+    /// <summary>
+    /// 按固定顺序给出当前设备的功能项（含未实现项，便于如实展示）。
+    /// 设备类型决定哪些功能项适用：平板扩展只给平板，投屏/最近应用/相机只给手机与平板，
+    /// 互传/剪贴板/热点/网络协同对所有类型适用；类型未知时保持全量展示。
+    /// </summary>
     public static IReadOnlyList<DeviceFeature> Describe(InterconnectDevice? device)
     {
         if (device is null)
@@ -69,21 +109,27 @@ public static class DeviceFeatureCatalog
         }
 
         var capabilities = device.Capabilities;
+        var kind = Classify(device.Type);
 
-        return
-        [
-            Build("fileTransfer", "小米互传", "发送 / 接收文件", SendGlyph, capabilities.FileTransfer, hostImplemented: true),
-            Build("sharedDesktop", "妙享桌面", "在电脑上操作手机", ScreenGlyph, capabilities.SharedDesktop, hostImplemented: true),
-            Build("recentApps", "最近应用", "在电脑上打开手机应用", RecentGlyph, capabilities.RecentApps, hostImplemented: true),
-            Build("clipboard", "跨设备剪贴板", "复制粘贴跨设备", ClipboardGlyph, capabilities.Clipboard, hostImplemented: true),
-            Build("screenMirroring", "屏幕镜像", "仅镜像画面", MirrorGlyph, capabilities.ScreenMirroring, hostImplemented: true),
-            Build("keyboardMouseShare", "键鼠共享", "一套键鼠控制两台设备", KeyboardGlyph, capabilities.KeyboardMouseShare, hostImplemented: false),
-            Build("ring", "响铃查找", "让手机响铃定位", RingGlyph, capabilities.Ring, hostImplemented: false),
-            Build("hotspot", "热点直连", "无网络时点对点传输", HotspotGlyph, capabilities.Hotspot, hostImplemented: false),
-            Build("networkCollaboration", "网络协同", "共享两端网络", NetworkGlyph, capabilities.NetworkCollaboration, hostImplemented: false),
-            Build("distributedCamera", "分布式相机", "把手机相机当摄像头", CameraGlyph, capabilities.DistributedCamera, hostImplemented: false),
-            Build("padExtension", "平板扩展", "把平板当副屏", PadGlyph, capabilities.PadExtension, hostImplemented: false),
-        ];
+        var entries = new (DeviceFeature Feature, DeviceKind[] Kinds)[]
+        {
+            (Build("fileTransfer", "小米互传", "发送 / 接收文件", SendGlyph, capabilities.FileTransfer, hostImplemented: true), AllKinds),
+            (Build("sharedDesktop", "妙享桌面", "在电脑上操作手机", ScreenGlyph, capabilities.SharedDesktop, hostImplemented: true), PhoneOrPad),
+            (Build("recentApps", "最近应用", "在电脑上打开手机应用", RecentGlyph, capabilities.RecentApps, hostImplemented: true), PhoneOrPad),
+            (Build("clipboard", "跨设备剪贴板", "复制粘贴跨设备", ClipboardGlyph, capabilities.Clipboard, hostImplemented: true), AllKinds),
+            (Build("screenMirroring", "屏幕镜像", "仅镜像画面", MirrorGlyph, capabilities.ScreenMirroring, hostImplemented: true), PhoneOrPad),
+            (Build("keyboardMouseShare", "键鼠共享", "一套键鼠控制两台设备", KeyboardGlyph, capabilities.KeyboardMouseShare, hostImplemented: false), PhoneOrPad),
+            (Build("ring", "响铃查找", "让手机响铃定位", RingGlyph, capabilities.Ring, hostImplemented: false), PhoneOrPad),
+            (Build("hotspot", "热点直连", "无网络时点对点传输", HotspotGlyph, capabilities.Hotspot, hostImplemented: false), AllKinds),
+            (Build("networkCollaboration", "网络协同", "共享两端网络", NetworkGlyph, capabilities.NetworkCollaboration, hostImplemented: false), AllKinds),
+            (Build("distributedCamera", "分布式相机", "把手机相机当摄像头", CameraGlyph, capabilities.DistributedCamera, hostImplemented: false), PhoneOrPad),
+            (Build("padExtension", "平板扩展", "把平板当副屏", PadGlyph, capabilities.PadExtension, hostImplemented: false), PadOnly),
+        };
+
+        return entries
+            .Where(entry => kind is DeviceKind.Unknown || entry.Kinds.Contains(kind))
+            .Select(entry => entry.Feature)
+            .ToArray();
     }
 
     /// <summary>一行摘要：「对方开放 1 项」/「宿主实现了 5 项」这类。</summary>
