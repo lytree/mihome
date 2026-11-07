@@ -19,6 +19,12 @@ public sealed class InterconnectSettings
     /// <summary>原生宿主可执行文件路径（留空则使用默认探测结果）。</summary>
     public string? NativeHostPath { get; set; }
 
+    /// <summary>
+    /// 用户拒绝过入站放行（UAC 点了「否」）的宿主路径。启动阶段只对**别的**路径再自动申请一次，
+    /// 否则每次开机都弹一遍 UAC；手动「放行接收」按钮不受此限制。
+    /// </summary>
+    public string? FirewallDeclinedHostPath { get; set; }
+
     /// <summary>上次选中的互联设备 id（启动时自动选中）。</summary>
     public string? RememberedDeviceId { get; set; }
 

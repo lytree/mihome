@@ -109,6 +109,7 @@ public static class AppServices
             : "MiService 账号通道：当前平台不支持，已跳过");
 
         // HC 是唯一主路径：先建立 HC 会话（失败只记录原因，不影响界面启动）。
+        // 防火墙放行在会话内部、拉起 MiPcContinuity.exe 之前完成（见 InterconnectSession.InitializeCoreAsync）。
         await Interconnect.InitializeAsync().ConfigureAwait(false);
 
         // 账号态以 HC 为准，连上后立即对齐一次。

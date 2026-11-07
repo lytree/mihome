@@ -56,6 +56,13 @@ public sealed class SettingsService
         set => Update(d => d.NativeHostPath = value);
     }
 
+    /// <summary>用户拒绝过入站放行的宿主路径（启动阶段不再为同一路径重复申请提权）。</summary>
+    public string? FirewallDeclinedHostPath
+    {
+        get => Data.FirewallDeclinedHostPath;
+        set => Update(d => d.FirewallDeclinedHostPath = value);
+    }
+
     /// <summary>上次选中的设备 id（启动时自动选中）。</summary>
     public string? RememberedDeviceId
     {

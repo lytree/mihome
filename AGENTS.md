@@ -105,6 +105,12 @@
   定位顺序：设置里的路径 → **随包** `native-interconnect\win32\`（仓库 `runtime/native-interconnect/win32/`，
   git 忽略；由 `MiHome.Desktop.csproj` 复制进产物）→ 注册表 App Paths → 标准目录扫描。
   不要再引入第二个原生宿主、Thrift 门面或 `--bundle-smartshare` 这类开关。
+- **接收文件要靠入站防火墙放行**：手机 / 平板发文件给本机时，原生会在本机开 TCP 端口等对端连入
+  （`NotifyChannelServerCreated port=…`），Windows 防火墙按**程序**放行入站；随包宿主路径默认没有规则，
+  表现为「通道建立 → 19 秒后 `channel destroy manually`、`transferArrived` 永远不来、发送方向却正常」。
+  改动宿主定位 / 打包目录时要记得重新放行（启动时会自动检测并提权补规则；手动入口在
+  设置 → 设备互联 → 「放行接收」，实现在 `Services/NativeHostFirewall.cs` + `InterconnectSession.EnsureInboundFirewallAsync`，
+  细节见 [docs/hyperconnect/09-file-transfer.md](docs/hyperconnect/09-file-transfer.md) §4.9）。
 
 ## 4. 构建与测试
 

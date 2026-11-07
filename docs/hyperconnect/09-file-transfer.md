@@ -207,6 +207,68 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
   不认识的码原样透传（保留按码搜日志的能力），并叠加上面那条"已发完"判据。
   原始码仍会以 `HC 传输失败：… error=…` 的形态落到 `desktop-.log`。
 
+## 4.9 接收失败：入站防火墙没放行随包宿主（2026-11-07 实测，手机 / 平板 → PC）
+
+**现象**（`desktop-.log` + `%ProgramData%\MI\Lyra\Log\micont_service_micont_*.log`）：
+
+```
+13:29:09  [midrop][lyra]MiLyraShareServiceListener OnServiceChanged service_name=...:miLyraShare device_id=7A6B12A2
+13:29:10  [midrop][lyra]OnChannelConfirm device_id=7A6B12A2 service_name=pcmanager:miLyraShareTransfer channel_id=47
+13:29:10  [midrop][lyra]OnReceiveSessionRequestResult result.code=0
+13:29:10  [midrop][lyra]receive file ConfirmChannel kMiContChannelConfirmResultAccepted err_code=0
+13:29:10  lyra-channel: ... local_addr=192.168.x.104, addr=192.168.x.103, port=63180 ...   # 本机开的接收端口
+          —— 之后 19 秒无任何 file_send_request / OnChannelReceive / OnReceiveTaskArrived ——
+13:29:29  lyra-channel: HandleChannelRemove channel_id=47, error_code=52014, msg="channel destroy manually"
+```
+
+同时 `getFileTransferStatus` 全程 `{"count":0,"transfers":[]}`，本进程没有 `transferArrived`、
+`HC 收到互传请求` 一条都没有 —— 看起来像"手机根本没发"，实际是**对端连不进本机**。
+
+**原因**：接收方向的字节流不走 RPC，也不复用 Lyra 的长连接，而是由原生在**本机开一个 TCP 端口**
+（`NotifyChannelServerCreated port=63180`，`ChannelHandler::HandleChannelCreate ... is_socket=1`），
+对端连进来后发 `file_send_request`。Windows 防火墙按**程序**放行入站：随包宿主
+（产物 / 仓库里的 `native-interconnect\win32\MiPcContinuity.exe`）没有任何入站规则，
+被 default-inbound=Block 静默丢弃；安装版宿主由 HC 安装器写过 `MiPcContinuity` 规则（Profile=Any），
+所以「官方客户端能收、我们的能发不能收」。
+
+**证据**（`HNetCfg.FwPolicy2` 枚举 688 条规则 / 267 条启用中的入站允许）：
+
+| 宿主路径 | 命中的入站允许规则 |
+| --- | --- |
+| `F:\...\artifacts\publish\...\native-interconnect\win32\MiPcContinuity.exe`（随包） | **0 条** → BLOCKED |
+| `C:\Program Files\MI\HyperConnect\2.0.4.577\resources\native-interconnect\win32\MiPcContinuity.exe` | `MiPcContinuity` → ALLOWED |
+
+**修复**：给**实际在跑的那个宿主 exe** 加一条入站放行（任意配置文件，程序级即可，端口是动态的）：
+
+```powershell
+netsh advfirewall firewall add rule name="MiHome.NET 互联接收（MiPcContinuity）" `
+  dir=in action=allow program="<宿主 exe 绝对路径>" enable=yes profile=any
+```
+
+界面入口：设置 → 设备互联 → 「接收文件（手机 / 平板 → 本机）」一行 + 「放行接收（需要管理员）」
+（`Services/NativeHostFirewall.cs`：COM 只读检查 + `netsh` 提权添加）。
+
+**启动自动处理**（`InterconnectSession.EnsureInboundFirewallAsync`，在 `InitializeCoreAsync` 里、**拉起宿主之前**执行）：
+
+1. 先用 `NativeHostLocator` 解析出宿主 exe 路径（只定位、不拉起），对这份 `MiPcContinuity.exe` 做 `Check()`；
+   已放行直接返回，不打扰；
+2. 未放行 → 申请提权（`runas`）执行上面那条 netsh；进程本身已经是管理员时直接跑，不弹 UAC；
+   顺序很关键：规则必须在 `MiPcContinuity.exe` **开始监听之前**就位，后补只对之后的连接生效，
+   第一波从手机发来的连接仍会被丢；
+3. 用户点了 UAC 的「否」→ 把该宿主路径记进 `Interconnect.FirewallDeclinedHostPath`，
+   之后同一路径的启动**不再自动申请**（换路径——比如重新发布到新目录——才会再问一次）；
+4. 结果都落到 `desktop-.log`（`HC 接收放行：…`），设置页那行状态同步刷新。
+
+规则是**程序级 + 绝对路径**，所以重新发布到别的目录、换机器都要重新放行一次；
+手动按钮任何时候都能重试，不受"拒绝过"的记忆影响。
+
+> **只能按路径放行，不能按文件名**：Windows 防火墙规则没有 `MiPcContinuity.exe` 这种通配写法，
+> 匹配的是进程映像的**绝对路径**。所以"按名字检查"只用于诊断：`Check()` 会把「已为另一份
+> `MiPcContinuity.exe` 放行（如官方安装版）」写进状态里 —— 这时接收仍然是坏的，因为当前跑的是随包那份。
+
+**排查口径**：发送方向（PC → 手机）正常、只有接收失败时，先看这一行状态，不要先去怀疑热点 / 网络路径；
+`transferArrived` 全无 + 通道 19 秒后被 `channel destroy manually` 是这条问题的指纹。
+
 ## 5. C# 落点
 
 | 文件 | 职责 |
@@ -219,6 +281,9 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
 | `Mock/MockInterconnectServer.cs` | 对齐原生：`count/transfers` 状态表、空列表/非法 deviceId/未知设备/`accept` 字段/`operationId not found`/`All transfers cancelled`、事件字段补齐、`fileType` 白名单推断 |
 | `MiHome.Desktop/ViewModels/TransfersViewModel.cs` | `SyncFromStatus` 把 `transfers[]` 并入列表；事件按 `DecodeProgress/DecodeArrival/DecodeHotspot` 解码后分派；接受/拒绝/取消都检查回执 `Accepted`；刷新区分"原生不支持刷新设备发现" |
 | `MiHome.Desktop/Views/TransfersPage.xaml` | 列表项 = 方向 + 文件名/文件数 + 状态；第二行进度条 + 体积 + deviceId；失败原因单独一行（`HasError` 控制可见） |
+| `MiHome.Desktop/Services/NativeHostFirewall.cs` | 原生宿主 exe 的入站放行检查（`HNetCfg.FwPolicy2` 只读）+ 提权放行（`netsh`，固定规则名） |
+| `MiHome.Desktop/Services/InterconnectSession.cs` | 连接后 `RefreshInboundFirewall()`；未放行落一条带命令的警告日志 |
+| `MiHome.Desktop/ViewModels/InterconnectSettingsViewModel.cs` | 「接收文件」状态行 + 「放行接收（需要管理员）」命令（见 §4.9） |
 
 ### 5.1 与 JS 业务规则的对应
 
@@ -260,6 +325,8 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
   得先把文件落到磁盘再传路径（原生只接受路径）。
 - 方法未实现是**正常状态**，不是错误：`TryRefreshFileTransferDiscoveryAsync` 返回 null 表示
   "原生宿主不支持"，UI 提示而不是报错。
+- **接收依赖入站放行**：随包宿主默认没有防火墙规则，接收会被静默丢弃（§4.9）。这条不能靠代码自动
+  修（加规则需要管理员），所以只做了「检测 + 一键提权放行」，跨机器 / 换构建目录都要重新放行。
 
 ## 8. 验证
 

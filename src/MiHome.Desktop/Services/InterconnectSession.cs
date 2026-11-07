@@ -19,6 +19,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     private NativeInterconnectHost? _host;
     private InterconnectHeartbeat? _heartbeat;
     private bool _disposed;
+    private bool _startupFirewallChecked;
 
     public InterconnectSession(SettingsService settings)
     {
@@ -35,6 +36,12 @@ public sealed class InterconnectSession : IAsyncDisposable
     public string StatusText { get; private set; } = "尚未连接 HyperConnect 原生宿主";
 
     public string? LastError { get; private set; }
+
+    /// <summary>
+    /// 原生宿主的入站防火墙放行状态：手机 / 平板发文件给本机需要它，未放行时通道能建立，
+    /// 但文件清单到不了原生（表现为「对方一直等、本机没有任何提示」）。
+    /// </summary>
+    public InboundFirewallStatus InboundFirewall { get; private set; } = InboundFirewallStatus.Unknown("尚未检测");
 
     public event Action? StateChanged;
 
@@ -95,6 +102,11 @@ public sealed class InterconnectSession : IAsyncDisposable
     {
         AppLog.Write("HC 互联会话初始化开始（拉起 MiPcContinuity.exe → 等 system.handshake）");
         await DisposeHostAsync().ConfigureAwait(false);
+
+        // 放行必须发生在**宿主开始监听之前**：接收方向的 TCP 端口是宿主拉起后才开的，
+        // 规则后补只对之后的连接生效，第一次从手机 / 平板发过来的文件仍会被丢。
+        // 所以先按定位结果对 MiPcContinuity.exe 做一次检查（需要时提权放行），再拉起宿主。
+        await EnsureInboundFirewallAsync(ResolveHostPath(), cancellationToken).ConfigureAwait(false);
 
         var host = new NativeInterconnectHost(new NativeInterconnectHostOptions
         {
@@ -159,8 +171,31 @@ public sealed class InterconnectSession : IAsyncDisposable
 
         StatusText = $"已连接 HyperConnect 原生宿主（{host.Location?.Source ?? "未知来源"}）";
         LastError = null;
+        RefreshInboundFirewall();
         StartHeartbeat(client);
         StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// 复查原生宿主的入站放行状态（连接后、用户在设置页点「放行接收」后都调一次）。
+    /// 未放行时落一条可检索的警告：这是「收不到手机 / 平板发来的文件」最常见的原因。
+    /// </summary>
+    public void RefreshInboundFirewall() => RefreshInboundFirewall(Location?.Path);
+
+    private void RefreshInboundFirewall(string? hostPath)
+    {
+        InboundFirewall = NativeHostFirewall.Check(hostPath);
+
+        if (InboundFirewall.IsBlocked)
+        {
+            AppLog.Warn(
+                $"HC 原生宿主未放行入站防火墙（{hostPath}）：手机 / 平板发来的文件会被静默丢弃。" +
+                $"放行命令：{NativeHostFirewall.BuildManualCommand(hostPath ?? @"<目录>\MiPcContinuity.exe")}");
+        }
+        else
+        {
+            AppLog.Write($"HC 原生宿主入站防火墙：{InboundFirewall.Detail}");
+        }
     }
 
     /// <summary>强制重连（设置页「重新连接」）。</summary>
@@ -169,6 +204,86 @@ public sealed class InterconnectSession : IAsyncDisposable
         await DisposeHostAsync().ConfigureAwait(false);
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// 启动阶段的一次性检查：入站未放行就申请提权补一条防火墙规则。
+    /// <para>
+    /// 只在**需要时**弹一次 UAC：已经放行 / 上次用户拒绝对同一路径都直接跳过，
+    /// 手动「放行接收」按钮不受这个门控限制。同一进程内只跑一次（重连不重复弹）。
+    /// </para>
+    /// </summary>
+    public Task EnsureInboundFirewallAsync(CancellationToken cancellationToken = default)
+        => EnsureInboundFirewallAsync(Location?.Path, cancellationToken);
+
+    /// <summary>
+    /// 针对指定宿主 exe 做检查 + 放行。<paramref name="hostPath"/> 由定位器给出（未拉起宿主时也能用），
+    /// 供启动流程在拉起 <c>MiPcContinuity.exe</c> **之前**先把入站规则办掉。
+    /// </summary>
+    private async Task EnsureInboundFirewallAsync(string? hostPath, CancellationToken cancellationToken)
+    {
+        if (_startupFirewallChecked)
+        {
+            return;
+        }
+
+        _startupFirewallChecked = true;
+
+        RefreshInboundFirewall(hostPath);
+        if (!InboundFirewall.IsBlocked)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(hostPath))
+        {
+            AppLog.Write("HC 接收放行：未定位到原生宿主，跳过入站放行检查");
+            return;
+        }
+
+        if (string.Equals(_settings.FirewallDeclinedHostPath, hostPath, StringComparison.OrdinalIgnoreCase))
+        {
+            AppLog.Write($"HC 接收放行：该路径上次已由用户拒绝（{hostPath}），启动阶段不再申请提权");
+            return;
+        }
+
+        AppLog.Write($"HC 接收放行：启动前检查 MiPcContinuity.exe 入站未放行（{hostPath}），申请管理员权限添加防火墙规则");
+        var result = await Task.Run(() => TryAllow(hostPath), cancellationToken).ConfigureAwait(false);
+
+        RefreshInboundFirewall(hostPath);
+
+        if (result.Added)
+        {
+            AppLog.Write($"HC 接收放行：已添加规则，当前状态 {InboundFirewall.Detail}");
+            if (!InboundFirewall.IsAllowed)
+            {
+                // 规则加上了但枚举还没看到：多半是策略刷新延迟，界面仍会显示未放行，由下一次启动复核。
+                AppLog.Warn("HC 接收放行：规则已添加，但防火墙枚举尚未生效");
+            }
+        }
+        else if (result.Canceled)
+        {
+            _settings.FirewallDeclinedHostPath = hostPath;
+            AppLog.Warn($"HC 接收放行：用户取消了提权，后续启动不再自动申请。{result.Message}");
+        }
+        else
+        {
+            AppLog.Warn($"HC 接收放行：失败。{result.Message}");
+        }
+
+        StateChanged?.Invoke();
+    }
+
+    private static (bool Added, string Message, bool Canceled) TryAllow(string path)
+    {
+        var added = NativeHostFirewall.TryAllow(path, out var message, out var canceled);
+        return (added, message, canceled);
+    }
+
+    /// <summary>
+    /// 按「设置里的路径 → 随包 → App Paths → 标准目录」解析宿主 exe（只定位、不拉起进程），
+    /// 让启动流程能在 <c>MiPcContinuity.exe</c> 开始监听之前先把入站规则办掉。
+    /// </summary>
+    private string? ResolveHostPath() => NativeHostLocator.Locate(_settings.NativeHostPath)?.Path;
 
     /// <summary>把 HC 事件切到 UI 线程的便捷封装。</summary>
     public void Post(Action action) => AppServices.Post(action);

@@ -36,6 +36,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsReconnecting, ShowError);
         RunDiagnosticsCommand = TrackAsync(RunDiagnosticsAsync, () => HostConnected, ShowError);
         AcceptPrivacyCommand = TrackAsync(AcceptPrivacyAsync, () => HostConnected, ShowError);
+        AllowReceiveCommand = TrackAsync(AllowReceiveAsync, () => !IsReconnecting, ShowError);
         OpenReceiveFolderCommand = new RelayCommand(OpenReceiveFolder);
         _privacyText = _settings.PrivacyConsentAccepted
             ? "本机记录：已同意互联隐私协议"
@@ -103,6 +104,32 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
             return $"{location.Path}（来源：{location.Source}）";
         }
     }
+
+    /// <summary>
+    /// 接收文件（手机 / 平板 → 本机）的入站防火墙状态。
+    /// 未放行时通道能建立、对端却发不进来，界面上只能看到「对方没有反应」。
+    /// </summary>
+    public string ReceiveFirewallText
+    {
+        get
+        {
+            var status = AppServices.Interconnect.InboundFirewall;
+            var path = AppServices.Interconnect.Location?.Path;
+            return status.Verdict switch
+            {
+                InboundFirewallVerdict.Allowed => $"接收文件：{status.Detail}",
+                InboundFirewallVerdict.Blocked =>
+                    $"接收文件：{status.Detail}（宿主：{path ?? "未定位"}）",
+                _ => $"接收文件：无法检测入站放行（{status.Detail}）",
+            };
+        }
+    }
+
+    /// <summary>入站未放行时才允许点「放行接收」。</summary>
+    public bool CanAllowReceive => AppServices.Interconnect.InboundFirewall.Verdict == InboundFirewallVerdict.Blocked;
+
+    /// <summary>提权添加防火墙入站放行规则，然后复查状态。</summary>
+    public ICommand AllowReceiveCommand { get; }
 
     /// <summary>MiService 账号通道（系统账号服务）状态。</summary>
     public string MiServiceText
@@ -433,6 +460,34 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 放行原生宿主的入站端口（手机 / 平板 → 本机的接收通道要用）。
+    /// 添加规则需要管理员：走 UAC 提权，用户拒绝时给出可手动执行的 netsh 命令。
+    /// </summary>
+    private Task AllowReceiveAsync()
+    {
+        var path = AppServices.Interconnect.Location?.Path;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            StatusMessage = "未定位到 MiPcContinuity.exe，无法放行";
+            return Task.CompletedTask;
+        }
+
+        var added = NativeHostFirewall.TryAllowElevated(path, out var message);
+        AppServices.Interconnect.RefreshInboundFirewall();
+
+        StatusMessage = AppServices.Interconnect.InboundFirewall.Verdict switch
+        {
+            InboundFirewallVerdict.Allowed => "已放行接收：现在可以从手机 / 平板发文件过来",
+            InboundFirewallVerdict.Blocked => $"放行未生效：{message}",
+            _ => $"已提交放行命令，但状态仍无法读取：{message}",
+        };
+
+        AppLog.Write($"HC 接收放行：added={added} {message}");
+        RaiseAll();
+        return Task.CompletedTask;
+    }
+
     /// <summary>一键体检：<c>checkEnv</c> + <c>getNetworkStatus</c>（两个都是宿主已实现的 query）。</summary>
     private async Task RunDiagnosticsAsync()
     {
@@ -567,6 +622,8 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HostStatusText));
         OnPropertyChanged(nameof(HostLocationText));
+        OnPropertyChanged(nameof(ReceiveFirewallText));
+        OnPropertyChanged(nameof(CanAllowReceive));
         OnPropertyChanged(nameof(MiServiceText));
         OnPropertyChanged(nameof(LinkHealthText));
         OnPropertyChanged(nameof(IsAvailable));
