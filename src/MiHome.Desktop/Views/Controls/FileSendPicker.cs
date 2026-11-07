@@ -12,22 +12,6 @@ namespace MiHome.Desktop.Views.Controls;
 /// </summary>
 internal static class FileSendPicker
 {
-    /// <summary>弹出多选文件对话框；取消时返回空数组，异常上抛给调用方。</summary>
-    public static async Task<string[]> PickPathsAsync()
-    {
-        var picker = new FileOpenPicker
-        {
-            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-            ViewMode = PickerViewMode.List,
-        };
-        picker.FileTypeFilter.Add("*");
-
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, App.Current.WindowHandle);
-
-        var files = await picker.PickMultipleFilesAsync();
-        return files is null || files.Count == 0 ? [] : files.Select(file => file.Path).ToArray();
-    }
-
     public static async Task PickAndSendAsync(DevicesViewModel? viewModel)
     {
         if (viewModel is null)
@@ -37,13 +21,22 @@ internal static class FileSendPicker
 
         try
         {
-            var paths = await PickPathsAsync();
-            if (paths.Length == 0)
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List,
+            };
+            picker.FileTypeFilter.Add("*");
+
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, App.Current.WindowHandle);
+
+            var files = await picker.PickMultipleFilesAsync();
+            if (files is null || files.Count == 0)
             {
                 return;
             }
 
-            await viewModel.SendFilesAsync(paths);
+            await viewModel.SendFilesAsync(files.Select(file => file.Path).ToArray());
         }
         catch (Exception exception)
         {

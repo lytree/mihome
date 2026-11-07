@@ -7,12 +7,7 @@
     mc:Ignorable="d">
 
     <StackPanel VerticalAlignment="Top" Spacing="12">
-        <!--
-            小米互传（HC 原生传输）暂时禁用：SendFileTransfer 走 MiPcContinuity 的 FileAdapter，
-            大文件传到 100% 后会在原生侧失败且拿不到 error 原文。先只保留自行实现的 MiDrop 直连，
-            需要恢复时把下面这段注释打开，并同步恢复 CapabilityCardsControl.xaml.cs 里的拖放/选择文件处理。
-        -->
-        <!--
+        <!-- 小米互传：卡片本身就是发送入口（拖放 / 选择文件），不再只是跳转 -->
         <Border
             x:Name="TransferCard"
             Padding="20,16"
@@ -60,6 +55,7 @@
                         TextWrapping="Wrap"
                         Visibility="{Binding HasTransferStatus, Converter={StaticResource BoolToVisibility}}" />
 
+                    <!-- 待确认的接收请求（原「文件互传」页的接受/拒绝，收进卡片） -->
                     <StackPanel
                         Orientation="Horizontal"
                         Spacing="8"
@@ -88,180 +84,6 @@
                     CornerRadius="10"
                     Visibility="Collapsed" />
             </Grid>
-        </Border>
-        -->
-
-        <!-- MiDrop 直连：HyperConnect 之外的 HTTPS 数据面（默认 TCP 10000），按地址收发 -->
-        <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-            <StackPanel Spacing="10">
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="MiDrop 直连" />
-                        <TextBlock
-                            Style="{StaticResource ShellDescriptionStyle}"
-                            Text="HyperConnect 之外的 HTTPS 数据面，按地址直连收发"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button
-                        Grid.Column="1"
-                        VerticalAlignment="Top"
-                        Command="{Binding Transfers.ToggleMiDropCommand}"
-                        Content="{Binding Transfers.MiDropToggleText, Mode=OneWay}" />
-                </Grid>
-
-                <TextBlock
-                    Style="{StaticResource CaptionStyle}"
-                    Text="{Binding Transfers.MiDropStatusText, Mode=OneWay}"
-                    TextWrapping="Wrap" />
-
-                <!-- 收发进度：字段与 HC 的 transferProgress 一致（currentSize / totalSize / status） -->
-                <StackPanel Spacing="4" Visibility="{Binding Transfers.IsMiDropProgressVisible, Converter={StaticResource BoolToVisibility}}">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{Binding Transfers.MiDropProgressTitle, Mode=OneWay}"
-                            TextTrimming="CharacterEllipsis" />
-                        <Button
-                            Grid.Column="1"
-                            Command="{Binding Transfers.CancelMiDropCommand}"
-                            Content="取消传输"
-                            IsEnabled="{Binding Transfers.IsMiDropTransferActive, Mode=OneWay}" />
-                    </Grid>
-                    <ProgressBar
-                        Height="4"
-                        Maximum="100"
-                        Value="{Binding Transfers.MiDropProgressPercent, Mode=OneWay}" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{Binding Transfers.MiDropProgressText, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock
-                        VerticalAlignment="Center"
-                        Style="{StaticResource CaptionStyle}"
-                        Text="端口" />
-                    <TextBox Width="80" Text="{Binding Transfers.MiDropServerPortText, Mode=TwoWay}" />
-                    <TextBlock
-                        VerticalAlignment="Center"
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{Binding Transfers.MiDropServerAddressText, Mode=OneWay}"
-                        TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-
-                <Button
-                    HorizontalAlignment="Left"
-                    Click="OnMiDropPickFilesClick"
-                    Content="选择文件并生成本机下载链接" />
-                <TextBlock
-                    IsTextSelectionEnabled="True"
-                    Style="{StaticResource CaptionStyle}"
-                    Text="{Binding Transfers.MiDropTicketText, Mode=OneWay}"
-                    TextWrapping="Wrap" />
-
-                <TextBlock
-                    Style="{StaticResource CaptionStyle}"
-                    Text="{Binding Transfers.MiDropLocalUserText, Mode=OneWay}"
-                    TextWrapping="Wrap" />
-
-                <TextBox Header="对端地址（host:port）" Text="{Binding Transfers.MiDropPeerAddress, Mode=TwoWay}" />
-                <TextBox Header="对端 user" Text="{Binding Transfers.MiDropUser, Mode=TwoWay}" />
-                <TextBox Header="对端 task" Text="{Binding Transfers.MiDropTaskId, Mode=TwoWay}" />
-
-                <Button
-                    HorizontalAlignment="Left"
-                    Command="{Binding Transfers.MiDropReceiveCommand}"
-                    Content="接收任务"
-                    Style="{ThemeResource AccentButtonStyle}" />
-                <TextBlock
-                    Style="{StaticResource CaptionStyle}"
-                    Text="{Binding Transfers.MiDropReceiveText, Mode=OneWay}"
-                    TextWrapping="Wrap" />
-
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Command="{Binding Transfers.MiDropSendClipboardCommand}" Content="发送本机剪贴板" />
-                    <Button Command="{Binding Transfers.MiDropFetchClipboardCommand}" Content="拉取对端剪贴板" />
-                </StackPanel>
-                <TextBlock
-                    Style="{StaticResource CaptionStyle}"
-                    Text="{Binding Transfers.MiDropClipboardText, Mode=OneWay}"
-                    TextWrapping="Wrap" />
-            </StackPanel>
-        </Border>
-
-        <!-- 传输历史：EF Core + SQLite 落盘，最近 20 条 -->
-        <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
-            <StackPanel Spacing="8">
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="传输历史" />
-                        <TextBlock
-                            Style="{StaticResource ShellDescriptionStyle}"
-                            Text="{Binding Transfers.HistorySummaryText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button
-                        Grid.Column="1"
-                        VerticalAlignment="Top"
-                        Command="{Binding Transfers.ClearHistoryCommand}"
-                        Content="清空" />
-                </Grid>
-
-                <ItemsControl ItemsSource="{Binding Transfers.History}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Padding="0,5" ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <TextBlock
-                                    VerticalAlignment="Center"
-                                    Style="{StaticResource CaptionStyle}"
-                                    Text="{Binding DirectionText}" />
-
-                                <StackPanel Grid.Column="1" Spacing="1">
-                                    <TextBlock
-                                        Style="{StaticResource ShellBodyStyle}"
-                                        Text="{Binding TitleText}"
-                                        TextTrimming="CharacterEllipsis" />
-                                    <TextBlock
-                                        Style="{StaticResource CaptionStyle}"
-                                        Text="{Binding MetaText}"
-                                        TextTrimming="CharacterEllipsis" />
-                                    <TextBlock
-                                        Style="{StaticResource CaptionStyle}"
-                                        Text="{Binding Error}"
-                                        TextTrimming="CharacterEllipsis"
-                                        Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
-                                </StackPanel>
-
-                                <TextBlock
-                                    Grid.Column="2"
-                                    VerticalAlignment="Center"
-                                    Style="{StaticResource CaptionStyle}"
-                                    Text="{Binding StatusText}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
         </Border>
 
         <!-- 妙享桌面：卡片本身就是入口（打开 / 断开直接下发，不再跳页面）；

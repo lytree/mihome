@@ -369,7 +369,7 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.1.0
   查询按时间窗做等宽分桶平均，界面拿到的点数固定，保留 7 天也不会把几万个点丢给图表；
   导出的 CSV 用**原始采样行**而不是曲线上的平均值 —— 拿去算电费不能是平均值
 - **自动化只在本机**：`AutomationService` 挂在设备推送与 20 秒定时上，动作链串行执行、失败不中断后续动作；
-  冷却时间 + 执行中集合挡住「自己写属性又触发自己」的循环；规则和 Webhook 存在 `settings.json` 里，
+  冷却时间 + 执行中集合挡住「自己写属性又触发自己」的循环；规则和 Webhook 存在 `settings.db` 里，
   备份一个目录就等于备份全部
 
 **与参考项目的对应与取舍**
@@ -392,11 +392,11 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.1.0
 - 桌面工程**不进 `MiHome.sln`**：`net10.0-windows` + XAML 编译器只存在于 Windows，
   进了 sln 会让 Linux 那条 CI 直接红。CI 里单独有一个 `desktop` 作业在 windows-latest 上构建它
 
-**数据文件**（`%LOCALAPPDATA%\MiHome.NET\desktop`）：
+**数据文件**（`%LOCALAPPDATA%\MiHome.NET`）：
 
 | 文件 | 内容 |
 | --- | --- |
-| `settings.json` | 主题、强调色、界面缩放、托盘 / 挂件、场景入口、房间顺序与默认房间、过滤开关、刷新间隔、自定义设备名、卡片外显值、定时规则、上次房间、窗口尺寸 |
+| `settings.db` | EF Core + SQLite 设置库（`app_settings` 表单行存 JSON）：主题、强调色、界面缩放、托盘 / 挂件、场景入口、房间顺序与默认房间、过滤开关、刷新间隔、自定义设备名、卡片外显值、定时规则、上次房间、窗口尺寸 |
 | `logs\desktop-YYYYMMDD.log` | Serilog 运行日志：启动关键路径、互联宿主拉起 / 连接、传输操作与未处理异常（按天滚动，保留 7 天，单文件超过 10 MB 再切） |
 
 > 界面相关的问题先看 `logs\desktop-*.log`：桌面程序崩在 XAML/WinRT 里时控制台什么都留不下，

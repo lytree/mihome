@@ -207,7 +207,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 | 文件 | 位置 | 内容 |
 | --- | --- | --- |
 | `auth.json` | `%APPDATA%\mihome` | 凭据 + OAuth 扩展字段（明文 token，等同账号权限） |
-| `settings.json` / `logs/desktop-YYYYMMDD.log` | `%LOCALAPPDATA%\MiHome.NET` | Desktop 设置与 Serilog 日志（按天滚动，保留 7 天，单文件 10 MB） |
+| `settings.db` / `logs/desktop-YYYYMMDD.log` | `%LOCALAPPDATA%\MiHome.NET` | Desktop 设置库（EF Core + SQLite）与 Serilog 日志（按天滚动，保留 7 天，单文件 10 MB） |
 | `miot-spec-cache/{urn}.json` | `%LOCALAPPDATA%\mihome` | 规格缓存（带 format/version 校验） |
 | `src/MiHome.Core/Data/*.json`（4 个） | 嵌入资源 | miio2miot_specs（241 型号/706 映射）、device_customizes（677）、translation_languages（9 语言/1793 词条）、custom_templates（16） |
 

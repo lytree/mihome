@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -33,7 +34,7 @@ public sealed class ScheduleRule
         => TimeOnly.TryParse(Time, out var parsed) ? parsed : null;
 }
 
-/// <summary>应用设置（<c>%LOCALAPPDATA%\MiHome.NET\desktop\settings.json</c>）。</summary>
+/// <summary>应用设置（存在 <c>%LOCALAPPDATA%\MiHome.NET\settings.db</c> 的 <c>app_settings</c> 表里）。</summary>
 public sealed class AppSettings
 {
     /// <summary>主题：<c>system</c> / <c>light</c> / <c>dark</c>。</summary>
@@ -136,8 +137,11 @@ public static class SettingsStore
     /// <summary>统一数据目录（合并后设备控制与设备互联共用）。</summary>
     public static string DataDirectory { get; } = ResolveDataDirectory();
 
-    /// <summary>设置文件路径。</summary>
-    public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
+    /// <summary>设置库路径（EF Core + SQLite）。</summary>
+    public static string DatabasePath => Path.Combine(DataDirectory, "settings.db");
+
+    /// <summary>旧版统一设置文件（仅用于首次导入到 <see cref="DatabasePath"/>）。</summary>
+    private static string UnifiedJsonPath => Path.Combine(DataDirectory, "settings.json");
 
     /// <summary>互联设备历史文件路径。</summary>
     public static string DeviceHistoryPath => Path.Combine(DataDirectory, "device-history.json");
@@ -162,27 +166,53 @@ public static class SettingsStore
         PropertyNameCaseInsensitive = true,
     };
 
-    /// <summary>从磁盘读取设置；首次运行会迁移两个旧应用的数据目录。</summary>
+    /// <summary>
+    /// 从 SQLite 读取设置；库里还没有设置时，先导入旧版 <c>settings.json</c>，
+    /// 再退回两个旧应用目录的迁移流程。
+    /// </summary>
     public static AppSettings Load()
     {
         lock (Gate)
         {
-            try
+            var document = ReadDocument();
+            if (document is not null)
             {
-                if (!File.Exists(SettingsPath))
+                try
                 {
-                    return MigrateLegacy();
+                    var settings = JsonSerializer.Deserialize<AppSettings>(document, Options) ?? new AppSettings();
+                    settings.Interconnect ??= new InterconnectSettings();
+                    return settings;
                 }
+                catch (JsonException)
+                {
+                    // 库里的文档坏了就按默认值起步，下次保存会覆盖
+                    return new AppSettings();
+                }
+            }
 
-                var json = File.ReadAllText(SettingsPath);
-                var settings = JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
-                settings.Interconnect ??= new InterconnectSettings();
-                return settings;
-            }
-            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            if (File.Exists(UnifiedJsonPath))
             {
-                return new AppSettings();
+                try
+                {
+                    var json = File.ReadAllText(UnifiedJsonPath);
+                    var settings = JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
+                    settings.Interconnect ??= new InterconnectSettings();
+
+                    // 导入成功才删旧文件；失败就留着下次再试
+                    if (TrySave(settings))
+                    {
+                        TryDeleteFile(UnifiedJsonPath);
+                    }
+
+                    return settings;
+                }
+                catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+                {
+                    return new AppSettings();
+                }
             }
+
+            return MigrateLegacy();
         }
     }
 
@@ -248,10 +278,8 @@ public static class SettingsStore
             return settings;
         }
 
-        Save(settings);
-
-        // 落盘成功才动旧数据：先搬历史与日志，再删旧文件与空目录
-        if (File.Exists(SettingsPath))
+        // 落库成功才动旧数据：先搬历史与日志，再删旧文件与空目录
+        if (TrySave(settings))
         {
             TryMoveLegacyFile(LegacyHistory, DeviceHistoryPath);
             TryMoveLegacyFile(Path.Combine(LegacyDesktopDir, "app.log"), Path.Combine(DataDirectory, "app.log"));
@@ -351,31 +379,68 @@ public static class SettingsStore
         }
     }
 
-    /// <summary>写回磁盘（先写临时文件再替换，避免半截文件）。</summary>
-    public static void Save(AppSettings settings)
+    /// <summary>写回设置库；失败时静默丢弃这一次，不让界面崩掉。</summary>
+    public static void Save(AppSettings settings) => _ = TrySave(settings);
+
+    /// <summary>写入 SQLite，成功返回 <c>true</c>。</summary>
+    private static bool TrySave(AppSettings settings)
     {
         lock (Gate)
         {
             try
             {
                 Directory.CreateDirectory(DataDirectory);
-                var json = JsonSerializer.Serialize(settings, Options);
-                var temp = SettingsPath + ".tmp";
-                File.WriteAllText(temp, json);
+                var document = JsonSerializer.Serialize(settings, Options);
+                using var database = new SettingsDbContext(DatabasePath);
+                database.Database.EnsureCreated();
 
-                if (File.Exists(SettingsPath))
+                var record = database.Settings.FirstOrDefault();
+                if (record is null)
                 {
-                    File.Replace(temp, SettingsPath, null);
+                    database.Settings.Add(new SettingsRecord
+                    {
+                        Document = document,
+                        UpdatedAtUtc = DateTime.UtcNow,
+                    });
                 }
                 else
                 {
-                    File.Move(temp, SettingsPath);
+                    record.Document = document;
+                    record.UpdatedAtUtc = DateTime.UtcNow;
                 }
+
+                database.SaveChanges();
+                return true;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                                           or DbException or InvalidOperationException)
             {
-                // 设置写不进去不该让界面崩掉，丢掉这一次即可
+                return false;
             }
+        }
+    }
+
+    /// <summary>读出设置库里的 JSON 文档；库不存在或读失败时返回 <c>null</c>。</summary>
+    private static string? ReadDocument()
+    {
+        if (!File.Exists(DatabasePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var database = new SettingsDbContext(DatabasePath);
+            database.Database.EnsureCreated();
+            return database.Settings
+                .OrderBy(record => record.Id)
+                .Select(record => record.Document)
+                .FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                                       or DbException or InvalidOperationException)
+        {
+            return null;
         }
     }
 

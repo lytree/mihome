@@ -44,7 +44,7 @@ public sealed class AutomationService : IDisposable
     /// <summary>规则执行完（无论成败）后触发，界面刷新列表。</summary>
     public event EventHandler? RulesChanged;
 
-    /// <summary>规则列表（存在设置里，和设置页共用一份 settings.json）。</summary>
+    /// <summary>规则列表（存在设置里，和设置页共用同一个设置库）。</summary>
     public List<AutomationRule> Rules => _hub.Settings.Automations;
 
     /// <summary>Webhook 配置。</summary>

@@ -19,12 +19,6 @@ namespace MiHome.Desktop.ViewModels;
 /// </summary>
 public sealed class DevicesViewModel : ObservableObject
 {
-    /// <summary>
-    /// HC 原生「小米互传」临时开关：大文件传到 100% 后会在 FileAdapter 侧失败且拿不到 error，
-    /// 先只保留 MiDrop 直连；要恢复原生传输时改回 <c>true</c>。
-    /// </summary>
-    private static readonly bool HcFileTransferEnabled = false;
-
     private readonly InterconnectSession _hc = AppServices.Interconnect;
 
     /// <summary>本机隐藏的设备（扫码重新添加后恢复）。</summary>
@@ -641,15 +635,6 @@ public sealed class DevicesViewModel : ObservableObject
     /// </summary>
     public async Task SendFilesAsync(IReadOnlyList<string> filePaths)
     {
-        // HC 原生「小米互传」暂时禁用：SendFileTransfer 走 FileAdapter，大文件传到 100%
-        // 之后会在原生侧失败且没有 error 原文。先只保留 MiDrop 直连（恢复时改回 true）。
-        if (!HcFileTransferEnabled)
-        {
-            TransferStatusText = "小米互传（HC）暂时停用，请用 MiDrop 直连接收/发送";
-            AppLog.Warn($"HC 发送文件被拦截：{filePaths.Count} 个文件，原生传输暂时禁用");
-            return;
-        }
-
         var client = _hc.Client;
         var device = SelectedDevice;
 

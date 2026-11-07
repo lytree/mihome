@@ -8,7 +8,7 @@ namespace MiHome.Desktop.Services;
 /// 实际读写落在 <see cref="AppSettings.Interconnect"/>，随主设置文件一起落盘。
 /// </summary>
 /// <remarks>
-/// 两个应用合并后设置只有一个文件（<c>%LOCALAPPDATA%\MiHome.NET\settings.json</c>），
+/// 两个应用合并后设置只存一份（<c>%LOCALAPPDATA%\MiHome.NET\settings.db</c> 的 <c>app_settings</c> 表），
 /// 保留逐属性 API 是为了让互联侧的会话、通知与 ViewModel 不必改写；
 /// 每次写入立即落盘，与合并前 HyperConnect 的自动保存语义一致。
 /// </remarks>
@@ -152,41 +152,6 @@ public sealed class SettingsService
     {
         get => Data.ClipboardToggleShortcut;
         set => Update(d => d.ClipboardToggleShortcut = value);
-    }
-
-    /// <summary>MiDrop 本机 HTTPS 服务是否随程序启动。</summary>
-    public bool MiDropServerEnabled
-    {
-        get => Data.MiDropServerEnabled;
-        set => Update(d => d.MiDropServerEnabled = value);
-    }
-
-    /// <summary>MiDrop 本机 HTTPS 服务端口。</summary>
-    public int MiDropServerPort
-    {
-        get => Data.MiDropServerPort is >= 1 and <= 65535 ? Data.MiDropServerPort : 10000;
-        set => Update(d => d.MiDropServerPort = value is >= 1 and <= 65535 ? value : 10000);
-    }
-
-    /// <summary>MiDrop 直连对端地址（<c>host:port</c>）。</summary>
-    public string MiDropPeerAddress
-    {
-        get => Data.MiDropPeerAddress;
-        set => Update(d => d.MiDropPeerAddress = value);
-    }
-
-    /// <summary>MiDrop 直连对端 user 标识。</summary>
-    public string MiDropUser
-    {
-        get => Data.MiDropUser;
-        set => Update(d => d.MiDropUser = value);
-    }
-
-    /// <summary>MiDrop 直连对端 task 标识。</summary>
-    public string MiDropTaskId
-    {
-        get => Data.MiDropTaskId;
-        set => Update(d => d.MiDropTaskId = value);
     }
 
     /// <summary>互传页展示用的默认保存目录（用户未指定时取 Downloads）。</summary>
