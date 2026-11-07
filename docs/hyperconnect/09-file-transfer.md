@@ -181,12 +181,39 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
 `files` 可能是数组、单个对象、或字符串；缺 `files` 时用 `fileName` + `fileCount`
 （都没有则计 0）；`operationId` 与 `taskId` 任一存在即可，都没有则整条忽略。
 
+### 4.8 失败码链路（2026-11-07 实测，手机 ↔ 小米平板）
+
+真实失败的完整链路（860 MB 视频，`op-50596640` / `taskId=43671`）：
+
+```
+12:20:05  sendFileTransfer accepted，原生 Added file + RegisterPendingTransfer，开始 kFileSending
+12:26:21  currentSize == totalSize == 902064719（100%），但 status 仍是 running
+12:26:54  [midrop][lyra]OnChannelTransferProgressUpdate kMiContPacketTransferStateFailed
+          DestroyChannel, channel_id=40, err_code=0
+12:26:54  OnChannelRelease channel_id=40 err_code=52014 MiContGetErrMsg="channel destroy manually"
+12:26:54  task set error 402 → kFailed
+12:26:55  FileAdapter OnTransferFailed: error=402 normalizedError=LYRA_CHANNEL_RELEASE
+```
+
+- **失败发生在收尾阶段，不是传输中断**：字节数已达 100%，在等对端确认的那 32 秒里通道被释放。
+  这条判据（`currentSize >= totalSize`）比错误码本身更能说明用户该做什么，界面据此区分
+  「发完等确认失败」与「传到一半断了」。
+- `LYRA_CHANNEL_RELEASE` 是 **FileAdapter 的归一化值**，不是 lyra 原码：`error=402` 是 midrop 任务错误，
+  `52014 / channel destroy manually` 是通道释放码。
+- 释放方是通道的一端（`DestroyChannel` 在本地是失败后的清理动作），对齐到实际体验：对端退出接收、
+  切到后台或落盘失败，发送端只能看到"通道没了"。**没有**热点断开、也没有设备掉线（`OnServiceOffline` 无记录），
+  所以不要把它当成网络路径问题去排查。
+- 界面文案统一走 `TransferFailureText`（`Client/TransferFailureText.cs`）：认识的码翻中文，
+  不认识的码原样透传（保留按码搜日志的能力），并叠加上面那条"已发完"判据。
+  原始码仍会以 `HC 传输失败：… error=…` 的形态落到 `desktop-.log`。
+
 ## 5. C# 落点
 
 | 文件 | 职责 |
 | --- | --- |
 | `Protocol/DeviceIdCodec.cs` | deviceId 规范化 / `IsNativeHex` / `AreEquivalent` |
 | `Client/FileTransferCodec.cs` | `DecodeStatus`、`DecodeProgress`、`DecodeArrival`、`DecodeHotspot`、`ComposeHotspotPending`、`ComposeHotspotFailure`、`BuildSendPayload`、`BuildRespondPayload` |
+| `Client/TransferFailureText.cs` | 原生失败码 → 中文文案；叠加「已发字节 == 总字节」判据区分收尾失败（§4.8） |
 | `Client/InterconnectModels.cs` | `FileTransferStatus`（新增 `Count/Transfers` + `EffectiveStatus`/`IsBusyFor`）、`FileTransferItem`、`TransferArrival`、`TransferFile`、`HotspotTransferEvent`；`TransferProgress` 增 `FileCount/FileName/FileType/ThumbnailData/Message/TitleText` |
 | `Client/InterconnectClient.cs` | 发送前置校验 → deviceId 规范化 → `IsBusyFor` 忙判定 → `BeginSend/RecordSendPreparation` → 发请求 → 成功才 `RecordSendAccepted`；`GetFileTransferStatusAsync` 走 `DecodeStatus`；`RespondToTransferAsync(operationId, accept, deviceId)` 走 `BuildRespondPayload`；`TryRefreshFileTransferDiscoveryAsync` 容忍 `-32601` |
 | `Mock/MockInterconnectServer.cs` | 对齐原生：`count/transfers` 状态表、空列表/非法 deviceId/未知设备/`accept` 字段/`operationId not found`/`All transfers cancelled`、事件字段补齐、`fileType` 白名单推断 |
@@ -223,6 +250,8 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
 - **成功传输路径未端到端验证**：本机 `listDevices = 0`（未登录同账号设备），只能验证
   "设备不存在 → failed + 状态表回读"，无法验证真实发送进度、接收确认、`transferArrived`、
   `fileTransferSaveDirectory` 落盘。
+  （2026-11-07 补：手机 → 小米平板 的真实发送跑通了 0% → 100% 的全过程，但收尾阶段失败，
+  见 §4.8；**"completed" 这一条终态仍未实测**。）
 - `MiDropUI not available`：`openFileTransfer` 在本产品里不可用，互传页不提供"打开原生互传面板"入口。
 - 缩略图：`thumbnailData` 只透传，不渲染（原生实测为空串）。
 - 保存目录：原生 `fileTransferSaveDirectory` / `downloadPath` 默认都是 `C:\Users\<用户>\Downloads`；
@@ -255,3 +284,7 @@ dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Release -p:Platform=x64
 - 客户端真实链路（`InMemoryTransport`）：请求里的 deviceId 被规范化、真实形状同设备忙、
   强类型 respond 发 `accept`、`TryRefresh` 容忍 `-32601`。
 - Mock 对齐：真实形状状态、未知设备失败 + 事件、空列表、`respond` 的 `accept` 要求。
+
+`tests/MiHome.Tests/TransferFailureTextTests.cs`（8 个用例）覆盖失败文案：`LYRA_CHANNEL_RELEASE`
+在「未发完 / 已发完」两种字节数下的两套文案、无原因兜底、未知码原样透传、未知 `LYRA_*` 归类、
+`Device not found` / `FILE_TRANSFER_DEVICE_BUSY` 翻译。

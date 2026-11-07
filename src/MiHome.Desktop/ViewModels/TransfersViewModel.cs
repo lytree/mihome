@@ -43,13 +43,22 @@ public sealed class TransferItem : ObservableObject
     {
         get
         {
-            if (!string.IsNullOrWhiteSpace(_progress.Error))
+            var status = _progress.Status?.Trim().ToLowerInvariant();
+            var hasReason = !string.IsNullOrWhiteSpace(_progress.Error)
+                || !string.IsNullOrWhiteSpace(_progress.Message);
+
+            // 还在跑（含「已发完、等对端确认」的 100% 阶段）不算失败，别提前挂一条错误行。
+            if (status is not ("failed" or "rejected" or "timeout") && !hasReason)
             {
-                return _progress.Error!;
+                return string.Empty;
             }
 
-            // 原生偶尔只给 status=failed 不给 error，界面不能只留一个没有解释的「失败」。
-            return _progress.Status?.ToLowerInvariant() == "failed" ? "原生未说明失败原因" : string.Empty;
+            // 原生只给错误码（如 LYRA_CHANNEL_RELEASE），翻译交给 TransferFailureText；
+            // 同时用「已发字节 == 总字节」区分「发完等确认失败」和「传到一半断了」。
+            return TransferFailureText.Describe(
+                _progress.Error ?? _progress.Message,
+                _progress.CurrentSize ?? 0,
+                _progress.TotalSize ?? 0);
         }
     }
 
@@ -213,6 +222,7 @@ public sealed class TransfersViewModel : ObservableObject
         History = [];
         _hc.TransferProgressReceived += OnProgress;
         _hc.FileTransferDevicesChanged += OnDevicesChanged;
+        _hc.DevicesChanged += OnDevicesChanged;
         _hc.StateChanged += OnSessionStateChanged;
 
         CancelCommand = TrackAsync(CancelAsync, () => !IsBusy && HasActiveTransfers, ShowError);
@@ -367,6 +377,7 @@ public sealed class TransfersViewModel : ObservableObject
     {
         _hc.TransferProgressReceived -= OnProgress;
         _hc.FileTransferDevicesChanged -= OnDevicesChanged;
+        _hc.DevicesChanged -= OnDevicesChanged;
         _hc.StateChanged -= OnSessionStateChanged;
         AppServices.TransferInbox.StateChanged -= OnInboxChanged;
         StopPolling();
@@ -543,6 +554,13 @@ public sealed class TransfersViewModel : ObservableObject
         _sendPathsByDevice[deviceId] = paths;
     }
 
+    /// <summary>
+    /// 发送入口在能力卡片（<see cref="DevicesViewModel"/>）时，由它把路径交过来：
+    /// 不登记就只能看到「失败」而点不到「重发」，因为重发要的是本地文件路径。
+    /// </summary>
+    public void RememberSendRequest(string? operationId, string deviceId, IReadOnlyList<string> paths)
+        => RememberSendPaths(operationId, deviceId, paths);
+
     private IReadOnlyList<string>? FindSendPaths(string operationId, string? deviceId)
     {
         if (_sendPathsByOperation.TryGetValue(operationId, out var byOperation))
@@ -623,6 +641,12 @@ public sealed class TransfersViewModel : ObservableObject
         OnPropertyChanged(nameof(TargetDeviceText));
     }
 
+    /// <summary>按 deviceId 找设备名（原生事件里的 id 大小写 / 补零形式不一定和设备列表一致）。</summary>
+    private string ResolveDeviceName(string? deviceId)
+        => string.IsNullOrWhiteSpace(deviceId)
+            ? string.Empty
+            : Devices.FirstOrDefault(d => DeviceIdCodec.AreEquivalent(d.Id, deviceId))?.DisplayName ?? string.Empty;
+
     private void ApplySnapshot(FileTransferStatus? status, bool recordHistory = false)
     {
         if (status is null)
@@ -691,9 +715,9 @@ public sealed class TransfersViewModel : ObservableObject
         if (progress.Status?.ToLowerInvariant() is "completed" or "done" or "success"
             && _notifiedCompleted.Add(progress.OperationId))
         {
-            var deviceName = Devices.FirstOrDefault(d => d.Id == progress.DeviceId)?.DisplayName;
+            var deviceName = ResolveDeviceName(progress.DeviceId);
             AppServices.Notifications.ShowTransferCompleted(
-                deviceName ?? progress.DeviceId ?? string.Empty,
+                string.IsNullOrEmpty(deviceName) ? progress.DeviceId ?? string.Empty : deviceName,
                 progress.TitleText,
                 progress.TotalSize ?? 0);
         }
@@ -791,17 +815,17 @@ public sealed class TransfersViewModel : ObservableObject
     /// <summary>失败原因；原生不给 error 时补一句说明，记录里不留没有解释的「失败」。</summary>
     private static string? DescribeError(TransferProgress progress)
     {
-        if (!string.IsNullOrWhiteSpace(progress.Error))
+        if (progress.Status?.Trim().ToLowerInvariant() is not ("failed" or "rejected" or "timeout")
+            && string.IsNullOrWhiteSpace(progress.Error)
+            && string.IsNullOrWhiteSpace(progress.Message))
         {
-            return progress.Error;
+            return null;
         }
 
-        if (!string.IsNullOrWhiteSpace(progress.Message))
-        {
-            return progress.Message;
-        }
-
-        return progress.Status?.Trim().ToLowerInvariant() == "failed" ? "原生未说明失败原因" : null;
+        return TransferFailureText.Describe(
+            progress.Error ?? progress.Message,
+            progress.CurrentSize ?? 0,
+            progress.TotalSize ?? 0);
     }
 
     /// <summary>把失败任务写进当前运行期的记录列表；同一 operationId 只写一次。</summary>
@@ -817,10 +841,16 @@ public sealed class TransfersViewModel : ObservableObject
         }
 
         var startedAt = _startedAt.TryGetValue(operationId, out var at) ? at : DateTimeOffset.Now;
-        var deviceName = Devices.FirstOrDefault(d => d.Id == progress.DeviceId)?.DisplayName ?? string.Empty;
+        var deviceName = ResolveDeviceName(progress.DeviceId);
         var sendPaths = progress.Direction?.ToLowerInvariant() is "receive"
             ? null
             : FindSendPaths(operationId, progress.DeviceId);
+
+        // 界面文案已经翻译过了，原始错误码只留在这里——排障按码搜日志时还要用。
+        AppLog.Write(
+            $"HC 传输失败：op={operationId} device={progress.DeviceId ?? "无"} " +
+            $"status={progress.Status} error={progress.Error ?? progress.Message ?? "无"} " +
+            $"{progress.CurrentSize ?? 0}/{progress.TotalSize ?? 0} 字节");
 
         var entry = new TransferHistoryEntry
         {

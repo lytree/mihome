@@ -674,6 +674,10 @@ public sealed class DevicesViewModel : ObservableObject
             HasActiveTransfer = true;
             TransferPercent = 0;
             TransferStatusText = $"已开始发送 {plan.Paths.Count} 个文件到 {device.DisplayName}";
+
+            // 失败记录要能「重发」就得有本地路径：发送入口在卡片，记录表在 TransfersViewModel，
+            // 不在这里交接的话，失败行永远只有一个点不到的按钮位。
+            Transfers.RememberSendRequest(receipt.OperationId, device.Id, plan.Paths);
             AppLog.Write(
                 $"HC 能力卡片发送文件：device={device.Id}，{plan.Paths.Count} 个，operation={receipt.OperationId ?? "无"}");
         }
@@ -710,11 +714,25 @@ public sealed class DevicesViewModel : ObservableObject
             }
 
             var resilient = progress.Error ?? progress.Message;
-            TransferStatusText = progress.Status?.ToLowerInvariant() is "failed" or "rejected" or "timeout"
-                ? string.IsNullOrWhiteSpace(resilient)
-                    ? $"{progress.TitleText}（{TransferStatusWord(progress.Status)}）"
-                    : $"{progress.TitleText}（{TransferStatusWord(progress.Status)}：{resilient}）"
-                : string.Empty;
+            if (progress.Status?.ToLowerInvariant() is not ("failed" or "rejected" or "timeout"))
+            {
+                TransferStatusText = string.Empty;
+                return;
+            }
+
+            // 原生只给错误码（LYRA_CHANNEL_RELEASE 这类），翻译与「是否已发完」的判定都在
+            // TransferFailureText：直接贴码用户既看不懂，也分不清是传到一半断了还是只差对方确认。
+            var reason = string.IsNullOrWhiteSpace(resilient)
+                && progress.Status?.ToLowerInvariant() != "failed"
+                ? null
+                : TransferFailureText.Describe(
+                    resilient,
+                    progress.CurrentSize ?? 0,
+                    progress.TotalSize ?? 0);
+
+            TransferStatusText = reason is null
+                ? $"{progress.TitleText}（{TransferStatusWord(progress.Status)}）"
+                : $"{progress.TitleText}（{TransferStatusWord(progress.Status)}：{reason}）";
         });
 
     private static string TransferStatusWord(string? status) => status?.ToLowerInvariant() switch
