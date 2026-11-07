@@ -600,16 +600,12 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
     private Task TestNotificationAsync()
     {
-        if (!AppServices.Notifications.IsAvailable)
-        {
-            NotificationText = AppServices.Notifications.LastError is { Length: > 0 } error
-                ? $"通知不可用：{error}"
-                : "通知不可用（系统通知未注册）";
-            return Task.CompletedTask;
-        }
-
-        AppServices.Notifications.ShowTransferCompleted("测试设备", "测试文件.txt", 1024 * 1024);
-        NotificationText = $"已发送测试通知（{DateTime.Now:HH:mm:ss}）";
+        // 测试通知绕开「互传通知」开关，直接验证系统通知链路（含管理员权限 / 通知被关闭两种情况）
+        var notifications = AppServices.Notifications;
+        notifications.ShowTest();
+        NotificationText = notifications.IsAvailable
+            ? $"已发送测试通知（{DateTime.Now:HH:mm:ss}）"
+            : $"系统通知不可用：{notifications.LastError ?? "未注册"}；已改用托盘气泡提示";
         return Task.CompletedTask;
     }
 

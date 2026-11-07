@@ -17,11 +17,16 @@ public sealed class TrayIconService : IDisposable
     private const int WmDestroy = 0x0002;
 
     private const uint NimAdd = 0;
+    private const uint NimModify = 1;
     private const uint NimDelete = 2;
 
     private const uint NifMessage = 0x1;
     private const uint NifIcon = 0x2;
     private const uint NifTip = 0x4;
+    private const uint NifInfo = 0x10;
+
+    private const uint NiifInfo = 0x1;
+    private const uint NiifError = 0x3;
 
     private const uint MfString = 0x0;
     private const uint MfGrayed = 0x1;
@@ -81,6 +86,33 @@ public sealed class TrayIconService : IDisposable
 
     /// <summary>托盘是否可用。</summary>
     public bool IsAvailable { get; }
+
+    /// <summary>
+    /// 托盘气泡提示（NIIF_INFO / NIIF_ERROR）：系统通知被管理员权限或通知设置拦住时的兜底提醒。
+    /// </summary>
+    /// <returns>Shell 是否受理。</returns>
+    public bool ShowBalloon(string title, string body, bool isError = false)
+    {
+        if (!_added || _window == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            var data = CreateData();
+            data.uFlags = NifInfo;
+            data.szInfoTitle = title;
+            data.szInfo = body;
+            data.dwInfoFlags = isError ? NiifError : NiifInfo;
+            return Shell_NotifyIconW(NimModify, ref data);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("托盘气泡提示失败", ex);
+            return false;
+        }
+    }
 
     /// <inheritdoc />
     public void Dispose()

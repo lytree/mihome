@@ -10,6 +10,11 @@ namespace MiHome.Desktop.Services;
 /// <para>联动侧：传输到达、传输完成、设备上下线。</para>
 /// <para>设备控制侧：定时执行结果、自动化规则执行结果、设备事件与故障告警。</para>
 /// <para>每条通知同时写入 <see cref="NotificationCenter"/>，窗口收进托盘时用户仍然能在系统通知中心看到。</para>
+/// <para>
+/// Windows 只在「非管理员进程 + 系统通知已开启」时显示应用通知：管理员权限下 <c>Show</c> 静默失败，
+/// 通知总开关 / 单应用开关 / 组策略关闭时也不显示。注册后统一读 <c>Setting</c> 判断真实可用性，
+/// 不可用时退回 <see cref="Fallback"/>（托盘气泡），保证提醒仍然落到桌面。
+/// </para>
 /// </remarks>
 public sealed class NotificationService : IDisposable
 {
@@ -29,6 +34,12 @@ public sealed class NotificationService : IDisposable
 
     public string? LastError { get; private set; }
 
+    /// <summary>
+    /// 系统通知不可用时的兜底提醒（托盘气泡）：由 App 在托盘创建后注入。
+    /// 参数为标题、正文、是否按错误样式显示。
+    /// </summary>
+    public Action<string, string, bool>? Fallback { get; set; }
+
     /// <summary>注册通知：必须在应用启动早期调用一次。</summary>
     public void Initialize()
     {
@@ -37,18 +48,38 @@ public sealed class NotificationService : IDisposable
             return;
         }
 
+        // 管理员权限下 Register 是空操作、Show 静默失败，必须先判定，否则会误报「可用」
+        if (!AppNotificationManager.IsSupported())
+        {
+            IsAvailable = false;
+            LastError = "应用以管理员权限运行，Windows 不显示应用通知；请用普通权限启动";
+            AppLog.Warn($"应用通知不可用：{LastError}");
+            return;
+        }
+
         try
         {
             AppNotificationManager.Default.Register();
             _registered = true;
-            IsAvailable = true;
-            LastError = null;
         }
         catch (Exception ex)
         {
             // 未打包 / 系统不支持时降级为无通知（不影响主流程）
             IsAvailable = false;
-            LastError = ex.Message;
+            LastError = $"注册失败：{ex.Message}（0x{ex.HResult:X8}）";
+            AppLog.Error("注册应用通知失败", ex);
+            return;
+        }
+
+        // 注册成功不等于系统会显示：通知总开关、单应用开关、组策略都会拦下来
+        RefreshSetting();
+        if (IsAvailable)
+        {
+            AppLog.Write("应用通知已注册，系统通知开关为「已启用」");
+        }
+        else
+        {
+            AppLog.Warn($"应用通知已注册但被系统拦截：{LastError}");
         }
     }
 
@@ -138,10 +169,8 @@ public sealed class NotificationService : IDisposable
     /// <summary>设置页的「发送测试通知」：绕开各开关，直接验证系统通知是否可用。</summary>
     public void ShowTest()
     {
-        if (!IsAvailable)
-        {
-            return;
-        }
+        // 用户可能刚在系统「设置 › 通知」里改了开关，测试前重新读一次真实状态
+        RefreshSetting();
 
         Publish(
             "测试通知",
@@ -149,6 +178,26 @@ public sealed class NotificationService : IDisposable
             "test",
             "mihome",
             NotificationCategory.System);
+    }
+
+    /// <summary>按系统通知设置刷新可用性（仅对已注册成功的进程有效）。</summary>
+    private void RefreshSetting()
+    {
+        if (!_registered)
+        {
+            return;
+        }
+
+        try
+        {
+            var setting = AppNotificationManager.Default.Setting;
+            IsAvailable = setting == AppNotificationSetting.Enabled;
+            LastError = IsAvailable ? null : DescribeSetting(setting);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"读取应用通知设置失败：{ex.Message}");
+        }
     }
 
     public void Dispose()
@@ -170,32 +219,57 @@ public sealed class NotificationService : IDisposable
         _registered = false;
     }
 
-    /// <summary>写通知中心并弹系统通知。</summary>
+    /// <summary>写通知中心并弹系统通知；系统通知不可用时退回托盘气泡。</summary>
     private void Publish(string title, string body, string tag, string group, string category)
     {
         _center.Add(category, title, body);
 
-        if (!IsAvailable)
+        var shown = false;
+        if (IsAvailable)
         {
-            return;
+            try
+            {
+                var notification = new AppNotificationBuilder()
+                    .AddText(title)
+                    .AddText(body)
+                    .BuildNotification();
+
+                notification.Tag = tag;
+                notification.Group = group;
+                AppNotificationManager.Default.Show(notification);
+                shown = true;
+            }
+            catch (Exception ex)
+            {
+                LastError = $"显示通知失败：{ex.Message}（0x{ex.HResult:X8}）";
+                AppLog.Warn(LastError);
+            }
         }
 
-        try
+        if (!shown)
         {
-            var notification = new AppNotificationBuilder()
-                .AddText(title)
-                .AddText(body)
-                .BuildNotification();
-
-            notification.Tag = tag;
-            notification.Group = group;
-            AppNotificationManager.Default.Show(notification);
-        }
-        catch (Exception ex)
-        {
-            LastError = ex.Message;
+            // 管理员权限 / 通知被系统关闭 / 注册失败时，用托盘气泡保证用户仍能看到提醒
+            try
+            {
+                Fallback?.Invoke(title, body, false);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"托盘气泡提示失败：{ex.Message}");
+            }
         }
     }
+
+    /// <summary>系统通知被系统拦截时的原因文案（对应 <see cref="AppNotificationSetting"/>）。</summary>
+    private static string DescribeSetting(AppNotificationSetting setting) => setting switch
+    {
+        AppNotificationSetting.DisabledForApplication => "系统「设置 › 通知」里关闭了本应用的通知",
+        AppNotificationSetting.DisabledForUser => "系统通知总开关已关闭（设置 › 系统 › 通知）",
+        AppNotificationSetting.DisabledByGroupPolicy => "通知被组策略禁用",
+        AppNotificationSetting.DisabledByManifest => "应用清单禁止通知",
+        AppNotificationSetting.Unsupported => "当前系统不支持应用通知",
+        _ => $"系统通知不可用（{setting}）",
+    };
 
     /// <summary>字节数格式化（B / KB / MB / GB，保留 1 位小数）。</summary>
     private static string FormatSize(long bytes)

@@ -160,6 +160,9 @@ public partial class App : Application
             ExitApplication,
             () => AppServices.Clipboard.TrayStatusText);
 
+        // 系统通知被管理员权限 / 通知设置拦住时，改用托盘气泡提示，提醒仍然落到桌面
+        AppServices.Notifications.Fallback = (title, body, isError) => _tray?.ShowBalloon(title, body, isError);
+
         // 剪贴板同步开关的全局热键：启动时按设置注册；改快捷键时由设置页再调一次
         ApplyClipboardHotkey();
 

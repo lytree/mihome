@@ -71,7 +71,7 @@ public sealed partial class SettingsPage : Page
         notifications.ShowTest();
         NotificationStatusText.Text = notifications.IsAvailable
             ? "已发送测试通知，请检查系统通知中心。"
-            : $"系统通知不可用：{notifications.LastError ?? "未注册"}";
+            : $"系统通知不可用：{notifications.LastError ?? "未注册"}；已改用托盘气泡提示。";
     }
 
     private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
