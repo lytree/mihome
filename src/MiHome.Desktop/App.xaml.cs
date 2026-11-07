@@ -27,6 +27,9 @@ public partial class App : Application
             e.Handled = true;
             Notify($"后台任务出错：{e.Exception.Message}", error: true);
         };
+
+        // 窗口直接关闭 / 异常退出时兜底：把自己的 MiPcContinuity 结束掉，避免残留占住单实例槽位。
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => NativeInterconnectHost.KillOwnedHosts();
     }
 
     /// <summary>当前应用实例。</summary>
@@ -226,6 +229,11 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLog.Error("回收互联服务失败", ex);
+        }
+        finally
+        {
+            // 超时或异常时兜底：只结束本进程自己拉起的宿主，不影响电脑管家自带实例。
+            NativeInterconnectHost.KillOwnedHosts();
         }
 
         _window?.AllowClose();

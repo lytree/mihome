@@ -71,10 +71,21 @@ public sealed partial class MainWindow : Window
             Services.SettingsStore.Save(settings);
 
             // 关窗即收进托盘：托盘不可用时不能拦，否则用户没有入口把窗口叫回来
-            if (!_allowClose && settings.MinimizeToTray && App.Current.Tray?.IsAvailable == true)
+            if (_allowClose)
+            {
+                return;
+            }
+
+            if (settings.MinimizeToTray && App.Current.Tray?.IsAvailable == true)
             {
                 args.Cancel = true;
                 AppWindow.Hide();
+            }
+            else
+            {
+                // 不收托盘时也走统一退出流程：先结束自己拉起的 MiPcContinuity，再真正关窗
+                args.Cancel = true;
+                App.Current.ExitApplication();
             }
         };
 

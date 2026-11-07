@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using MiHome.Interconnect.Protocol;
 using MiHome.Interconnect.Rpc;
@@ -33,6 +34,9 @@ public sealed record NativeInterconnectHostOptions
 /// </summary>
 public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposable
 {
+    /// <summary>本进程拉起过的宿主 pid；进程退出兜底时按 pid 结束，避免残留占住单实例槽位。</summary>
+    private static readonly ConcurrentDictionary<int, byte> OwnedHostPids = new();
+
     private readonly NativeInterconnectHostOptions _options;
     private readonly JsonRpcServerHost _server;
     private Process? _process;
@@ -108,6 +112,7 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
             await EnsureHostSlotFreeAsync(cancellationToken).ConfigureAwait(false);
 
             _process = NativeHostLauncher.Start(Location.Path, PipeName, _options.Log);
+            OwnedHostPids.TryAdd(_process.Id, 0);
         }
 
         try
@@ -306,8 +311,38 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
 
     public async ValueTask DisposeAsync()
     {
-        await _server.DisposeAsync().ConfigureAwait(false);
+        // 先结束自己拉起的宿主：它是全局单实例，留在系统里会让下一次连接拿不到握手槽位；
+        // 而且关服务端可能要等连接自然断开，放在后面会拖慢退出甚至来不及执行。
         KillProcess();
+        await _server.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 进程退出兜底：结束本进程拉起过的全部宿主。用于窗口关闭、异常退出等没走到
+    /// <see cref="DisposeAsync"/> 的路径，保证 MiPcContinuity 不会残留。
+    /// </summary>
+    public static void KillOwnedHosts()
+    {
+        foreach (var pid in OwnedHostPids.Keys)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(pid);
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(3000);
+                }
+            }
+            catch
+            {
+                // 已退出或无权结束：忽略。
+            }
+            finally
+            {
+                OwnedHostPids.TryRemove(pid, out _);
+            }
+        }
     }
 
     private void RegisterInboundHandlers()
@@ -363,6 +398,7 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
             return;
         }
 
+        var pid = _process.Id;
         try
         {
             if (!_process.HasExited)
@@ -379,6 +415,7 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
         {
             _process.Dispose();
             _process = null;
+            OwnedHostPids.TryRemove(pid, out _);
         }
     }
 }
