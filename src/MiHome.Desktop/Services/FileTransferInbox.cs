@@ -103,12 +103,20 @@ public sealed class FileTransferInbox : IDisposable
             if (!receipt.Accepted)
             {
                 _statusMessage = $"{(accept ? "接受" : "拒绝")}失败：{receipt.Reason ?? "原生未受理"}";
-                AppLog.Warn($"HC {(accept ? "接受" : "拒绝")}传输被拒：operation={pending.OperationId}，{receipt.Raw?.ToJsonString()}");
+                AppLog.Warn(
+                    "transfer/respond",
+                    "HC 传输应答被拒：{Action}，reason={Reason}",
+                    accept ? "接受" : "拒绝",
+                    receipt.Reason ?? receipt.Raw?.ToJsonString() ?? "原生未受理");
                 return false;
             }
 
             _statusMessage = accept ? "已接受传输" : "已拒绝传输";
-            AppLog.Write($"{(accept ? "接受" : "拒绝")} HC 传输：operation={pending.OperationId}");
+            AppLog.InfoWithId(
+                "transfer/respond",
+                pending.OperationId,
+                "HC 传输应答：{Action}",
+                accept ? "接受" : "拒绝");
             _handled.Add(pending.OperationId);
             _pending = null;
             Raise();
@@ -178,7 +186,7 @@ public sealed class FileTransferInbox : IDisposable
 
         var count = Math.Max(fileCount, 1);
         _pending = new PendingTransfer(operationId, deviceId, count, fileName);
-        AppLog.Write($"HC 收到互传请求：operation={operationId}，文件 {count} 个");
+        AppLog.InfoWithId("transfer/receive", operationId, "HC 收到互传请求：文件 {FileCount} 个", count);
 
         var deviceName = _deviceNames.GetValueOrDefault(deviceId ?? string.Empty);
         if (string.IsNullOrWhiteSpace(deviceName))

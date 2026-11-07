@@ -25,7 +25,7 @@
             <TextBlock
                 VerticalAlignment="Center"
                 Style="{StaticResource ShellPageTitleStyle}"
-                Text="设备互联" />
+                Text="概览" />
 
             <TextBlock
                 Grid.Column="1"
@@ -97,9 +97,10 @@
         </Border>
 
         <!--
-          左设备面板 + 右能力卡片。宽态：左 * / 右固定 384，两栏各自撑满；
-          窄态（ContentGrid 有效宽度 < 800）由 code-behind 切成上下堆叠，
-          避免固定 384 把左侧设备面板挤扁。断点基于 ScaleHost 换算后的有效宽度，与界面缩放无关。
+          左设备面板 + 右能力卡片。宽态：左 * / 右按内容区宽度取 30% 并夹在 400–520；
+          窄态（ContentGrid 有效宽度 < 840）由 code-behind 切成上下堆叠，
+          避免固定宽度把左侧设备面板挤扁或让卡片文字换行、按钮截断。
+          断点基于 ScaleHost 换算后的有效宽度，与界面缩放无关。
         -->
         <Grid
             x:Name="ContentGrid"
@@ -112,7 +113,7 @@
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition x:Name="CardsColumn" Width="384" />
+                <ColumnDefinition x:Name="CardsColumn" Width="400" />
             </Grid.ColumnDefinitions>
 
             <controls:DevicePanelControl

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MiHome.Mcp.Logging;
 
 namespace MiHome.Mcp;
 
@@ -48,7 +49,6 @@ public sealed class McpServer
     public async Task RunAsync(Stream input, Stream output, CancellationToken cancellationToken = default)
     {
         using var writer = new StreamWriter(output, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
-        using var log = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true };
         using var reader = new StreamReader(input, new UTF8Encoding(false), leaveOpen: true);
 
         var tools = _toolsFactory();
@@ -73,7 +73,8 @@ public sealed class McpServer
             }
             catch (Exception ex)
             {
-                await log.WriteLineAsync($"[mcp] 处理失败: {ex.Message}").ConfigureAwait(false);
+                // 只记协议层元数据：请求行本身可能带设备参数，不进日志
+                AppLog.Error("rpc", ex, "MCP 请求处理失败");
                 continue;
             }
 
@@ -166,13 +167,18 @@ public sealed class McpServer
         var tool = tools.FirstOrDefault(t => t.Name == name);
         if (tool is null)
         {
+            AppLog.Warn("tools/call", "未知工具 {Tool}", name ?? "(空)");
             return Error(id, -32602, $"Unknown tool: {name}");
         }
 
+        // JSON-RPC id 作为 operationId：一次调用在日志里可以串起来
+        var requestId = id?.ToJsonString() ?? "-";
         var arguments = parameters["arguments"] as JsonObject ?? new JsonObject();
+        AppLog.InfoWithId("tools/call", requestId, "调用工具 {Tool}", tool.Name);
         try
         {
             var text = await tool.Handler(arguments, cancellationToken).ConfigureAwait(false);
+            AppLog.InfoWithId("tools/call", requestId, "工具 {Tool} 调用完成", tool.Name);
             return Result(id, new JsonObject
             {
                 ["content"] = new JsonArray(new JsonObject
@@ -185,6 +191,7 @@ public sealed class McpServer
         }
         catch (Exception ex)
         {
+            AppLog.Error("tools/call", ex, "工具 {Tool} 执行失败（request {RequestId}）", tool.Name, requestId);
             // MCP 约定：工具自身失败放进 isError 的内容里，而不是 JSON-RPC 错误
             return Result(id, new JsonObject
             {

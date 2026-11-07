@@ -46,73 +46,126 @@
 
                 <Button.Flyout>
                     <Flyout Placement="BottomEdgeAlignedLeft">
-                        <Grid Width="326" RowSpacing="8">
+                        <Grid Width="320" RowSpacing="6">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Style="{StaticResource ShellSectionTitleStyle}" Text="{Binding DeviceCountText}" />
+                            <TextBlock
+                                Margin="12,0,12,0"
+                                Style="{StaticResource ShellSectionTitleStyle}"
+                                Text="{Binding DeviceCountText}" />
 
+                            <!-- 条目：名称 / 能力两行分层，右侧「圆点 + 在线态」；
+                                 选中改用整行强调色调（不用 ListView 默认的左侧竖条） -->
                             <ListView
                                 Grid.Row="1"
+                                Padding="0"
                                 MaxHeight="248"
                                 ItemsSource="{Binding Devices}"
                                 SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
                                 SelectionMode="Single">
+                                <ListView.Resources>
+                                    <x:Boolean x:Key="ListViewItemSelectionIndicatorVisualEnabled">False</x:Boolean>
+                                    <SolidColorBrush
+                                        x:Key="ListViewItemBackgroundSelected"
+                                        Color="{ThemeResource SystemAccentColor}"
+                                        Opacity="0.10" />
+                                    <SolidColorBrush
+                                        x:Key="ListViewItemBackgroundSelectedPointerOver"
+                                        Color="{ThemeResource SystemAccentColor}"
+                                        Opacity="0.14" />
+                                    <SolidColorBrush
+                                        x:Key="ListViewItemBackgroundSelectedPressed"
+                                        Color="{ThemeResource SystemAccentColor}"
+                                        Opacity="0.18" />
+                                </ListView.Resources>
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="MinHeight" Value="0" />
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0,1" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid Padding="2" ColumnSpacing="8">
+                                        <Grid Padding="12,8" ColumnSpacing="10">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
 
-                                            <StackPanel Spacing="2">
-                                                <TextBlock Style="{StaticResource ShellBodyStyle}" Text="{Binding DisplayName}" />
+                                            <StackPanel Spacing="3">
                                                 <TextBlock
-                                                    Style="{StaticResource ShellDescriptionStyle}"
+                                                    Style="{StaticResource ShellBodyStyle}"
+                                                    Text="{Binding DisplayName}"
+                                                    TextTrimming="CharacterEllipsis" />
+                                                <TextBlock
+                                                    Style="{StaticResource CaptionStyle}"
+                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                     Text="{Binding CapabilitiesText}"
                                                     TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
 
-                                            <TextBlock
-                                                Grid.Column="1"
-                                                VerticalAlignment="Center"
-                                                FontSize="12"
-                                                Foreground="{ThemeResource ShellStatusOnlineBrush}"
-                                                Text="在线"
-                                                Visibility="{Binding IsOnline, Converter={StaticResource BoolToVisibility}}" />
-                                            <TextBlock
-                                                Grid.Column="1"
-                                                VerticalAlignment="Center"
-                                                FontSize="12"
-                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                Text="离线"
-                                                Visibility="{Binding IsOnline, Converter={StaticResource InverseBoolToVisibility}}" />
+                                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                                <StackPanel
+                                                    Orientation="Horizontal"
+                                                    Spacing="5"
+                                                    Visibility="{Binding IsOnline, Converter={StaticResource BoolToVisibility}}">
+                                                    <Ellipse
+                                                        Width="6"
+                                                        Height="6"
+                                                        VerticalAlignment="Center"
+                                                        Fill="{ThemeResource ShellStatusOnlineBrush}" />
+                                                    <TextBlock
+                                                        FontSize="12"
+                                                        Foreground="{ThemeResource ShellStatusOnlineBrush}"
+                                                        Text="在线" />
+                                                </StackPanel>
+                                                <StackPanel
+                                                    Orientation="Horizontal"
+                                                    Spacing="5"
+                                                    Visibility="{Binding IsOnline, Converter={StaticResource InverseBoolToVisibility}}">
+                                                    <Ellipse
+                                                        Width="6"
+                                                        Height="6"
+                                                        VerticalAlignment="Center"
+                                                        Fill="{ThemeResource TextFillColorTertiaryBrush}" />
+                                                    <TextBlock
+                                                        FontSize="12"
+                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                        Text="离线" />
+                                                </StackPanel>
+                                            </Grid>
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
 
-                            <StackPanel
+                            <!-- 底部操作区：与条目内容左对齐，用一条 1px 分隔线拉开层次 -->
+                            <Border
                                 Grid.Row="2"
-                                Orientation="Horizontal"
-                                Spacing="4">
-                                <Button
-                                    Command="{Binding RefreshCommand}"
-                                    Content="刷新"
-                                    Style="{StaticResource ShellGhostButtonStyle}" />
-                                <Button
-                                    Command="{Binding RemoveCommand}"
-                                    Content="移除"
-                                    Style="{StaticResource ShellGhostButtonStyle}" />
-                                <Button
-                                    Command="{Binding AddDeviceCommand}"
-                                    Content="扫码添加"
-                                    Style="{StaticResource ShellGhostButtonStyle}" />
-                            </StackPanel>
+                                Padding="12,8,12,0"
+                                BorderBrush="{ThemeResource ShellDividerBrush}"
+                                BorderThickness="0,1,0,0">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <Button
+                                        Command="{Binding RefreshCommand}"
+                                        Content="刷新"
+                                        Style="{StaticResource ShellGhostButtonStyle}" />
+                                    <Button
+                                        Command="{Binding RemoveCommand}"
+                                        Content="移除"
+                                        Style="{StaticResource ShellGhostButtonStyle}" />
+                                    <Button
+                                        Command="{Binding AddDeviceCommand}"
+                                        Content="扫码添加"
+                                        Style="{StaticResource ShellGhostButtonStyle}" />
+                                </StackPanel>
+                            </Border>
                         </Grid>
                     </Flyout>
                 </Button.Flyout>

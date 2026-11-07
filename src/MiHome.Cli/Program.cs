@@ -12,6 +12,7 @@ using MiHome.Cloud.Models;
 using MiHome.Devices;
 using MiHome.Diagnostics;
 using MiHome.Mcp;
+using MiHome.Mcp.Logging;
 using MiHome.Json;
 using MiHome.Local;
 using MiHome.Scenes;
@@ -20,24 +21,35 @@ using QRCoder;
 
 Console.OutputEncoding = Encoding.UTF8;
 
+// 控制台日志走 stderr，stdout 留给 --json / 表格；只记命令名与异常，
+// 不记录 argv 原文（--token 这类敏感值不落盘）。
+AppLog.Configure("cli", "cli", consoleToStandardError: true);
+
 try
 {
     return await Cli.RunAsync(args);
 }
 catch (MiHomeException ex)
 {
+    AppLog.Error("command", ex, "命令执行失败：米家接口返回错误");
     Console.Error.WriteLine($"✗ {ex.Message}");
     return 1;
 }
 catch (ArgumentException ex)
 {
+    AppLog.Warn("command", "命令参数不合法：{Message}", ex.Message);
     Console.Error.WriteLine($"✗ {ex.Message}");
     return 2;
 }
 catch (OperationCanceledException)
 {
+    AppLog.Warn("command", "命令已取消");
     Console.Error.WriteLine("✗ 已取消");
     return 130;
+}
+finally
+{
+    AppLog.Flush();
 }
 
 namespace MiHome.Cli
@@ -100,6 +112,12 @@ namespace MiHome.Cli
         {
             var cli = CommandLine.Parse(args);
             var command = cli.Positional.Count > 0 ? cli.Positional[0] : string.Empty;
+            AppLog.Info(
+                "command",
+                "执行命令 {Command}",
+                cli.Has("version") || cli.Has("V") || command is "version"
+                    ? "version"
+                    : string.IsNullOrEmpty(command) ? "help" : command);
 
             if (cli.Has("version") || cli.Has("V") || command is "version")
             {
