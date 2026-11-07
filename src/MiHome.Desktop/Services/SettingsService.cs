@@ -154,6 +154,41 @@ public sealed class SettingsService
         set => Update(d => d.ClipboardToggleShortcut = value);
     }
 
+    /// <summary>MiDrop 本机 HTTPS 服务是否随程序启动。</summary>
+    public bool MiDropServerEnabled
+    {
+        get => Data.MiDropServerEnabled;
+        set => Update(d => d.MiDropServerEnabled = value);
+    }
+
+    /// <summary>MiDrop 本机 HTTPS 服务端口。</summary>
+    public int MiDropServerPort
+    {
+        get => Data.MiDropServerPort is >= 1 and <= 65535 ? Data.MiDropServerPort : 10000;
+        set => Update(d => d.MiDropServerPort = value is >= 1 and <= 65535 ? value : 10000);
+    }
+
+    /// <summary>MiDrop 直连对端地址（<c>host:port</c>）。</summary>
+    public string MiDropPeerAddress
+    {
+        get => Data.MiDropPeerAddress;
+        set => Update(d => d.MiDropPeerAddress = value);
+    }
+
+    /// <summary>MiDrop 直连对端 user 标识。</summary>
+    public string MiDropUser
+    {
+        get => Data.MiDropUser;
+        set => Update(d => d.MiDropUser = value);
+    }
+
+    /// <summary>MiDrop 直连对端 task 标识。</summary>
+    public string MiDropTaskId
+    {
+        get => Data.MiDropTaskId;
+        set => Update(d => d.MiDropTaskId = value);
+    }
+
     /// <summary>互传页展示用的默认保存目录（用户未指定时取 Downloads）。</summary>
     public string EffectiveTransferSaveDirectory
     {

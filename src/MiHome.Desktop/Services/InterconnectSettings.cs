@@ -31,6 +31,21 @@ public sealed class InterconnectSettings
     /// <summary>接收文件的保存目录（留空时用 Downloads）。</summary>
     public string? TransferSaveDirectory { get; set; }
 
+    /// <summary>MiDrop 本机 HTTPS 服务是否随程序启动（默认关闭，开启后监听 <see cref="MiDropServerPort"/>）。</summary>
+    public bool MiDropServerEnabled { get; set; }
+
+    /// <summary>MiDrop 本机 HTTPS 服务端口（官方客户端默认 10000）。</summary>
+    public int MiDropServerPort { get; set; } = 10000;
+
+    /// <summary>MiDrop 直连的对端地址（<c>host:port</c>）。</summary>
+    public string MiDropPeerAddress { get; set; } = "127.0.0.1:10000";
+
+    /// <summary>MiDrop 直连的对端 user 标识（接收任务 / 拉取剪贴板用）。</summary>
+    public string MiDropUser { get; set; } = string.Empty;
+
+    /// <summary>MiDrop 直连的对端 task 标识（接收任务用）。</summary>
+    public string MiDropTaskId { get; set; } = string.Empty;
+
     /// <summary>妙享桌面：任务栏展示入口。</summary>
     public bool SharedDesktopTaskbarEntry { get; set; } = true;
 

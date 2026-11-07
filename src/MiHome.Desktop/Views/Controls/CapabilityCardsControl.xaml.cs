@@ -74,4 +74,27 @@ public sealed partial class CapabilityCardsControl : UserControl
 
     private void OnPickFilesClick(object sender, RoutedEventArgs e)
         => _ = FileSendPicker.PickAndSendAsync(ViewModel);
+
+    private async void OnMiDropPickFilesClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } viewModel)
+        {
+            return;
+        }
+
+        try
+        {
+            var paths = await FileSendPicker.PickPathsAsync();
+            if (paths.Length == 0)
+            {
+                return;
+            }
+
+            await viewModel.Transfers.MiDropRegisterSendAsync(paths);
+        }
+        catch (Exception exception)
+        {
+            viewModel.ReportError(exception);
+        }
+    }
 }

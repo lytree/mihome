@@ -22,6 +22,8 @@ public static class AppServices
     private static MiServiceAccountBridge? _accounts;
     private static ClipboardSyncService? _clipboard;
     private static ClipboardHotkeyService? _clipboardHotkeys;
+    private static MiDropService? _midrop;
+    private static TransferHistoryStore? _history;
 
     /// <summary>互联设置门面。</summary>
     public static SettingsService Settings => _settings
@@ -50,6 +52,14 @@ public static class AppServices
     public static ClipboardHotkeyService ClipboardHotkeys => _clipboardHotkeys
         ?? throw new InvalidOperationException("AppServices 尚未初始化");
 
+    /// <summary>MiDrop HTTPS 数据面（本机作为发送端 / 接收端，与 HyperConnect 控制面并行）。</summary>
+    public static MiDropService MiDrop => _midrop
+        ?? throw new InvalidOperationException("AppServices 尚未初始化");
+
+    /// <summary>传输历史（EF Core + SQLite）。</summary>
+    public static TransferHistoryStore TransferHistory => _history
+        ?? throw new InvalidOperationException("AppServices 尚未初始化");
+
     /// <summary>UI 线程调度器（在 App.OnLaunched 绑定）。</summary>
     public static DispatcherQueue? Dispatcher { get; private set; }
 
@@ -68,6 +78,8 @@ public static class AppServices
         _accounts = new MiServiceAccountBridge(new MiServicePipeClient());
         _clipboard = new ClipboardSyncService(_interconnect, _settings);
         _clipboardHotkeys = new ClipboardHotkeyService();
+        _midrop = new MiDropService();
+        _history = new TransferHistoryStore();
     }
 
     /// <summary>把回调切到 UI 线程。</summary>
@@ -113,6 +125,12 @@ public static class AppServices
         }
 
         await Interconnect.DisposeAsync().ConfigureAwait(false);
+        if (_midrop is not null)
+        {
+            await _midrop.DisposeAsync().ConfigureAwait(false);
+            _midrop = null;
+        }
+
         _clipboardHotkeys?.Dispose();
         _clipboardHotkeys = null;
         Notifications.Dispose();

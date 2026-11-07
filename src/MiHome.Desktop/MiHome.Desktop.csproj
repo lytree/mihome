@@ -48,6 +48,8 @@
     <!-- 运行日志：按天滚动落盘（AppLog 门面统一接入） -->
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <!-- 传输历史：EF Core + SQLite（只在桌面端，契约层 MiHome.Interconnect 保持零依赖） -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
