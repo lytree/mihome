@@ -14,7 +14,22 @@
         SelectionChanged="OnSelectionChanged">
 
             <NavigationView.MenuItems>
-                <NavigationViewItem Content="设备" Tag="devices">
+                <!-- 设备互联是主入口，放在最上方；米家设备控制（设备 / 场景 / 自动化）排在后面 -->
+                <NavigationViewItemHeader Content="设备互联" />
+
+                <!-- 互联只保留「概览」一页：互传、妙享桌面、设备互联与剪贴板设置都已并入概览/设置 -->
+                <NavigationViewItem Content="概览" Tag="ihome">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE80F;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItemSeparator />
+
+                <NavigationViewItem
+                    x:Name="DevicesNavItem"
+                    Content="设备"
+                    Tag="devices">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE8B7;" />
                     </NavigationViewItem.Icon>
@@ -32,27 +47,6 @@
                         <FontIcon Glyph="&#xE9D5;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="通知" Tag="notifications">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE7BA;" />
-                    </NavigationViewItem.Icon>
-                    <NavigationViewItem.InfoBadge>
-                        <InfoBadge
-                            x:Name="NotificationsBadge"
-                            Value="0"
-                            Visibility="Collapsed" />
-                    </NavigationViewItem.InfoBadge>
-                </NavigationViewItem>
-
-                <NavigationViewItemSeparator />
-                <NavigationViewItemHeader Content="设备互联" />
-
-                <!-- 互联只保留「概览」一页：互传、妙享桌面、设备互联与剪贴板设置都已并入概览/设置 -->
-                <NavigationViewItem Content="概览" Tag="ihome">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE80F;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>
@@ -64,6 +58,18 @@
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE720;" />
                     </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <!-- 通知紧贴在设置上方，与窗口类应用「铃铛 + 齿轮」的常见分组一致 -->
+                <NavigationViewItem Content="通知" Tag="notifications">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7BA;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge
+                            x:Name="NotificationsBadge"
+                            Value="0"
+                            Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
                 <NavigationViewItem Content="设置" Tag="settings">
                     <NavigationViewItem.Icon>

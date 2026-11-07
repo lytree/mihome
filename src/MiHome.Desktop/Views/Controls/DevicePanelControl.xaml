@@ -14,14 +14,21 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- 设备切换：名称 + 类型/在线态 + 下拉 -->
-            <Button
+            <!-- 顶部：设备切换（名称 + 类型/在线态 + 下拉）+ 设为常用 -->
+            <Grid
                 Grid.Row="0"
-                Margin="20,14,0,0"
-                HorizontalAlignment="Left"
-                HorizontalContentAlignment="Left"
-                Style="{StaticResource ShellNavButtonStyle}"
-                ToolTipService.ToolTip="切换设备">
+                Margin="20,14,16,0"
+                ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button
+                    HorizontalAlignment="Left"
+                    HorizontalContentAlignment="Left"
+                    Style="{StaticResource ShellNavButtonStyle}"
+                    ToolTipService.ToolTip="切换设备">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <StackPanel VerticalAlignment="Center" Spacing="1">
                         <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="{Binding CurrentDeviceName}" />
@@ -110,6 +117,24 @@
                     </Flyout>
                 </Button.Flyout>
             </Button>
+
+                <Button
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Command="{Binding SwitchCommand}"
+                    Style="{StaticResource ShellPillActionButtonStyle}"
+                    ToolTipService.ToolTip="把当前设备设为常用"
+                    Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="&#xE734;" />
+                        <TextBlock Text="设为常用" />
+                    </StackPanel>
+                </Button>
+            </Grid>
 
             <!-- 设备示意图 / 空状态 -->
             <Grid Grid.Row="1" Margin="20,8">
@@ -213,27 +238,11 @@
                 </StackPanel>
             </Grid>
 
-            <!-- 设备动作 -->
+            <!-- 设备动作：快捷能力 + 设置入口（设为常用在标题行，状态行在页头） -->
             <StackPanel
                 Grid.Row="2"
                 Margin="20,0,20,16"
-                Spacing="10">
-                <StackPanel
-                    HorizontalAlignment="Center"
-                    Orientation="Horizontal"
-                    Spacing="8">
-                    <Button Command="{Binding SwitchCommand}" Style="{StaticResource ShellPillActionButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon
-                                VerticalAlignment="Center"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE734;" />
-                            <TextBlock Text="设为常用" />
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-
+                Spacing="8">
                 <!-- 手机快捷能力 -->
                 <StackPanel
                     HorizontalAlignment="Center"
@@ -274,13 +283,6 @@
                         <TextBlock Text="设备互联设置" />
                     </StackPanel>
                 </Button>
-
-                <TextBlock
-                    HorizontalAlignment="Center"
-                    Style="{StaticResource ShellDescriptionStyle}"
-                    Text="{Binding StatusMessage}"
-                    TextAlignment="Center"
-                    TextWrapping="Wrap" />
             </StackPanel>
         </Grid>
     </Border>

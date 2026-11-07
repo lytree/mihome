@@ -33,10 +33,8 @@ public sealed partial class ShellPage : Page
         center.Changed += OnNotificationsChanged;
         RefreshNotificationsBadge();
 
-        if (Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault() is { } first)
-        {
-            Nav.SelectedItem = first;
-        }
+        // 导航顶部现在是「设备互联 › 概览」，启动仍落在米家设备页
+        Nav.SelectedItem = DevicesNavItem;
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -93,10 +91,7 @@ public sealed partial class ShellPage : Page
             return;
         }
 
-        if (Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault() is { } first)
-        {
-            Nav.SelectedItem = first;
-        }
+        Nav.SelectedItem = DevicesNavItem;
     }
 
     private void ApplyNavigationSettings()
@@ -105,10 +100,9 @@ public sealed partial class ShellPage : Page
         ScenesNavItem.Visibility = showScenes ? Visibility.Visible : Visibility.Collapsed;
 
         // 当前正停在场景页而被隐藏时，退回设备页，避免留在没有入口的页面
-        if (!showScenes && ContentFrame.CurrentSourcePageType == typeof(ScenesPage)
-            && Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault() is { } first)
+        if (!showScenes && ContentFrame.CurrentSourcePageType == typeof(ScenesPage))
         {
-            Nav.SelectedItem = first;
+            Nav.SelectedItem = DevicesNavItem;
         }
     }
 

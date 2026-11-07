@@ -26,7 +26,7 @@ public sealed partial class InterconnectDevicesPage : Page
     private bool _isNarrowLayout;
 
     /// <summary>
-    /// 宽度不足时把右栏能力卡片切到下方堆叠，固定 368 宽不再挤压左侧设备面板。
+    /// 宽度不足时把右栏能力卡片切到下方堆叠，固定 384 宽不再挤压左侧设备面板。
     /// 这里的 ActualWidth 是 ScaleHost 换算后的有效布局宽度，所以断点与界面缩放倍数无关。
     /// </summary>
     private void OnContentGridSizeChanged(object sender, SizeChangedEventArgs e)
@@ -48,7 +48,7 @@ public sealed partial class InterconnectDevicesPage : Page
         }
         else
         {
-            CardsColumn.Width = new GridLength(368);
+            CardsColumn.Width = new GridLength(384);
             PanelHost.SetValue(Grid.RowSpanProperty, 2);
             CardsHost.SetValue(Grid.ColumnProperty, 1);
             CardsHost.SetValue(Grid.RowProperty, 0);

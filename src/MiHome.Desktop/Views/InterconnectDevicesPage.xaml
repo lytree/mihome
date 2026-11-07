@@ -8,15 +8,38 @@
     mc:Ignorable="d"
     Background="Transparent">
 
-    <Grid Padding="{StaticResource PagePadding}" RowSpacing="14">
+    <Grid Padding="{StaticResource PagePadding}" RowSpacing="12">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- 页头：标题 + 会话/设备状态（状态行从设备面板底部上提，页脚只留操作） -->
+        <Grid Grid.Row="0" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock
+                VerticalAlignment="Center"
+                Style="{StaticResource ShellPageTitleStyle}"
+                Text="设备互联" />
+
+            <TextBlock
+                Grid.Column="1"
+                MaxWidth="620"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionStyle}"
+                Text="{Binding StatusMessage}"
+                TextAlignment="Right" />
+        </Grid>
+
         <!-- 扫码添加：命令返回二维码后在此展示状态（原版是独立扫码窗口） -->
         <Border
-            Grid.Row="0"
+            Grid.Row="1"
             Padding="16,12"
             Style="{StaticResource ShellCardStyle}"
             Visibility="{Binding IsQrActive, Converter={StaticResource BoolToVisibility}}">
@@ -74,14 +97,14 @@
         </Border>
 
         <!--
-          左设备面板 + 右能力卡片。宽态：左 * / 右固定 368，两栏各自撑满；
+          左设备面板 + 右能力卡片。宽态：左 * / 右固定 384，两栏各自撑满；
           窄态（ContentGrid 有效宽度 < 800）由 code-behind 切成上下堆叠，
-          避免固定 368 把左侧设备面板挤扁。断点基于 ScaleHost 换算后的有效宽度，与界面缩放无关。
+          避免固定 384 把左侧设备面板挤扁。断点基于 ScaleHost 换算后的有效宽度，与界面缩放无关。
         -->
         <Grid
             x:Name="ContentGrid"
-            Grid.Row="1"
-            ColumnSpacing="14"
+            Grid.Row="2"
+            ColumnSpacing="16"
             SizeChanged="OnContentGridSizeChanged">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -89,7 +112,7 @@
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition x:Name="CardsColumn" Width="368" />
+                <ColumnDefinition x:Name="CardsColumn" Width="384" />
             </Grid.ColumnDefinitions>
 
             <controls:DevicePanelControl
