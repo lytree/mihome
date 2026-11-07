@@ -264,6 +264,25 @@ void AssertAppHostPatched(string launcherPath, string relativeDll)
     }
 }
 
+// 删除产物里的空目录（根目录本身保留）：桌面端发布产物可能带空子目录
+// （xbf 被提到根目录后留下的 Views/、随包原生运行时的空子目录等），
+// 重复发布时这些目录会一层层残留。自底向上删，父目录下一次递归就能判断为空。
+int PruneEmptyDirectories(string directory)
+{
+    var removed = 0;
+    foreach (var child in System.IO.Directory.GetDirectories(directory))
+    {
+        removed += PruneEmptyDirectories(child);
+        if (!System.IO.Directory.EnumerateFileSystemEntries(child).Any())
+        {
+            System.IO.Directory.Delete(child);
+            removed++;
+        }
+    }
+
+    return removed;
+}
+
 Task("PublishBin")
     .Description("发布 Windows「根启动器 + bin/」布局（dnSpy 式：根目录只留启动器，运行时全在 bin/）")
     .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
@@ -357,6 +376,10 @@ Task("PublishBin")
         {
             throw new CakeException($"运行包里不允许遗留脚本：{string.Join(", ", leftoverScripts)}");
         }
+
+        // 7) 发布完成后清理产物里的空文件夹（打包前执行，目录与 zip 都不留空目录）
+        var pruned = PruneEmptyDirectories(output);
+        Information($"清理空目录：{pruned} 个");
 
         Information($"bin 布局运行包目录：{output}");
         System.IO.Compression.ZipFile.CreateFromDirectory(

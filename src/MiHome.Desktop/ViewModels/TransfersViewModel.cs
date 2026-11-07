@@ -480,8 +480,12 @@ public sealed class TransfersViewModel : ObservableObject
             }
 
             RememberSendPaths(receipt.OperationId, target, plan.Paths);
-            AppLog.Write(
-                $"HC 发送文件：device={target}，文件 {plan.Paths.Count} 个，operation={receipt.OperationId ?? "无"}");
+            AppLog.InfoWithId(
+                "transfer/send",
+                receipt.OperationId ?? "无",
+                "HC 发送文件：device={Device}，文件 {FileCount} 个",
+                target,
+                plan.Paths.Count);
             StatusMessage = $"已开始发送 {plan.Paths.Count} 个文件";
             await RefreshAsync().ConfigureAwait(true);
         }
@@ -519,7 +523,7 @@ public sealed class TransfersViewModel : ObservableObject
             StatusMessage = receipt.Accepted
                 ? "已请求取消当前传输"
                 : $"取消失败：{DescribeReject(receipt.Reason)}";
-            AppLog.Write($"HC 取消传输：operation={operationId ?? "全部"}");
+            AppLog.InfoWithId("transfer/cancel", operationId ?? "全部", "HC 取消传输");
             await RefreshAsync().ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)

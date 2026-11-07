@@ -1,5 +1,9 @@
 using MiHome.Cloud;
 using MiHome.Mcp;
+using MiHome.Mcp.Logging;
+
+// 日志先于其它逻辑初始化：stdout 是 MCP 的 JSON-RPC 通道，日志一律走 stderr + 文件。
+AppLog.Configure("mcp", "mcp");
 
 // 认证文件路径：--auth <path> > MIHOME_AUTH_FILE > AuthStore.DefaultPath
 var authPath = Environment.GetEnvironmentVariable("MIHOME_AUTH_FILE");
@@ -23,7 +27,22 @@ for (var i = 0; i < args.Length; i++)
 
 authPath ??= AuthStore.DefaultPath;
 
+// 隐私优先：只记录凭据来源，不把路径 / 文件内容写进日志
+AppLog.Info(
+    "serve",
+    "MCP 服务器启动：协议 {ProtocolVersion}，凭据来源 {AuthSource}",
+    McpServer.ProtocolVersion,
+    authPath == AuthStore.DefaultPath ? "默认" : "自定义");
+
 using var context = new MijiaMcpContext(authPath);
 var server = new McpServer(() => MijiaTools.Create(context));
-await server.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput());
-return 0;
+try
+{
+    await server.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput());
+    return 0;
+}
+finally
+{
+    AppLog.Info("serve", "MCP 服务器退出");
+    AppLog.Flush();
+}
