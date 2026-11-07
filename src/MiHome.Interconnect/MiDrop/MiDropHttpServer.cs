@@ -41,6 +41,12 @@ public sealed class MiDropHttpServer : IAsyncDisposable
     /// <summary>收到对端的进度上报（<c>report</c>）。</summary>
     public event Action<MiDropReportEventArgs>? Reported;
 
+    /// <summary>
+    /// 诊断日志：逐条记录收到的请求与处理异常。对端在"传到 100% 后失败"时，
+    /// 靠这些日志才能确定失败在 <c>fileverify</c> / <c>taskcomplete</c> 还是连接本身。
+    /// </summary>
+    public event Action<string>? Traced;
+
     public int Port => _port;
 
     /// <summary>实际监听端口（构造时传 0 可用于测试，此时 <see cref="Port"/> 仍是 0）。</summary>
@@ -181,9 +187,10 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         using (client)
         {
             client.NoDelay = true;
+            SslStream? ssl = null;
             try
             {
-                using var ssl = new SslStream(client.GetStream(), leaveInnerStreamOpen: false);
+                ssl = new SslStream(client.GetStream(), leaveInnerStreamOpen: false);
                 await ssl.AuthenticateAsServerAsync(
                     new SslServerAuthenticationOptions
                     {
@@ -193,13 +200,36 @@ public sealed class MiDropHttpServer : IAsyncDisposable
                     },
                     cancellationToken);
 
-                var request = await ReadRequestAsync(ssl, cancellationToken);
-                if (request is null)
+                // HTTP/1.1 默认长连接：对端可能在同一连接上连续发 fileinfo / file / fileverify /
+                // taskcomplete。之前每个连接只处理一个请求就关闭，对端复用连接时最后一步会直接断掉。
+                while (!cancellationToken.IsCancellationRequested)
                 {
-                    return;
-                }
+                    Request? request;
+                    using (var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                    {
+                        idle.CancelAfter(TimeSpan.FromSeconds(30));
+                        try
+                        {
+                            request = await ReadRequestAsync(ssl, idle.Token);
+                        }
+                        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            break; // 空闲超时，正常关闭
+                        }
+                    }
 
-                await DispatchAsync(ssl, request, cancellationToken);
+                    if (request is null)
+                    {
+                        break; // 对端关闭连接
+                    }
+
+                    Trace($"{request.Method} {request.Target}");
+                    await DispatchAsync(ssl, request, cancellationToken);
+                    if (WantsClose(request))
+                    {
+                        break;
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
@@ -210,8 +240,51 @@ public sealed class MiDropHttpServer : IAsyncDisposable
             catch (AuthenticationException)
             {
             }
+            catch (Exception exception)
+            {
+                // 之前这里只吞掉三种异常，其它异常会让连接被无响应地断开，
+                // 对端只能看到"传输到最后失败"而拿不到原因。
+                Trace($"MiDrop 请求处理异常：{exception.GetType().Name}: {exception.Message}");
+                try
+                {
+                    if (ssl is not null)
+                    {
+                        await WriteJsonAsync(ssl, HttpStatus.InternalError, ErrorJson(500, "internal error"), cancellationToken);
+                    }
+                }
+                catch (Exception)
+                {
+                    // 连接已不可写，忽略
+                }
+            }
+            finally
+            {
+                ssl?.Dispose();
+            }
         }
     }
+
+    private void Trace(string message)
+    {
+        var handler = Traced;
+        if (handler is null)
+        {
+            return;
+        }
+
+        try
+        {
+            handler(message);
+        }
+        catch (Exception)
+        {
+            // 日志失败不能影响数据面
+        }
+    }
+
+    private static bool WantsClose(Request request) =>
+        request.Headers.TryGetValue("Connection", out var value) &&
+        value.Contains("close", StringComparison.OrdinalIgnoreCase);
 
     private async Task DispatchAsync(Stream stream, Request request, CancellationToken cancellationToken)
     {
@@ -353,6 +426,8 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         await using var source = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
         source.Position = start;
         await CopyExactAsync(source, stream, length, cancellationToken);
+        await stream.FlushAsync(cancellationToken);
+        Trace($"file id={file.Id} name={file.Name} range={start}+{length}/{metadata.Size} 已发送");
     }
 
     private async Task HandleFileVerifyAsync(
@@ -379,7 +454,8 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         }
 
         var metadata = await file.ReadMetadataAsync(cancellationToken);
-        var verified = string.Equals(metadata.Md5, md5, StringComparison.OrdinalIgnoreCase);
+        var verified = IsDigestMatch(metadata.Md5, metadata.Md5Bytes, md5);
+        Trace($"fileverify user={entry.User} task={entry.TaskId} id={id} md5={md5} 结果={verified}");
         var result = new JsonObject
         {
             ["status"] = verified ? 0 : 1,
@@ -390,6 +466,30 @@ public sealed class MiDropHttpServer : IAsyncDisposable
             },
         };
         await WriteJsonAsync(stream, HttpStatus.Ok, result.ToJsonString(), cancellationToken);
+    }
+
+    /// <summary>
+    /// 对端回传的摘要可能来自 <c>fileinfo</c> 的十六进制 md5，也可能来自 <c>Content-MD5</c> 的
+    /// Base64；两种都认，避免"文件传完了但校验回执被判失败"。
+    /// </summary>
+    private static bool IsDigestMatch(string expectedHex, byte[] expectedBytes, string provided)
+    {
+        var value = provided.Trim();
+        if (string.Equals(value, expectedHex, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        try
+        {
+            var decoded = Convert.FromBase64String(value);
+            return decoded.Length == expectedBytes.Length &&
+                   CryptographicOperations.FixedTimeEquals(decoded, expectedBytes);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     private async Task HandleTaskCompleteAsync(
@@ -415,6 +515,7 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         var nextTaskId = ReadInt(parsed, "nexttaskid") ?? 0;
         var nextTaskFileCount = ReadInt(parsed, "nexttaskfilecnt") ?? 0;
         entry.MarkCompleted();
+        Trace($"taskcomplete user={entry.User} task={entry.TaskId} nexttaskid={nextTaskId}");
         TaskCompleted?.Invoke(new MiDropTaskCompletedEventArgs(entry.User, entry.TaskId, nextTaskId, nextTaskFileCount));
         await WriteJsonAsync(stream, HttpStatus.Ok, """{"status":0,"data":{"code":0,"reason":""}}""", cancellationToken);
     }
@@ -661,6 +762,15 @@ public sealed class MiDropHttpServer : IAsyncDisposable
         IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken)
     {
+        // 部分 HTTP 客户端对 POST 会先发 Expect: 100-continue 并等临时响应，
+        // 不回 100 就会一直等到超时 —— 表现正好是"任务传到 100% 后失败"。
+        if (headers.TryGetValue("Expect", out var expect) &&
+            expect.Contains("100-continue", StringComparison.OrdinalIgnoreCase))
+        {
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n"), cancellationToken);
+            await stream.FlushAsync(cancellationToken);
+        }
+
         if (headers.TryGetValue("Transfer-Encoding", out var encoding) &&
             encoding.Contains("chunked", StringComparison.OrdinalIgnoreCase))
         {
@@ -792,7 +902,7 @@ public sealed class MiDropHttpServer : IAsyncDisposable
             builder.Append(header.Key).Append(": ").Append(header.Value).Append("\r\n");
         }
 
-        builder.Append("Connection: close\r\n\r\n");
+        builder.Append("\r\n");
         await stream.WriteAsync(Encoding.ASCII.GetBytes(builder.ToString()), cancellationToken);
         await stream.FlushAsync(cancellationToken);
     }
@@ -827,8 +937,15 @@ public sealed class MiDropHttpServer : IAsyncDisposable
 
     private static string? ReadString(JsonNode? node, string name)
     {
+        // 真实对端的 id 是数字（<c>{"id":1,...}</c>），直接 GetValue&lt;string&gt; 会抛
+        // InvalidOperationException，连接被无响应地断开。这里按文本统一取值。
         var value = node?[name] ?? node?["data"]?[name];
-        return value?.GetValue<string>();
+        return value switch
+        {
+            null => null,
+            JsonValue jsonValue => jsonValue.TryGetValue<string>(out var text) ? text : jsonValue.ToString(),
+            _ => value.ToJsonString(),
+        };
     }
 
     private static int? ReadInt(JsonNode? node, string name)
@@ -973,4 +1090,5 @@ internal static class HttpStatus
     public const string NotFound = "404 Not Found";
     public const string MethodNotAllowed = "405 Method Not Allowed";
     public const string RangeNotSatisfiable = "416 Range Not Satisfiable";
+    public const string InternalError = "500 Internal Server Error";
 }

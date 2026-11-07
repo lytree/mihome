@@ -1,3 +1,8 @@
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using MiHome.Interconnect.MiDrop;
 using Xunit;
 
@@ -162,6 +167,134 @@ public class MiDropHttpTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// 真实对端在收完最后一个字节后，会在同一连接上接着发 <c>fileverify</c> / <c>taskcomplete</c>，
+    /// 且 <c>id</c> 是数字、摘要可能是 Base64。这两点之前都会让连接被无响应地断开。
+    /// </summary>
+    [Fact]
+    public async Task Server_AcceptsNumericIdAndBase64DigestInVerify()
+    {
+        var root = CreateTempRoot();
+        var source = Path.Combine(root, "payload.bin");
+        var content = "verify-with-base64-digest";
+        await File.WriteAllTextAsync(source, content);
+        var base64 = Convert.ToBase64String(MD5.HashData(Encoding.UTF8.GetBytes(content)));
+
+        try
+        {
+            var traces = new List<string>();
+            await using var server = new MiDropHttpServer(port: 0);
+            server.RegisterTask("u", "t", new[] { new MiDropHttpFileSource("1", source) });
+            server.Traced += message =>
+            {
+                lock (traces)
+                {
+                    traces.Add(message);
+                }
+            };
+            await server.StartAsync();
+
+            using var ssl = await ConnectAsync(server.BoundPort);
+            var body = $$"""{"id":1,"md5":"{{base64}}"}""";
+            var request =
+                "POST /api/1.0/fileverify?user=u&task=t HTTP/1.1\r\n" +
+                "Host: 127.0.0.1\r\n" +
+                "Content-Type: application/json\r\n" +
+                $"Content-Length: {Encoding.UTF8.GetByteCount(body)}\r\n\r\n" +
+                body;
+
+            var response = await SendRequestAsync(ssl, request);
+            Assert.Contains("\"status\":0", response);
+            lock (traces)
+            {
+                Assert.Contains(traces, line => line.Contains("fileverify", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Server_ServesTwoRequestsOnOneConnection()
+    {
+        var root = CreateTempRoot();
+        var source = Path.Combine(root, "keep.txt");
+        await File.WriteAllTextAsync(source, "keep-alive");
+
+        try
+        {
+            await using var server = new MiDropHttpServer(port: 0);
+            server.RegisterTask("u", "t", new[] { new MiDropHttpFileSource("1", source, "keep.txt") });
+            await server.StartAsync();
+
+            using var ssl = await ConnectAsync(server.BoundPort);
+            const string request = "GET /api/1.0/fileinfo?user=u&task=t HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+
+            Assert.Contains("\"status\":0", await SendRequestAsync(ssl, request));
+            Assert.Contains("\"status\":0", await SendRequestAsync(ssl, request));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static async Task<SslStream> ConnectAsync(int port)
+    {
+        var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, port);
+        var ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false, static (_, _, _, _) => true);
+        await ssl.AuthenticateAsClientAsync("127.0.0.1");
+        return ssl;
+    }
+
+    /// <summary>发一条原始请求并读回一整条响应（按 Content-Length 截断）。</summary>
+    private static async Task<string> SendRequestAsync(SslStream stream, string request)
+    {
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
+        await stream.FlushAsync();
+
+        var header = new StringBuilder();
+        var single = new byte[1];
+        while (!header.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+        {
+            var read = await stream.ReadAsync(single.AsMemory(0, 1));
+            if (read == 0)
+            {
+                throw new IOException("连接在响应头结束前被关闭。");
+            }
+
+            header.Append((char)single[0]);
+        }
+
+        var headerText = header.ToString();
+        var contentLength = 0;
+        foreach (var line in headerText.Split("\r\n"))
+        {
+            if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+            {
+                contentLength = int.Parse(line["Content-Length:".Length..].Trim());
+            }
+        }
+
+        var body = new byte[contentLength];
+        var offset = 0;
+        while (offset < contentLength)
+        {
+            var read = await stream.ReadAsync(body.AsMemory(offset));
+            if (read == 0)
+            {
+                throw new IOException("连接在响应体结束前被关闭。");
+            }
+
+            offset += read;
+        }
+
+        return headerText + Encoding.UTF8.GetString(body);
     }
 
     [Theory]

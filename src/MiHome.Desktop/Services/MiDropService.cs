@@ -59,6 +59,16 @@ public sealed class MiDropService : IAsyncDisposable
             }
 
             _server = server;
+            server.Traced += message => AppLog.Write($"MiDrop: {message}");
+            server.TaskCompleted += args =>
+                AppLog.Write($"MiDrop 任务完成：user={args.User} task={args.TaskId}");
+            server.Reported += args =>
+            {
+                if (!args.Action.Equals("progress", StringComparison.OrdinalIgnoreCase))
+                {
+                    AppLog.Write($"MiDrop 对端上报：action={args.Action} id={args.FileId} {args.Current}/{args.Total}");
+                }
+            };
             LastError = null;
             AppLog.Write($"MiDrop 数据面已监听 TCP {server.BoundPort}（HTTPS，自签证书）");
             return true;

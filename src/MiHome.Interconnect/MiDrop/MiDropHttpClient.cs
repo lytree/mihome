@@ -60,7 +60,10 @@ public sealed class MiDropHttpClient : IDisposable
 
             var destination = Path.Combine(destinationDirectory, SanitizeRelativePath(file.Name));
             var result = await DownloadFileAsync(user, taskId, file, destination, progress, cancellationToken);
-            var verified = await VerifyAsync(user, taskId, file.Id, result.Md5, cancellationToken);
+            // 回传对端在 fileinfo 里给出的原始摘要（可能是十六进制，也可能是 Base64），
+            // 避免自己换算成小写十六进制后与对端的校验规则不一致。
+            var verifyDigest = string.IsNullOrEmpty(file.Md5) ? result.Md5 : file.Md5;
+            var verified = await VerifyAsync(user, taskId, file.Id, verifyDigest, cancellationToken);
             if (!verified.Verified)
             {
                 throw new InvalidDataException($"MiDrop 服务端校验失败：{file.Name}（{verified.Reason}）");
@@ -175,9 +178,9 @@ public sealed class MiDropHttpClient : IDisposable
                 }
             }
 
-            var md5 = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
-            var verified = string.IsNullOrEmpty(file.Md5) ||
-                           string.Equals(md5, file.Md5, StringComparison.OrdinalIgnoreCase);
+            var digest = hash.GetHashAndReset();
+            var md5 = Convert.ToHexString(digest).ToLowerInvariant();
+            var verified = string.IsNullOrEmpty(file.Md5) || IsDigestMatch(md5, digest, file.Md5);
             if (!verified)
             {
                 File.Delete(temporaryPath);
@@ -344,6 +347,26 @@ public sealed class MiDropHttpClient : IDisposable
 
     private static HttpContent JsonContent(JsonNode payload) =>
         new StringContent(payload.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+
+    /// <summary>对端给的摘要可能是十六进制，也可能是 <c>Content-MD5</c> 风格的 Base64，两种都认。</summary>
+    private static bool IsDigestMatch(string hex, byte[] digest, string provided)
+    {
+        var value = provided.Trim();
+        if (string.Equals(value, hex, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        try
+        {
+            var decoded = Convert.FromBase64String(value);
+            return decoded.Length == digest.Length && CryptographicOperations.FixedTimeEquals(decoded, digest);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
 
     private static HttpClient CreateHttpClient()
     {
