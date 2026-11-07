@@ -12,11 +12,10 @@ public sealed partial class DevicePanelControl : UserControl
     private void OnConnectSettingsClick(object sender, RoutedEventArgs e)
         => App.Current.SelectNav("settings");
 
+    // HC 小米互传暂时禁用：OnSendFilesClick 与 XAML 里的「发送文件」按钮一起注释，
+    // 只保留自行实现的 MiDrop 直连。
+
     /// <summary>直接打开妙享桌面（不再跳妙享桌面页，画面出在独立窗口「跨屏协作」）。</summary>
     private void OnOpenDesktopClick(object sender, RoutedEventArgs e)
         => (DataContext as ViewModels.DevicesViewModel)?.Screen.OpenCommand.Execute(null);
-
-    /// <summary>选择文件并发送到当前设备（原「文件互传」页入口，收进概览）。</summary>
-    private void OnSendFilesClick(object sender, RoutedEventArgs e)
-        => _ = FileSendPicker.PickAndSendAsync(DataContext as ViewModels.DevicesViewModel);
 }

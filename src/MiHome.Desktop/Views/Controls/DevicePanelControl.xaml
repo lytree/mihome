@@ -250,6 +250,8 @@
                             <TextBlock Text="妙享桌面" />
                         </StackPanel>
                     </Button>
+                    <!-- 发送文件（HC 小米互传）暂时禁用：只保留 MiDrop 自实现，恢复时打开这段 -->
+                    <!--
                     <Button Click="OnSendFilesClick" Style="{StaticResource ShellPillActionButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon
@@ -260,6 +262,7 @@
                             <TextBlock Text="发送文件" />
                         </StackPanel>
                     </Button>
+                    -->
                 </StackPanel>
 
                 <Button

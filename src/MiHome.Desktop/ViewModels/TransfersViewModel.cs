@@ -87,6 +87,9 @@ public sealed record PendingTransfer(string OperationId, string? DeviceId, int F
 /// </summary>
 public sealed class TransfersViewModel : ObservableObject
 {
+    /// <summary>HC 原生「小米互传」临时开关，理由见 <see cref="DevicesViewModel"/>。</summary>
+    private static readonly bool HcFileTransferEnabled = false;
+
     private readonly InterconnectSession _hc = AppServices.Interconnect;
 
     private string _statusMessage = "就绪";
@@ -444,6 +447,14 @@ public sealed class TransfersViewModel : ObservableObject
     /// </summary>
     public async Task SendFilesAsync(IReadOnlyList<string> filePaths, string? deviceId = null)
     {
+        // HC 原生「小米互传」暂时禁用，理由同 DevicesViewModel.SendFilesAsync。
+        if (!HcFileTransferEnabled)
+        {
+            StatusMessage = "小米互传（HC）暂时停用，请用 MiDrop 直连接收/发送";
+            AppLog.Warn($"HC 发送文件被拦截：{filePaths.Count} 个文件，原生传输暂时禁用");
+            return;
+        }
+
         var client = _hc.Client;
         var target = deviceId ?? SelectedDevice?.Id;
         var device = string.IsNullOrWhiteSpace(target)
@@ -916,6 +927,7 @@ public sealed class TransfersViewModel : ObservableObject
                 UpdateMiDropState();
                 MiDropStatusText = "本机服务已停止";
                 MiDropReceiveText = string.Empty;
+                AppLog.Write("MiDrop: 本机服务已停止");
                 return;
             }
 
@@ -925,6 +937,9 @@ public sealed class TransfersViewModel : ObservableObject
             MiDropStatusText = started
                 ? $"正在监听 {MiDropServerAddressText}（HTTPS，自签证书）"
                 : AppServices.MiDrop.LastError ?? "启动失败";
+            AppLog.Write(started
+                ? $"MiDrop: 本机服务已启动，{MiDropServerAddressText}，user={LocalUserId}"
+                : $"MiDrop: 本机服务启动失败，{AppServices.MiDrop.LastError}");
         }
         finally
         {
@@ -961,6 +976,7 @@ public sealed class TransfersViewModel : ObservableObject
         SetMiDropBusy(true);
         MiDropReceiveText = "正在读取任务清单…";
         MiDropStatusText = $"正在从 {host}:{port} 接收任务 {task}";
+        AppLog.Write($"MiDrop: 开始接收 {host}:{port} user={user} task={task}");
         try
         {
             var files = await AppServices.MiDrop
@@ -968,6 +984,7 @@ public sealed class TransfersViewModel : ObservableObject
                 .ConfigureAwait(true);
             var total = files.Sum(file => file.Size);
             MiDropReceiveText = $"共 {files.Count} 个文件，合计 {TransferHistoryEntry.FormatSize(total)}";
+            AppLog.Write($"MiDrop: fileinfo 返回 {files.Count} 个文件，合计 {TransferHistoryEntry.FormatSize(total)}");
 
             var progress = new Progress<long>(bytes => AppServices.Post(() =>
                 MiDropReceiveText = $"已接收 {TransferHistoryEntry.FormatSize(bytes)} / {TransferHistoryEntry.FormatSize(total)}"));
@@ -978,6 +995,12 @@ public sealed class TransfersViewModel : ObservableObject
             var received = results.Sum(result => result.Size);
             MiDropReceiveText = "MD5 校验通过，任务已回执完成";
             MiDropStatusText = $"已接收 {results.Count} 个文件（{TransferHistoryEntry.FormatSize(received)}）到 {AppServices.Settings.EffectiveTransferSaveDirectory}";
+            foreach (var result in results)
+            {
+                AppLog.Write($"MiDrop: 已接收 {System.IO.Path.GetFileName(result.Path)}（{TransferHistoryEntry.FormatSize(result.Size)}）→ {result.Path}");
+            }
+
+            AppLog.Write($"MiDrop: 接收完成，共 {results.Count} 个文件 / {TransferHistoryEntry.FormatSize(received)}，目录 {AppServices.Settings.EffectiveTransferSaveDirectory}");
             await PersistHistoryAsync(
                 "midrop", "receive", operationId, host, $"{results.Count} 个文件", received, "completed", null, started)
                 .ConfigureAwait(true);
@@ -986,6 +1009,7 @@ public sealed class TransfersViewModel : ObservableObject
         {
             MiDropStatusText = "接收已取消";
             MiDropReceiveText = string.Empty;
+            AppLog.Warn($"MiDrop: 接收已取消 user={user} task={task}");
             await PersistHistoryAsync(
                 "midrop", "receive", operationId, host, task, 0, "cancelled", null, started).ConfigureAwait(true);
         }
@@ -994,6 +1018,7 @@ public sealed class TransfersViewModel : ObservableObject
         {
             MiDropStatusText = $"接收失败：{ex.Message}";
             MiDropReceiveText = string.Empty;
+            AppLog.Error($"MiDrop 接收失败 user={user} task={task}", ex);
             await PersistHistoryAsync(
                 "midrop", "receive", operationId, host, task, 0, "failed", ex.Message, started).ConfigureAwait(true);
         }
@@ -1024,10 +1049,12 @@ public sealed class TransfersViewModel : ObservableObject
             AppServices.MiDrop.PublishClipboard(LocalUserId, clip);
             MiDropClipboardText =
                 $"已发布 {clip.Subtype}（{clip.Bytes.Length} 字节），对端用 user={LocalUserId} 拉取";
+            AppLog.Write($"MiDrop: 已发布剪贴板 subtype={clip.Subtype} bytes={clip.Bytes.Length} user={LocalUserId}");
         }
         catch (InvalidOperationException ex)
         {
             MiDropClipboardText = ex.Message;
+            AppLog.Error("MiDrop 发布剪贴板失败", ex);
         }
 
         return Task.CompletedTask;
@@ -1045,23 +1072,27 @@ public sealed class TransfersViewModel : ObservableObject
         }
 
         SetMiDropBusy(true);
+        AppLog.Write($"MiDrop: 开始拉取剪贴板 {host}:{port} user={user}");
         try
         {
             var clip = await AppServices.MiDrop.FetchClipboardAsync(host, port, user).ConfigureAwait(true);
             if (clip.Bytes.Length == 0)
             {
                 MiDropClipboardText = "对端没有可用的剪贴板内容";
+                AppLog.Warn($"MiDrop: 对端 {host}:{port} user={user} 没有剪贴板内容");
                 return;
             }
 
             MiDropClipboardText = MiDropClipboard.Write(clip)
                 ? $"已拉取 {clip.Subtype}（{clip.Bytes.Length} 字节）并写入本机剪贴板"
                 : "已拉取，但该格式无法写入本机剪贴板（只支持文本与 DIB 位图）";
+            AppLog.Write($"MiDrop: 已拉取剪贴板 subtype={clip.Subtype} bytes={clip.Bytes.Length}");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException
                                        or InterconnectException or TimeoutException or InvalidOperationException)
         {
             MiDropClipboardText = $"拉取失败：{ex.Message}";
+            AppLog.Error($"MiDrop 拉取剪贴板失败 {host}:{port} user={user}", ex);
         }
         finally
         {
@@ -1090,13 +1121,18 @@ public sealed class TransfersViewModel : ObservableObject
             MiDropTicketText =
                 $"任务 {ticket.TaskId}（{ticket.FileCount} 个文件）\nuser={ticket.User}\n{ticket.Url}";
             MiDropStatusText = "已生成发送任务：把地址、user、task 告诉对端，由对端拉取";
+            var totalSize = filePaths
+                .Where(System.IO.File.Exists)
+                .Sum(path => new System.IO.FileInfo(path).Length);
+            AppLog.Write($"MiDrop: 已注册发送任务 user={ticket.User} task={ticket.TaskId} 文件数={ticket.FileCount} 合计={TransferHistoryEntry.FormatSize(totalSize)} url={ticket.Url}");
             await PersistHistoryAsync(
-                "midrop", "send", ticket.TaskId, null, $"{ticket.FileCount} 个文件", 0, "waiting", null, DateTimeOffset.UtcNow)
+                "midrop", "send", ticket.TaskId, null, $"{ticket.FileCount} 个文件", totalSize, "waiting", null, DateTimeOffset.UtcNow)
                 .ConfigureAwait(true);
         }
         catch (InvalidOperationException ex)
         {
             MiDropStatusText = ex.Message;
+            AppLog.Error("MiDrop 注册发送任务失败", ex);
         }
     }
 
@@ -1108,6 +1144,9 @@ public sealed class TransfersViewModel : ObservableObject
         }
 
         var started = await AppServices.MiDrop.StartAsync(AppServices.Settings.MiDropServerPort).ConfigureAwait(false);
+        AppLog.Write(started
+            ? $"MiDrop: 已按上次的开关自动启动，端口 {AppServices.Settings.MiDropServerPort}"
+            : $"MiDrop: 自动启动失败，{AppServices.MiDrop.LastError}");
         AppServices.Post(() =>
         {
             UpdateMiDropState();

@@ -7,7 +7,12 @@
     mc:Ignorable="d">
 
     <StackPanel VerticalAlignment="Top" Spacing="12">
-        <!-- 小米互传：卡片本身就是发送入口（拖放 / 选择文件），不再只是跳转 -->
+        <!--
+            小米互传（HC 原生传输）暂时禁用：SendFileTransfer 走 MiPcContinuity 的 FileAdapter，
+            大文件传到 100% 后会在原生侧失败且拿不到 error 原文。先只保留自行实现的 MiDrop 直连，
+            需要恢复时把下面这段注释打开，并同步恢复 CapabilityCardsControl.xaml.cs 里的拖放/选择文件处理。
+        -->
+        <!--
         <Border
             x:Name="TransferCard"
             Padding="20,16"
@@ -55,7 +60,6 @@
                         TextWrapping="Wrap"
                         Visibility="{Binding HasTransferStatus, Converter={StaticResource BoolToVisibility}}" />
 
-                    <!-- 待确认的接收请求（原「文件互传」页的接受/拒绝，收进卡片） -->
                     <StackPanel
                         Orientation="Horizontal"
                         Spacing="8"
@@ -85,6 +89,7 @@
                     Visibility="Collapsed" />
             </Grid>
         </Border>
+        -->
 
         <!-- MiDrop 直连：HyperConnect 之外的 HTTPS 数据面（默认 TCP 10000），按地址收发 -->
         <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
