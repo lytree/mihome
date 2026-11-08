@@ -53,7 +53,10 @@ public sealed class TransferProgressNormalizer
             if (filePaths is { Count: > 0 })
             {
                 _lastSendFileCount = filePaths.Count;
-                _lastSendFileName = Path.GetFileName(filePaths[0]);
+                // 原生可能给 Windows 盘符路径；两种分隔符都切，避免在非 Windows 上拿到整串路径
+                var first = filePaths[0];
+                var lastSeparator = first.LastIndexOfAny(['\\', '/']);
+                _lastSendFileName = lastSeparator >= 0 ? first[(lastSeparator + 1)..] : first;
             }
         }
     }

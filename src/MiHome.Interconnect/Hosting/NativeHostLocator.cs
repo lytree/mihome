@@ -30,20 +30,22 @@ public static class NativeHostLocator
 {
     public const string ExeName = "MiPcContinuity.exe";
 
-    /// <summary>随包布局：产物目录下的 <c>native-interconnect\win32\</c>（由 Desktop csproj 复制）。</summary>
-    private const string BundledRelativePath = @"native-interconnect\win32\" + ExeName;
+    /// <summary>随包布局：产物目录下的 <c>native-interconnect/win32/</c>（由 Desktop csproj 复制）。</summary>
+    private static readonly string BundledRelativePath =
+        Path.Combine("native-interconnect", "win32", ExeName);
 
     /// <summary>仓库布局：<c>&lt;repo&gt;/runtime/native-interconnect/win32/</c>（开发期向上找）。</summary>
-    private const string RepoBundledRelativePath = @"runtime\native-interconnect\win32\" + ExeName;
+    private static readonly string RepoBundledRelativePath =
+        Path.Combine("runtime", "native-interconnect", "win32", ExeName);
 
-    private const string RelativeWindowHost =
-        @"resources\native-interconnect\win32\" + ExeName;
+    private static readonly string RelativeWindowHost =
+        Path.Combine("resources", "native-interconnect", "win32", ExeName);
 
     private static readonly string[] RelativeCandidates =
     [
         RelativeWindowHost,
-        @"native-interconnect\win32\" + ExeName,
-        @"resources\native-interconnect\" + ExeName,
+        Path.Combine("native-interconnect", "win32", ExeName),
+        Path.Combine("resources", "native-interconnect", ExeName),
         ExeName,
     ];
 

@@ -122,23 +122,38 @@ public static class NativeHostGuard
             return false;
         }
 
-        try
+        return string.Equals(NormalizePath(left), NormalizePath(right), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 按 Windows 语义归一化路径：原生宿主报的永远是 <c>F:\...</c> 形式，
+    /// 不能交给 <see cref="Path.GetFullPath(string)"/>（在 Linux 上会把盘符路径当相对路径）。
+    /// </summary>
+    private static string NormalizePath(string path)
+    {
+        var segments = new List<string>();
+        foreach (var segment in path.Trim().Trim('"').Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
         {
-            return string.Equals(
-                Path.GetFullPath(left),
-                Path.GetFullPath(right),
-                StringComparison.OrdinalIgnoreCase);
+            if (segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == ".." && segments.Count > 0 && segments[^1] != "..")
+            {
+                segments.RemoveAt(segments.Count - 1);
+                continue;
+            }
+
+            segments.Add(segment);
         }
-        catch
-        {
-            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
-        }
+
+        return string.Join('/', segments);
     }
 
     private static bool IsFromOfficialInstall(RunningHost host)
         => host.ExecutablePath is { Length: > 0 } path &&
-           path.Contains($@"{Path.DirectorySeparatorChar}HyperConnect{Path.DirectorySeparatorChar}",
-               StringComparison.OrdinalIgnoreCase);
+           path.Replace('\\', '/').Contains("/HyperConnect/", StringComparison.OrdinalIgnoreCase);
 
     private static string? TryGetPath(Process process)
     {
