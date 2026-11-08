@@ -23,7 +23,7 @@ public sealed record NativeInterconnectHostOptions
 
     public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
-    public string ServerVersion { get; init; } = "0.1.0";
+    public string ServerVersion { get; init; } = "0.2.0";
 
     public Action<string>? Log { get; init; }
 }

@@ -46,7 +46,7 @@ var packableProjects = new[]
     "src/MiHome.Ble/MiHome.Ble.csproj",
 };
 
-// 版本号只在显式传了 --app-version 时注入，否则沿用 Directory.Build.props 的 0.1.0
+// 版本号只在显式传了 --app-version 时注入，否则沿用 Directory.Build.props 的 0.2.0
 string? VersionArg() => string.IsNullOrWhiteSpace(appVersion) ? null : appVersion;
 
 ProcessArgumentBuilder WithVersion(ProcessArgumentBuilder args)
