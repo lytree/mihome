@@ -113,7 +113,7 @@ jobs:
             version="${GITHUB_REF_NAME#v}"
           else
             base=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
-            version="${base:-0.2.0}-ci.${GITHUB_RUN_NUMBER}"
+            version="${base:-0.2.1}-ci.${GITHUB_RUN_NUMBER}"
           fi
           echo "本次构建版本：${version}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"

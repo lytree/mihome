@@ -37,7 +37,7 @@ public static class UpdateService
 
     private static readonly HttpClient Client = CreateClient();
 
-    /// <summary>当前程序集版本（例如 <c>0.2.0</c>）。</summary>
+    /// <summary>当前程序集版本（例如 <c>0.2.1</c>）。</summary>
     public static string CurrentVersion
     {
         get
@@ -46,7 +46,7 @@ public static class UpdateService
             var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             if (!string.IsNullOrWhiteSpace(informational))
             {
-                // SourceLink 会把版本写成 0.2.0+<commit>，只取版本段
+                // SourceLink 会把版本写成 0.2.1+<commit>，只取版本段
                 var plus = informational!.IndexOf('+');
                 return plus >= 0 ? informational[..plus] : informational;
             }

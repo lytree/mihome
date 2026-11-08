@@ -43,7 +43,7 @@ public sealed class McpServer
     public string ServerName { get; init; } = "mihome";
 
     /// <summary>服务版本。</summary>
-    public string ServerVersion { get; init; } = "0.2.0";
+    public string ServerVersion { get; init; } = "0.2.1";
 
     /// <summary>运行主循环（一行一条 JSON-RPC 消息）。</summary>
     public async Task RunAsync(Stream input, Stream output, CancellationToken cancellationToken = default)

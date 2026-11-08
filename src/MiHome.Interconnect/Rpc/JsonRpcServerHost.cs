@@ -11,7 +11,7 @@ public sealed record JsonRpcServerOptions
 {
     public string ServerName { get; init; } = InterconnectProtocol.ServerName;
 
-    public string ServerVersion { get; init; } = "0.2.0";
+    public string ServerVersion { get; init; } = "0.2.1";
 
     public string ProtocolVersion { get; init; } = InterconnectProtocol.ProtocolVersion;
 
