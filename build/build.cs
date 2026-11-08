@@ -41,7 +41,7 @@ var windowsOnlyProjects = new Dictionary<string, string>
     ["BuildDesktop"] = "src/MiHome.Desktop/MiHome.Desktop.csproj",
 };
 
-// 版本号只在显式传了 --app-version 时注入，否则沿用 Directory.Build.props 的 0.2.1
+// 版本号只在显式传了 --app-version 时注入，否则沿用 Directory.Build.props 的 0.3.0
 string? VersionArg() => string.IsNullOrWhiteSpace(appVersion) ? null : appVersion;
 
 ProcessArgumentBuilder WithVersion(ProcessArgumentBuilder args)

@@ -325,7 +325,7 @@ dotnet run build/build.cs -- --target=PublishDesktop
 
 # 桌面端运行包（唯一布局，2026-11-04 起不再随包 CLI）：
 # 根启动器 + bin/，dnSpy 式——根目录只留 mihome-desktop.exe，运行时进 bin/，apphost 内嵌路径已改写
-dotnet run build/build.cs -- --target=PublishBin --app-version=0.2.1
+dotnet run build/build.cs -- --target=PublishBin --app-version=0.3.0
 # 不传 --app-version 时包名会是 mihome-windows-local-x64-bin（本地试手用，别拿去发）；
 # CI 会自己初始化版本（见 §5），所以 CI 产出永远带版本号。
 ```
@@ -752,8 +752,8 @@ dotnet test
 发布一个版本就是打 tag：
 
 ```bash
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 - **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
