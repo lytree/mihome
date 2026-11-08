@@ -2,6 +2,40 @@ using System.Runtime.InteropServices;
 
 namespace MiHome.Desktop.Services;
 
+/// <summary>托盘右键菜单的一项，由调用方在弹出前按当前状态现算。</summary>
+public sealed record TrayMenuEntry
+{
+    /// <summary>菜单文案。</summary>
+    public string Text { get; init; } = string.Empty;
+
+    /// <summary>点击后执行的动作；为 <c>null</c> 时是纯展示项。</summary>
+    public Action? Invoke { get; init; }
+
+    /// <summary>是否是分隔线。</summary>
+    public bool IsSeparator { get; init; }
+
+    /// <summary>是否显示勾选标记（开关类菜单项用）。</summary>
+    public bool IsChecked { get; init; }
+
+    /// <summary>是否可点（<c>false</c> 时灰显）。</summary>
+    public bool IsEnabled { get; init; } = true;
+
+    /// <summary>分隔线。</summary>
+    public static TrayMenuEntry Separator => new() { IsSeparator = true };
+
+    /// <summary>可点的动作项。</summary>
+    public static TrayMenuEntry Action(string text, Action invoke, bool isEnabled = true)
+        => new() { Text = text, Invoke = invoke, IsEnabled = isEnabled };
+
+    /// <summary>带勾选的开关项。</summary>
+    public static TrayMenuEntry Toggle(string text, bool isChecked, Action invoke)
+        => new() { Text = text, IsChecked = isChecked, Invoke = invoke };
+
+    /// <summary>灰显的状态展示项（不响应点击）。</summary>
+    public static TrayMenuEntry Status(string text)
+        => new() { Text = text, IsEnabled = false };
+}
+
 /// <summary>
 /// 系统托盘图标：用 Win32 <c>Shell_NotifyIcon</c> 挂一个消息窗口，
 /// 左键 / 双击都回主窗口，右键出菜单。WinUI 3 没有现成托盘控件，这里全是原生调用。
@@ -30,13 +64,13 @@ public sealed class TrayIconService : IDisposable
 
     private const uint MfString = 0x0;
     private const uint MfGrayed = 0x1;
+    private const uint MfChecked = 0x8;
     private const uint MfSeparator = 0x800;
     private const uint TpmRightButton = 0x0002;
     private const uint TpmReturnCmd = 0x0100;
 
-    private const int IdOpenMain = 1;
-    private const int IdOpenSettings = 2;
-    private const int IdExit = 3;
+    /// <summary>菜单项命令 ID 的起点（避开系统保留的 0）。</summary>
+    private const int MenuIdBase = 100;
 
     private const int IdiApplication = 32512;
 
@@ -44,12 +78,8 @@ public sealed class TrayIconService : IDisposable
     private static WndProc? _wndProcDelegate;
     private static uint _taskbarCreatedMessage;
 
+    private readonly Func<IReadOnlyList<TrayMenuEntry>> _menuBuilder;
     private readonly Action _openMain;
-    private readonly Action _openSettings;
-    private readonly Action _exit;
-
-    /// <summary>托盘菜单里「跨设备剪贴板」状态文案；返回 null / 空串时不出这一项。</summary>
-    private readonly Func<string?>? _clipboardStatus;
 
     private IntPtr _window;
     private IntPtr _iconLarge;
@@ -59,16 +89,12 @@ public sealed class TrayIconService : IDisposable
     private bool _added;
 
     /// <summary>创建托盘图标；失败时 <see cref="IsAvailable"/> 为 <c>false</c>，不影响主窗口。</summary>
-    public TrayIconService(
-        Action openMain,
-        Action openSettings,
-        Action exit,
-        Func<string?>? clipboardStatus = null)
+    /// <param name="menuBuilder">右键菜单项提供者（弹出前调用，可读实时状态）。</param>
+    /// <param name="openMain">左键单击 / 双击的动作。</param>
+    public TrayIconService(Func<IReadOnlyList<TrayMenuEntry>> menuBuilder, Action openMain)
     {
+        _menuBuilder = menuBuilder;
         _openMain = openMain;
-        _openSettings = openSettings;
-        _exit = exit;
-        _clipboardStatus = clipboardStatus;
 
         try
         {
@@ -306,25 +332,48 @@ public sealed class TrayIconService : IDisposable
             return;
         }
 
+        var actions = new Dictionary<int, Action>();
         try
         {
-            AppendMenuW(menu, MfString, IdOpenMain, "打开主界面");
-            AppendMenuW(menu, MfString, IdOpenSettings, "设置");
+            var entries = _menuBuilder();
+            var id = MenuIdBase;
 
-            // 跨设备剪贴板的生效状态：只做展示（灰色不可点），未生效时不会写成「已开启」
-            var clipboardStatus = ReadClipboardStatus();
-            if (clipboardStatus is not null)
+            foreach (var entry in entries)
             {
-                AppendMenuW(menu, MfSeparator, 0, null);
-                AppendMenuW(menu, MfString | MfGrayed, 0, clipboardStatus);
-            }
+                if (entry.IsSeparator)
+                {
+                    AppendMenuW(menu, MfSeparator, 0, null);
+                    continue;
+                }
 
-            AppendMenuW(menu, MfSeparator, 0, null);
-            AppendMenuW(menu, MfString, IdExit, "退出");
+                if (string.IsNullOrEmpty(entry.Text))
+                {
+                    continue;
+                }
+
+                var flags = MfString;
+                if (!entry.IsEnabled)
+                {
+                    flags |= MfGrayed;
+                }
+
+                if (entry.IsChecked)
+                {
+                    flags |= MfChecked;
+                }
+
+                var command = id++;
+                AppendMenuW(menu, flags, command, entry.Text);
+
+                if (entry.IsEnabled && entry.Invoke is not null)
+                {
+                    actions[command] = entry.Invoke;
+                }
+            }
 
             GetCursorPos(out var cursor);
             SetForegroundWindow(_window);
-            var command = TrackPopupMenu(
+            var chosen = TrackPopupMenu(
                 menu,
                 TpmRightButton | TpmReturnCmd,
                 cursor.X,
@@ -334,36 +383,18 @@ public sealed class TrayIconService : IDisposable
                 IntPtr.Zero);
             PostMessageW(_window, WmNull, IntPtr.Zero, IntPtr.Zero);
 
-            switch (command)
+            if (actions.TryGetValue(chosen, out var action))
             {
-                case IdOpenMain:
-                    InvokeSafely(_openMain);
-                    break;
-                case IdOpenSettings:
-                    InvokeSafely(_openSettings);
-                    break;
-                case IdExit:
-                    InvokeSafely(_exit);
-                    break;
+                InvokeSafely(action);
             }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("托盘菜单处理失败", ex);
         }
         finally
         {
             DestroyMenu(menu);
-        }
-    }
-
-    private string? ReadClipboardStatus()
-    {
-        try
-        {
-            var text = _clipboardStatus?.Invoke();
-            return string.IsNullOrWhiteSpace(text) ? null : text;
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("读取托盘剪贴板状态失败", ex);
-            return null;
         }
     }
 

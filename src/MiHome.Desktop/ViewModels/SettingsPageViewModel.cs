@@ -565,7 +565,7 @@ public sealed class SettingsPageViewModel : ObservableObject
             }
 
             var spec = _hub.FindSpec(info.Did);
-            if (spec is null || ScheduleService.FindPowerProperty(spec) is null)
+            if (spec is null || ScheduleService.FindPowerProperty(spec, info.Did) is null)
             {
                 continue;
             }

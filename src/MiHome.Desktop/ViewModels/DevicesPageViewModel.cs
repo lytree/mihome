@@ -5,6 +5,8 @@ using MiHome.Desktop.Services;
 using MiHome.Spec;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace MiHome.Desktop.ViewModels;
 
@@ -18,6 +20,7 @@ public sealed class DeviceTileViewModel : ObservableObject
     private bool _hasSpec;
     private bool _hasToggle;
     private string? _channel;
+    private ImageSource? _icon;
 
     /// <summary>设备 id。</summary>
     public required string Did { get; init; }
@@ -30,6 +33,26 @@ public sealed class DeviceTileViewModel : ObservableObject
 
     /// <summary>型号。</summary>
     public string Model { get; set; } = string.Empty;
+
+    /// <summary>产品图标（本地缓存的 PNG）；拿不到时为 <c>null</c>，卡片回退到占位图形。</summary>
+    public ImageSource? Icon
+    {
+        get => _icon;
+        set
+        {
+            if (SetProperty(ref _icon, value))
+            {
+                OnPropertyChanged(nameof(IconVisibility));
+                OnPropertyChanged(nameof(PlaceholderVisibility));
+            }
+        }
+    }
+
+    /// <summary>产品图标的可见性。</summary>
+    public Visibility IconVisibility => _icon is null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>没拿到图标时显示的占位图形。</summary>
+    public Visibility PlaceholderVisibility => _icon is null ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>是否在线。</summary>
     public bool Online
@@ -169,6 +192,7 @@ public sealed class DevicesPageViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly DispatcherQueue _dispatcher;
     private readonly Dictionary<string, DeviceTileViewModel> _tiles = new(StringComparer.Ordinal);
+    private readonly DeviceIconService _icons;
 
     private string _selectedRoom = AllRooms;
     private string _searchText = string.Empty;
@@ -190,6 +214,7 @@ public sealed class DevicesPageViewModel : ObservableObject
         _hub = hub;
         _settings = settings;
         _dispatcher = dispatcher;
+        _icons = new DeviceIconService(hub.Api);
 
         _hub.ValueChanged += OnValueChanged;
         _hub.OnlineChanged += OnOnlineChanged;
@@ -427,6 +452,9 @@ public sealed class DevicesPageViewModel : ObservableObject
                 .ToList();
 
             Rebuild();
+
+            // 图标走本地缓存，第一屏先出卡片再补图标，不等网络
+            _ = LoadIconsAsync();
             Status = $"共 {devices.Count} 台设备，正在刷新状态…";
 
             await _hub.ReadValuesAsync(targets);
@@ -470,6 +498,74 @@ public sealed class DevicesPageViewModel : ObservableObject
         catch (Exception ex)
         {
             Status = $"刷新失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>按型号补设备图标：只对没缓存的型号拉一次，失败不影响列表。</summary>
+    private async Task LoadIconsAsync()
+    {
+        var models = _hub.Devices
+            .Where(d => !string.IsNullOrEmpty(d.Model) && !string.IsNullOrEmpty(d.Did))
+            .Select(d => d.Model!)
+            .Distinct(StringComparer.Ordinal)
+            .Take(40)
+            .ToList();
+
+        if (models.Count == 0)
+        {
+            return;
+        }
+
+        using var gate = new SemaphoreSlim(4, 4);
+        await Task.WhenAll(models.Select(async model =>
+        {
+            await gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var path = await _icons.EnsureAsync(model).ConfigureAwait(false);
+                if (path is null)
+                {
+                    return;
+                }
+
+                // BitmapImage 必须在 UI 线程创建
+                _dispatcher.TryEnqueue(() =>
+                {
+                    var icon = CreateImage(path);
+                    if (icon is null)
+                    {
+                        return;
+                    }
+
+                    foreach (var tile in _tiles.Values)
+                    {
+                        if (string.Equals(tile.Model, model, StringComparison.Ordinal))
+                        {
+                            tile.Icon = icon;
+                        }
+                    }
+                });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // 图标只是装饰，失败就保持占位图形
+            }
+            finally
+            {
+                gate.Release();
+            }
+        })).ConfigureAwait(false);
+    }
+
+    private static BitmapImage? CreateImage(string path)
+    {
+        try
+        {
+            return new BitmapImage(new Uri(path));
+        }
+        catch (Exception ex) when (ex is UriFormatException or ArgumentException)
+        {
+            return null;
         }
     }
 
@@ -629,7 +725,7 @@ public sealed class DevicesPageViewModel : ObservableObject
                 humidity = FindMetric(spec, values, property => property.Name.Contains("humidity", StringComparison.OrdinalIgnoreCase));
             }
 
-            var power = ScheduleService.FindPowerProperty(spec);
+            var power = ScheduleService.FindPowerProperty(spec, did);
             if (power is not null)
             {
                 var key = DeviceHub.PropertyKey(power.Service.Iid, power.Iid);
@@ -706,7 +802,7 @@ public sealed class DevicesPageViewModel : ObservableObject
 
         var spec = _hub.FindSpec(did);
         var values = _hub.Snapshot(did);
-        var power = spec is null ? null : ScheduleService.FindPowerProperty(spec);
+        var power = spec is null ? null : ScheduleService.FindPowerProperty(spec, tile.Did);
 
         tile.Name = _hub.DisplayName(info);
         tile.Room = DeviceHub.RoomOf(info);
@@ -796,7 +892,7 @@ public sealed class DevicesPageViewModel : ObservableObject
         try
         {
             var spec = _hub.FindSpec(tile.Did) ?? await _hub.LoadSpecAsync(info);
-            var power = spec is null ? null : ScheduleService.FindPowerProperty(spec);
+            var power = spec is null ? null : ScheduleService.FindPowerProperty(spec, tile.Did);
             if (power is null)
             {
                 tile.SyncIsOn(!value);
@@ -835,7 +931,7 @@ public sealed class DevicesPageViewModel : ObservableObject
 
             tile.Subtitle = BuildSubtitle(e.Did, spec, _hub.Snapshot(e.Did));
 
-            var power = ScheduleService.FindPowerProperty(spec);
+            var power = ScheduleService.FindPowerProperty(spec, e.Did);
             if (power is not null && power.Service.Iid == e.Siid && power.Iid == e.Piid)
             {
                 tile.SyncIsOn(ControlFormatter.AsBool(e.Value));

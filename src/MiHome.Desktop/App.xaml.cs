@@ -13,6 +13,10 @@ public partial class App : Application
     private TrayIconService? _tray;
     private LoginDialog? _loginDialog;
     private bool _transferDialogOpen;
+    private bool _exiting;
+
+    /// <summary>退出时等待互联服务回收的上限。</summary>
+    private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>创建应用。</summary>
     public App()
@@ -154,11 +158,7 @@ public partial class App : Application
         _window.Activate();
         AppLog.Write("主窗口已激活");
 
-        _tray = new TrayIconService(
-            ShowMainWindow,
-            OpenSettings,
-            ExitApplication,
-            () => AppServices.Clipboard.TrayStatusText);
+        _tray = new TrayIconService(BuildTrayMenu, ShowMainWindow);
 
         // 系统通知被管理员权限 / 通知设置拦住时，改用托盘气泡提示，提醒仍然落到桌面
         AppServices.Notifications.Fallback = (title, body, isError) => _tray?.ShowBalloon(title, body, isError);
@@ -221,6 +221,90 @@ public partial class App : Application
         _window?.RestoreFromTray();
     }
 
+    /// <summary>托盘菜单：显示 / 隐藏主界面（按当前可见性决定）。</summary>
+    private void ToggleMainWindow()
+    {
+        if (_window is null)
+        {
+            return;
+        }
+
+        if (_window.AppWindow.IsVisible)
+        {
+            _window.HideToTray();
+        }
+        else
+        {
+            _window.RestoreFromTray();
+        }
+    }
+
+    /// <summary>托盘菜单：先把窗口叫出来，再切到指定导航页。</summary>
+    private void ShowPage(string tag)
+    {
+        ShowMainWindow();
+        SelectNav(tag);
+    }
+
+    /// <summary>托盘右键菜单：按当前登录态、剪贴板开关、定时规则数现算。</summary>
+    private IReadOnlyList<TrayMenuEntry> BuildTrayMenu()
+    {
+        var entries = new List<TrayMenuEntry>
+        {
+            TrayMenuEntry.Action(
+                _window?.AppWindow.IsVisible == true ? "隐藏主界面" : "打开主界面",
+                ToggleMainWindow),
+            TrayMenuEntry.Action("设备", () => ShowPage("devices")),
+        };
+
+        if (Settings.ShowScenesEntry)
+        {
+            entries.Add(TrayMenuEntry.Action("场景", () => ShowPage("scenes")));
+        }
+
+        entries.Add(TrayMenuEntry.Action("设置", OpenSettings));
+        entries.Add(TrayMenuEntry.Separator);
+
+        // 跨设备剪贴板：勾选代表当前确实生效（未生效时不打勾，也不会写成已开启）
+        var clipboard = AppServices.Clipboard;
+        entries.Add(TrayMenuEntry.Toggle(
+            "跨设备剪贴板",
+            clipboard.Confirmed.Enabled,
+            () => _ = ToggleClipboardFromTrayAsync()));
+
+        var rules = Settings.Schedules.Count(rule => rule.Enabled);
+        entries.Add(TrayMenuEntry.Status(rules == 0
+            ? "定时开关：未配置"
+            : $"定时开关：{rules} 条规则（应用运行时生效）"));
+
+        if (!Hub.HasCredentials)
+        {
+            entries.Add(TrayMenuEntry.Status("米家账号：未登录"));
+        }
+
+        entries.Add(TrayMenuEntry.Separator);
+        entries.Add(TrayMenuEntry.Action("退出", ExitApplication));
+        return entries;
+    }
+
+    /// <summary>托盘里直接切剪贴板同步；结果用气泡反馈，失败不静默。</summary>
+    private async Task ToggleClipboardFromTrayAsync()
+    {
+        try
+        {
+            var enabled = await AppServices.Clipboard.ToggleAsync();
+            _tray?.ShowBalloon(
+                "跨设备剪贴板",
+                enabled ? "已开启：内容会在常用设备之间同步" : "已关闭",
+                isError: false);
+        }
+        catch (Exception ex) when (ex is MiHome.Interconnect.InterconnectException or IOException or TimeoutException)
+        {
+            AppLog.Warn($"托盘切换跨设备剪贴板失败：{ex.Message}");
+            _tray?.ShowBalloon("跨设备剪贴板", $"切换失败：{ex.Message}", isError: true);
+        }
+    }
+
     /// <summary>托盘菜单：回到主窗口并打开设置页。</summary>
     public void OpenSettings()
     {
@@ -232,21 +316,41 @@ public partial class App : Application
         }
     }
 
-    /// <summary>退出应用：先摘托盘、回收互联服务，再允许主窗口真正关闭。</summary>
+    /// <summary>
+    /// 退出应用（托盘菜单、关窗直退、单实例让路都走这里）。
+    /// </summary>
+    /// <remarks>
+    /// 顺序有意为之：先摘托盘图标 → 停本机定时器 → 关窗口 → 再等互联收尾。
+    /// 互联收尾最多等两秒，若在窗口还开着的时候等，用户会以为「点了退出没反应」。
+    /// </remarks>
     public void ExitApplication()
     {
+        if (_exiting)
+        {
+            return;
+        }
+
+        _exiting = true;
         AppLog.Write("用户退出应用");
+
+        // 先摘图标：退出过程中不该在任务栏留一个点不动的托盘项
         _tray?.Dispose();
         _tray = null;
 
+        // 停掉本机定时器，避免退出过程中还在往云端写属性
+        Scheduler?.Stop();
         History?.Dispose();
         Automation?.Dispose();
         AppServices.TransferInbox.ArrivalPending -= OnTransferArrivalPending;
 
+        // 先把窗口关掉，后面的等待对用户不可见
+        _window?.AllowClose();
+        _window?.Close();
+
         try
         {
             // 会话释放内部已 ConfigureAwait(false)，放到线程池等一小会儿即可，避免阻塞 UI 线程
-            Task.Run(AppServices.ShutdownAsync).Wait(TimeSpan.FromSeconds(2));
+            Task.Run(AppServices.ShutdownAsync).Wait(ShutdownTimeout);
         }
         catch (Exception ex)
         {
@@ -258,9 +362,16 @@ public partial class App : Application
             NativeInterconnectHost.KillOwnedHosts();
         }
 
-        _window?.AllowClose();
-        _window?.Close();
-        AppLog.Write("主窗口已关闭，日志落盘后退出");
+        try
+        {
+            Hub?.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            AppLog.Warn($"释放设备中枢失败：{ex.Message}");
+        }
+
+        AppLog.Write("互联服务与设备中枢已回收，日志落盘后退出");
         AppLog.Flush();
         Exit();
     }

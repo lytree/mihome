@@ -118,6 +118,9 @@ public sealed class AppSettings
     /// <summary>关闭窗口时最小化到托盘而不是退出。</summary>
     public bool MinimizeToTray { get; set; } = true;
 
+    /// <summary>是否已经提示过「关窗后程序仍在托盘运行」（只提示一次，避免每次关窗都弹）。</summary>
+    public bool TrayHintShown { get; set; }
+
     /// <summary>窗口宽度。</summary>
     public double WindowWidth { get; set; } = 1180;
 

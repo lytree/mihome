@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using MiHome.Cloud.Models;
+using MiHome.Devices;
 using MiHome.Local;
 
 namespace MiHome.Channels;
@@ -8,9 +9,12 @@ namespace MiHome.Channels;
 /// 通道路由器：为每台设备挑选可用通道，失败时自动降级。
 /// </summary>
 /// <remarks>
-/// 通道按 <see cref="ChannelKind"/> 的数值升序排列，即中枢网关 → 局域网 miIO → 云 MQTT → 云 HTTP。
+/// <para>通道按 <see cref="ChannelKind"/> 的数值升序排列，即中枢网关 → 局域网 miIO → 云 MQTT → 云 HTTP。
 /// 某条通道对某台设备失败后进入 <see cref="FailoverCooldown"/> 冷却期，期间优先用其它通道；
-/// 若全部通道都在冷却，仍会按顺序重试，避免设备永久不可用。
+/// 若全部通道都在冷却，仍会按顺序重试，避免设备永久不可用。</para>
+/// <para>多键面板的虚拟子设备（did 形如 <c>&lt;父did&gt;.sN</c>）在这里统一归一到父 did：
+/// 选通道、记冷却、发请求都用父设备身份，云端只认父 did（子 did 要等约 6 秒才返回 -704083036）。
+/// 结果仍按调用方传入的原 did 语义返回，上层不需要感知这层映射。</para>
 /// </remarks>
 public sealed class MiChannelRouter
 {
@@ -99,7 +103,7 @@ public sealed class MiChannelRouter
 
         lock (_gate)
         {
-            _pinned[did] = kind;
+            _pinned[MultiGangDevice.TargetOf(did)] = kind;
         }
 
         return this;
@@ -110,7 +114,7 @@ public sealed class MiChannelRouter
     {
         lock (_gate)
         {
-            return _pinned.Remove(did);
+            return _pinned.Remove(MultiGangDevice.TargetOf(did));
         }
     }
 
@@ -119,7 +123,7 @@ public sealed class MiChannelRouter
     {
         lock (_gate)
         {
-            return _lastUsed.TryGetValue(did, out var kind) ? kind : null;
+            return _lastUsed.TryGetValue(MultiGangDevice.TargetOf(did), out var kind) ? kind : null;
         }
     }
 
@@ -128,7 +132,7 @@ public sealed class MiChannelRouter
     {
         lock (_gate)
         {
-            return Candidates(did, DateTimeOffset.UtcNow);
+            return Candidates(MultiGangDevice.TargetOf(did), DateTimeOffset.UtcNow);
         }
     }
 
@@ -144,16 +148,17 @@ public sealed class MiChannelRouter
                 return;
             }
 
-            foreach (var key in _cooldown.Keys.Where(k => k.Did == did).ToList())
+            var target = MultiGangDevice.TargetOf(did);
+            foreach (var key in _cooldown.Keys.Where(k => k.Did == target).ToList())
             {
                 _cooldown.Remove(key);
             }
 
-            _lastUsed.Remove(did);
+            _lastUsed.Remove(target);
         }
     }
 
-    /// <summary>读取属性：按 did 分组选通道，结果按请求顺序返回。</summary>
+    /// <summary>读取属性：按目标设备分组选通道，结果按请求顺序返回。</summary>
     public async Task<List<PropertyResult>> GetPropertiesAsync(
         IReadOnlyList<PropertyRequest> requests,
         CancellationToken cancellationToken = default)
@@ -164,12 +169,14 @@ public sealed class MiChannelRouter
             return new List<PropertyResult>();
         }
 
+        // 多键面板的虚拟子设备归一到父 did 再发请求：同一父设备下的多路会合并成一次请求
         var collected = new List<PropertyResult>(requests.Count);
-        foreach (var group in requests.GroupBy(r => r.Did, StringComparer.Ordinal))
+        foreach (var group in requests.GroupBy(r => MultiGangDevice.TargetOf(r.Did), StringComparer.Ordinal))
         {
-            var batch = group.ToList();
+            var target = group.Key;
+            var batch = group.Select(r => r with { Did = target }).ToList();
             var results = await ExecuteAsync(
-                    group.Key,
+                    target,
                     channel => channel.GetPropertiesAsync(batch, cancellationToken),
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -179,8 +186,9 @@ public sealed class MiChannelRouter
         var ordered = new List<PropertyResult>(requests.Count);
         foreach (var request in requests)
         {
+            var target = MultiGangDevice.TargetOf(request.Did);
             var match = collected.FirstOrDefault(r =>
-                string.Equals(r.Did ?? request.Did, request.Did, StringComparison.Ordinal)
+                string.Equals(r.Did ?? target, target, StringComparison.Ordinal)
                 && r.Siid == request.Siid
                 && r.Piid == request.Piid);
             if (match is not null)
@@ -192,7 +200,7 @@ public sealed class MiChannelRouter
         return ordered;
     }
 
-    /// <summary>写入属性：按 did 分组选通道。</summary>
+    /// <summary>写入属性：按目标设备分组选通道，结果按请求顺序返回。</summary>
     public async Task<List<ActionResult>> SetPropertiesAsync(
         IReadOnlyList<PropertyWrite> writes,
         CancellationToken cancellationToken = default)
@@ -204,18 +212,40 @@ public sealed class MiChannelRouter
         }
 
         var collected = new List<ActionResult>(writes.Count);
-        foreach (var group in writes.GroupBy(w => w.Did, StringComparer.Ordinal))
+        foreach (var group in writes.GroupBy(w => MultiGangDevice.TargetOf(w.Did), StringComparer.Ordinal))
         {
-            var batch = group.ToList();
+            var target = group.Key;
+            var batch = group.Select(w => w with { Did = target }).ToList();
             var results = await ExecuteAsync(
-                    group.Key,
+                    target,
                     channel => channel.SetPropertiesAsync(batch, cancellationToken),
                     cancellationToken)
                 .ConfigureAwait(false);
             collected.AddRange(results);
         }
 
-        return collected;
+        // 同一父设备的多路虚拟子设备会共用一个 did，只按 did 匹配会错位；按 (siid, piid) 对齐回原请求
+        if (writes.DistinctBy(w => w.Did, StringComparer.Ordinal).Count() == writes.Count)
+        {
+            return collected;
+        }
+
+        var ordered = new List<ActionResult>(writes.Count);
+        foreach (var write in writes)
+        {
+            var target = MultiGangDevice.TargetOf(write.Did);
+            var match = collected.FirstOrDefault(r =>
+                            string.Equals(r.Did ?? target, target, StringComparison.Ordinal)
+                            && r.Siid == write.Siid
+                            && r.Piid == write.Piid)
+                        ?? collected.FirstOrDefault(r => r.Siid == write.Siid && r.Piid == write.Piid);
+            if (match is not null)
+            {
+                ordered.Add(match);
+            }
+        }
+
+        return ordered.Count == writes.Count ? ordered : collected;
     }
 
     /// <summary>执行动作。</summary>
@@ -225,23 +255,28 @@ public sealed class MiChannelRouter
         int aiid,
         IReadOnlyList<object?>? arguments = null,
         CancellationToken cancellationToken = default)
-        => ExecuteAsync(
-            did,
-            channel => channel.RunActionAsync(did, siid, aiid, arguments, cancellationToken),
+    {
+        var target = MultiGangDevice.TargetOf(did);
+        return ExecuteAsync(
+            target,
+            channel => channel.RunActionAsync(target, siid, aiid, arguments, cancellationToken),
             cancellationToken);
+    }
 
     /// <summary>取该设备的推送事件流（没有支持推送的通道时为 <c>null</c>）。</summary>
+    /// <remarks>虚拟子设备按父 did 选事件源：云端只对父设备下发订阅。</remarks>
     public IObservable<DeviceEvent>? Events(string did)
     {
+        var target = MultiGangDevice.TargetOf(did);
         lock (_gate)
         {
-            var source = _eventSources.FirstOrDefault(s => s.Supports(did));
+            var source = _eventSources.FirstOrDefault(s => s.Supports(target));
             if (source is not null)
             {
                 return source.Events;
             }
 
-            return _channels.FirstOrDefault(c => c.CanHandle(did) && c.Events is not null)?.Events;
+            return _channels.FirstOrDefault(c => c.CanHandle(target) && c.Events is not null)?.Events;
         }
     }
 
@@ -253,10 +288,11 @@ public sealed class MiChannelRouter
         string did,
         CancellationToken cancellationToken = default)
     {
+        var target = MultiGangDevice.TargetOf(did);
         IDeviceEventSource? source;
         lock (_gate)
         {
-            source = _eventSources.FirstOrDefault(s => s.Supports(did));
+            source = _eventSources.FirstOrDefault(s => s.Supports(target));
         }
 
         if (source is null)
@@ -264,7 +300,7 @@ public sealed class MiChannelRouter
             return Events(did);
         }
 
-        await source.SubscribeAsync(did, cancellationToken).ConfigureAwait(false);
+        await source.SubscribeAsync(target, cancellationToken).ConfigureAwait(false);
         return source.Events;
     }
 

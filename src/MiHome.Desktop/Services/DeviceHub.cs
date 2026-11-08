@@ -427,9 +427,11 @@ public sealed class DeviceHub : IDisposable
         {
             _subscriptions.Add(source.Events.Subscribe(observer));
 
-            // 云 MQTT 要逐设备下发 SUBSCRIBE；单台失败不影响其它设备
+            // 云 MQTT 要逐设备下发 SUBSCRIBE；虚拟子设备按父 did 订阅一次就够，
+            // 单台失败不影响其它设备
             _ = Task.Run(async () =>
             {
+                var subscribed = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var device in devices)
                 {
                     if (string.IsNullOrEmpty(device.Did))
@@ -437,9 +439,15 @@ public sealed class DeviceHub : IDisposable
                         continue;
                     }
 
+                    var target = MultiGangDevice.TargetOf(device.Did);
+                    if (!subscribed.Add(target))
+                    {
+                        continue;
+                    }
+
                     try
                     {
-                        await source.SubscribeAsync(device.Did).ConfigureAwait(false);
+                        await source.SubscribeAsync(target).ConfigureAwait(false);
                     }
                     catch (Exception)
                     {
@@ -454,25 +462,31 @@ public sealed class DeviceHub : IDisposable
     {
         if (e.Kind == DeviceEventKind.PropertyChanged)
         {
-            var property = FindSpec(e.Did)?.GetProperty(e.Siid, e.Piid);
-            if (property is not null)
+            // 多键面板：云端只按父设备上报，siid 就是那一路的通道号，要同时回写给对应的虚拟子设备
+            foreach (var target in PropertyEventTargets(e.Did, e.Siid))
             {
-                StoreValue(e.Did, property, e.Value);
-
-                // 故障属性从正常值变成故障值时，单独推一条告警
-                if (IsFaultProperty(property) && IsAbnormalValue(e.Value))
+                var property = FindSpec(target)?.GetProperty(e.Siid, e.Piid);
+                if (property is not null)
                 {
-                    RaiseDeviceNotice(e.Did, "设备告警", $"{Describe(property)}：{e.Value}");
-                }
-            }
+                    StoreValue(target, property, e.Value);
 
-            ValueChanged?.Invoke(this, new DeviceValueEventArgs
-            {
-                Did = e.Did,
-                Siid = e.Siid,
-                Piid = e.Piid,
-                Value = e.Value,
-            });
+                    // 故障属性从正常值变成故障值时，单独推一条告警（只按上报设备发一次，避免父子各弹一遍）
+                    if (string.Equals(target, e.Did, StringComparison.Ordinal)
+                        && IsFaultProperty(property)
+                        && IsAbnormalValue(e.Value))
+                    {
+                        RaiseDeviceNotice(target, "设备告警", $"{Describe(property)}：{e.Value}");
+                    }
+                }
+
+                ValueChanged?.Invoke(this, new DeviceValueEventArgs
+                {
+                    Did = target,
+                    Siid = e.Siid,
+                    Piid = e.Piid,
+                    Value = e.Value,
+                });
+            }
         }
         else if (e.Kind == DeviceEventKind.Event)
         {
@@ -499,6 +513,39 @@ public sealed class DeviceHub : IDisposable
             }
 
             OnlineChanged?.Invoke(this, (e.Did, online));
+        }
+    }
+
+    /// <summary>
+    /// 一条属性推送要写到哪些设备：上报设备本身，外加同通道的虚拟子设备。
+    /// </summary>
+    /// <remarks>
+    /// 多键面板的虚拟子设备在云端是父设备的三路 siid，推送只按父 did 上报；
+    /// 若只写父设备，卡片上的第三路开关永远不会跟着变。
+    /// </remarks>
+    private IEnumerable<string> PropertyEventTargets(string did, int siid)
+    {
+        yield return did;
+
+        // 本身是虚拟子设备：父设备那条推送由父设备自己处理，这里不反向扇出
+        if (MultiGangDevice.IsVirtual(did))
+        {
+            yield break;
+        }
+
+        var devices = Devices;
+        foreach (var info in devices)
+        {
+            if (info.Did is not { } child
+                || !string.Equals(MultiGangDevice.ParentOf(child), did, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (MultiGangDevice.ChannelOf(child) == siid)
+            {
+                yield return child;
+            }
         }
     }
 
@@ -550,8 +597,17 @@ public sealed class DeviceHub : IDisposable
     /// <summary>属性键。</summary>
     public static string PropertyKey(int siid, int piid) => $"{siid}.{piid}";
 
-    /// <summary>设备最近一次实际使用的通道。</summary>
-    public string? ChannelOf(string did) => _channels.TryGetValue(did, out var channel) ? channel : null;
+    /// <summary>设备最近一次实际使用的通道（虚拟子设备回退到父设备的记录）。</summary>
+    public string? ChannelOf(string did)
+    {
+        if (_channels.TryGetValue(did, out var channel))
+        {
+            return channel;
+        }
+
+        var parent = MultiGangDevice.ParentOf(did);
+        return parent is not null && _channels.TryGetValue(parent, out var parentChannel) ? parentChannel : null;
+    }
 
     private void StoreValue(string did, MiotProperty property, object? value)
     {
@@ -562,64 +618,82 @@ public sealed class DeviceHub : IDisposable
 
     // ---------------------------------------------------------------- 读值
 
-    /// <summary>批量读取设备属性（每台设备一次请求）。</summary>
+    /// <summary>
+    /// 批量读取设备属性：同一父设备（含多键面板派生出的多路虚拟子设备）合并成一次请求。
+    /// </summary>
+    /// <remarks>
+    /// 虚拟子设备 did 形如 <c>&lt;父did&gt;.sN</c>，云端只认父 did + 该路 siid；
+    /// 三路子设备各发一次全量读既慢又会被云端拖到 6 秒，所以按父 did 分组后一次请求覆盖所有通道。
+    /// </remarks>
     public async Task ReadValuesAsync(IEnumerable<string> dids, CancellationToken cancellationToken = default)
     {
         var snapshot = Devices;
         var targets = dids.Distinct(StringComparer.Ordinal).ToList();
+        var plans = new List<ReadPlan>();
 
-        await Task.WhenAll(targets.Select(async did =>
+        foreach (var did in targets)
         {
             var info = snapshot.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal));
             if (info is null || info.IsOnline == false)
             {
-                return;
+                continue;
             }
 
             var spec = FindSpec(did) ?? await LoadSpecAsync(info, cancellationToken).ConfigureAwait(false);
             if (spec is null)
             {
-                return;
+                continue;
             }
 
-            await ReadDeviceAsync(info, spec, cancellationToken).ConfigureAwait(false);
-        })).ConfigureAwait(false);
+            var target = MultiGangDevice.TargetOf(did);
+            foreach (var property in SelectReadable(spec))
+            {
+                plans.Add(new ReadPlan(did, target, property));
+            }
+        }
+
+        await Task.WhenAll(plans
+                .GroupBy(plan => plan.Target, StringComparer.Ordinal)
+                .Select(group => ReadGroupAsync(group.Key, group.ToList(), cancellationToken)))
+            .ConfigureAwait(false);
     }
 
-    private async Task ReadDeviceAsync(DeviceInfo info, MiotSpec spec, CancellationToken cancellationToken)
+    private readonly record struct ReadPlan(string Owner, string Target, MiotProperty Property);
+
+    private async Task ReadGroupAsync(string target, IReadOnlyList<ReadPlan> plans, CancellationToken cancellationToken)
     {
-        var did = info.Did!;
-        var properties = SelectReadable(spec);
-        if (properties.Count == 0)
+        var requests = plans
+            .Select(plan => new PropertyRequest(target, plan.Property.Service.Iid, plan.Property.Iid))
+            .Distinct()
+            .ToList();
+
+        if (requests.Count == 0)
         {
             return;
         }
-
-        var requests = properties
-            .Select(p => new PropertyRequest(did, p.Service.Iid, p.Iid))
-            .ToList();
 
         await _readGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var results = await Router.GetPropertiesAsync(requests, cancellationToken).ConfigureAwait(false);
-            foreach (var result in results)
+            foreach (var plan in plans)
             {
-                if (result.Code != 0)
+                var result = results.FirstOrDefault(r =>
+                    r.Siid == plan.Property.Service.Iid && r.Piid == plan.Property.Iid);
+                if (result is not { Code: 0 })
                 {
                     continue;
                 }
 
-                var property = spec.GetProperty(result.Siid, result.Piid);
-                if (property is not null)
-                {
-                    StoreValue(did, property, Normalize(result.Value));
-                }
+                StoreValue(plan.Owner, plan.Property, Normalize(result.Value));
             }
 
-            if (_router?.LastChannel(did) is { } last)
+            if (_router?.LastChannel(target) is { } last)
             {
-                _channels[did] = last.ToString();
+                foreach (var owner in plans.Select(plan => plan.Owner).Distinct(StringComparer.Ordinal))
+                {
+                    _channels[owner] = last.ToString();
+                }
             }
         }
         catch (Exception ex) when (ex is MiHomeException or HttpRequestException or ChannelUnavailableException or OperationCanceledException)

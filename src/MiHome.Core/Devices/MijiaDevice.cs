@@ -40,6 +40,12 @@ public sealed class MijiaDevice
     /// <summary>设备 did。</summary>
     public string Did { get; }
 
+    /// <summary>
+    /// 请求实际发往的 did：多键面板的虚拟子设备（<c>&lt;父did&gt;.sN</c>）一律发父设备。
+    /// </summary>
+    /// <remarks>云端对子 did 的请求要拖到约 6 秒才返回 -704083036，父 did 只要几十毫秒。</remarks>
+    public string TargetDid => MultiGangDevice.TargetOf(Did);
+
     /// <summary>设备名称。</summary>
     public string Name { get; }
 
@@ -180,7 +186,7 @@ public sealed class MijiaDevice
         if (Router is { } router)
         {
             var results = await router
-                .GetPropertiesAsync(new[] { new PropertyRequest(Did, property.Service.Iid, property.Iid) }, cancellationToken)
+                .GetPropertiesAsync(new[] { new PropertyRequest(TargetDid, property.Service.Iid, property.Iid) }, cancellationToken)
                 .ConfigureAwait(false);
 
             var result = results.FirstOrDefault(r => r.Siid == property.Service.Iid && r.Piid == property.Iid)
@@ -196,7 +202,7 @@ public sealed class MijiaDevice
         }
         else
         {
-            var result = await _api.GetPropertyAsync(Did, property.Service.Iid, property.Iid, cancellationToken).ConfigureAwait(false);
+            var result = await _api.GetPropertyAsync(TargetDid, property.Service.Iid, property.Iid, cancellationToken).ConfigureAwait(false);
             if (result.Code != 0)
             {
                 throw new DeviceGetException(Name, propertyName, result.Code);
@@ -220,7 +226,7 @@ public sealed class MijiaDevice
             throw new InvalidOperationException($"属性 {property.Name} 不可读取");
         }
 
-        var requests = properties.Select(p => new PropertyRequest(Did, p.Service.Iid, p.Iid)).ToList();
+        var requests = properties.Select(p => new PropertyRequest(TargetDid, p.Service.Iid, p.Iid)).ToList();
         var results = Router is { } router
             ? await router.GetPropertiesAsync(requests, cancellationToken).ConfigureAwait(false)
             : await _api.GetPropertiesAsync(requests, cancellationToken).ConfigureAwait(false);
@@ -261,7 +267,7 @@ public sealed class MijiaDevice
         if (Router is { } router)
         {
             var results = await router
-                .SetPropertiesAsync(new[] { new PropertyWrite(Did, property.Service.Iid, property.Iid, validated) }, cancellationToken)
+                .SetPropertiesAsync(new[] { new PropertyWrite(TargetDid, property.Service.Iid, property.Iid, validated) }, cancellationToken)
                 .ConfigureAwait(false);
 
             result = results.FirstOrDefault(r => r.Siid == property.Service.Iid && r.Piid == property.Iid)
@@ -270,7 +276,7 @@ public sealed class MijiaDevice
         }
         else
         {
-            result = await _api.SetPropertyAsync(Did, property.Service.Iid, property.Iid, validated, cancellationToken)
+            result = await _api.SetPropertyAsync(TargetDid, property.Service.Iid, property.Iid, validated, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -315,8 +321,8 @@ public sealed class MijiaDevice
         ArgumentNullException.ThrowIfNull(action);
 
         var result = Router is { } router
-            ? await router.RunActionAsync(Did, action.Service.Iid, action.Iid, arguments, cancellationToken).ConfigureAwait(false)
-            : await _api.RunActionAsync(Did, action.Service.Iid, action.Iid, arguments, cancellationToken).ConfigureAwait(false);
+            ? await router.RunActionAsync(TargetDid, action.Service.Iid, action.Iid, arguments, cancellationToken).ConfigureAwait(false)
+            : await _api.RunActionAsync(TargetDid, action.Service.Iid, action.Iid, arguments, cancellationToken).ConfigureAwait(false);
 
         if (result.Code is not (0 or 1))
         {

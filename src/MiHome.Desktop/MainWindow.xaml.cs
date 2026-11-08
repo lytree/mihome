@@ -80,6 +80,16 @@ public sealed partial class MainWindow : Window
             {
                 args.Cancel = true;
                 AppWindow.Hide();
+
+                // 第一次收进托盘时说明一次：否则用户以为程序已经退出了
+                if (!settings.TrayHintShown)
+                {
+                    settings.TrayHintShown = true;
+                    Services.SettingsStore.Save(settings);
+                    App.Current.Tray?.ShowBalloon(
+                        "MiHome 仍在运行",
+                        "右键托盘图标可以打开主界面、切换跨设备剪贴板或退出。");
+                }
             }
             else
             {

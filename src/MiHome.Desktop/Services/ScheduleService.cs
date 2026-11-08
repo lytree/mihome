@@ -1,3 +1,4 @@
+using MiHome.Devices;
 using MiHome.Spec;
 using Microsoft.UI.Dispatching;
 
@@ -151,7 +152,7 @@ public sealed class ScheduleService : IDisposable
                 return false;
             }
 
-            var power = FindPowerProperty(spec);
+            var power = FindPowerProperty(spec, rule.Did);
             if (power is null)
             {
                 Notify("定时执行失败", $"{name} 没有可写的开关属性", error: true);
@@ -175,17 +176,16 @@ public sealed class ScheduleService : IDisposable
         }
     }
 
-    /// <summary>找到设备的电源开关属性（<c>on</c> 优先，其次第一个可写布尔属性）。</summary>
-    public static MiotProperty? FindPowerProperty(MiotSpec spec)
-    {
-        var byName = spec.Properties.FirstOrDefault(p => p.Writable && string.Equals(p.Name, "on", StringComparison.OrdinalIgnoreCase));
-        if (byName is not null)
-        {
-            return byName;
-        }
-
-        return spec.Properties.FirstOrDefault(p => p.Writable && p.Format == MiotFormat.Bool);
-    }
+    /// <summary>
+    /// 找到设备的电源开关属性：<c>on</c> / <c>on-2</c> 系列优先，其次第一个可写布尔属性。
+    /// </summary>
+    /// <param name="spec">设备规格。</param>
+    /// <param name="did">
+    /// 设备 did。多键面板派生出的虚拟子设备（<c>&lt;父did&gt;.sN</c>）要按后缀选对应那一路，
+    /// 否则三路虚拟设备会全在控制第一路。
+    /// </param>
+    public static MiotProperty? FindPowerProperty(MiotSpec spec, string? did = null)
+        => MultiGangDevice.FindPowerProperty(spec, MultiGangDevice.ChannelOf(did));
 
     private void Notify(string title, string body, bool error = false)
     {

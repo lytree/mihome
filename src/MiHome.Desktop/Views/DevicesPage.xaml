@@ -191,11 +191,29 @@
 
                                                     <Grid ColumnSpacing="8">
                                                         <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
 
+                                                        <!-- 产品图标：拿到 CDN 图就显示，否则退回占位图形 -->
+                                                        <Grid
+                                                            Width="24"
+                                                            Height="24"
+                                                            VerticalAlignment="Top">
+                                                            <Image
+                                                                Source="{x:Bind Icon, Mode=OneWay}"
+                                                                Stretch="Uniform"
+                                                                Visibility="{x:Bind IconVisibility, Mode=OneWay}" />
+                                                            <FontIcon
+                                                                FontSize="16"
+                                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                                Glyph="&#xE7B8;"
+                                                                Visibility="{x:Bind PlaceholderVisibility, Mode=OneWay}" />
+                                                        </Grid>
+
                                                         <TextBlock
+                                                            Grid.Column="1"
                                                             FontWeight="SemiBold"
                                                             MaxLines="2"
                                                             Text="{x:Bind Name, Mode=OneWay}"
@@ -203,7 +221,7 @@
                                                             TextWrapping="Wrap" />
 
                                                         <ToggleSwitch
-                                                            Grid.Column="1"
+                                                            Grid.Column="2"
                                                             MinWidth="0"
                                                             OffContent=""
                                                             OnContent=""

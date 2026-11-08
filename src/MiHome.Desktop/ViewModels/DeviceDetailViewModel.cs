@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using MiHome.Cloud.Models;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
+using MiHome.Devices;
 using MiHome.Spec;
 
 namespace MiHome.Desktop.ViewModels;
@@ -458,8 +459,23 @@ public sealed class DeviceDetailViewModel : ObservableObject, IControlWriter
 
         var values = _hub.Snapshot(Did);
 
+        // 多键面板的虚拟子设备只负责自己那一路：另外两路的开关/动作画出来只会让人开错灯。
+        // 用与卡片同一套选路规则（先按 siid 精确匹配、对不上再按顺序兜底），规格通道稀疏时也一致。
+        var gang = MultiGangDevice.ChannelOf(Did);
+        var ownSiid = gang is null ? null : MultiGangDevice.FindPowerProperty(spec, gang)?.Service.Iid;
+
+        bool IsForeignGang(MiotService service)
+            => ownSiid is { } mine
+               && service.Iid != mine
+               && service.Properties.Any(MultiGangDevice.IsPowerProperty);
+
         foreach (var service in spec.Services)
         {
+            if (IsForeignGang(service))
+            {
+                continue;
+            }
+
             var rows = service.Properties
                 .Where(p => p.Readable || p.Writable)
                 .Where(p => p.Service.Iid != 1)
@@ -486,6 +502,11 @@ public sealed class DeviceDetailViewModel : ObservableObject, IControlWriter
 
         foreach (var action in spec.Actions.Where(a => a.In.Count == 0))
         {
+            if (IsForeignGang(action.Service))
+            {
+                continue;
+            }
+
             Actions.Add(new ActionRowViewModel { Action = action });
         }
     }

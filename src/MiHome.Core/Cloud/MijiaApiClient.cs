@@ -87,6 +87,7 @@ public sealed class MijiaApiClient : IDisposable
     private readonly MijiaApiOptions _options;
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
+    private HttpClient? _noRedirectHttp;
     private readonly CookieContainer _cookies = new();
     private readonly AuthStore _authStore;
     private MiAuthData _auth;
@@ -111,6 +112,19 @@ public sealed class MijiaApiClient : IDisposable
             Timeout = Timeout.InfiniteTimeSpan,
         };
     }
+
+    /// <summary>
+    /// 不跟随重定向的客户端：图标接口是 302 把 CDN 地址放进 <c>Location</c>，跟随后就拿不到了。
+    /// </summary>
+    private HttpClient NoRedirectHttp => _noRedirectHttp ??= new HttpClient(new HttpClientHandler
+    {
+        UseCookies = false,
+        AutomaticDecompression = DecompressionMethods.None,
+        AllowAutoRedirect = false,
+    })
+    {
+        Timeout = Timeout.InfiniteTimeSpan,
+    };
 
     /// <summary>当前凭据。</summary>
     public MiAuthData AuthData => _auth;
@@ -180,6 +194,142 @@ public sealed class MijiaApiClient : IDisposable
             cts.CancelAfter(_options.RequestTimeout);
 
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
+            if (bytes.Length == 0)
+            {
+                return null;
+            }
+
+            var path = Path.Combine(directory, prefix + DetectImageExtension(bytes, response.Content.Headers.ContentType?.MediaType));
+            await File.WriteAllBytesAsync(path, bytes, cts.Token).ConfigureAwait(false);
+            return path;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 取设备图标的 CDN 地址（米家 <c>/v2/productconfig/get_icon</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 这个接口不返回 JSON：它以 302 把图片地址放在 <c>Location</c> 头里，
+    /// 所以必须关掉自动跟随重定向、自己读 <c>Location</c>。拿不到时返回 <c>null</c>，
+    /// 界面回退到占位图标，不影响其它功能。
+    /// </remarks>
+    /// <param name="model">设备型号，例如 <c>xiaomi.wifispeaker.x08c</c>。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<string?> GetDeviceIconUrlAsync(string model, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(model);
+
+        if (!_auth.IsComplete)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (_options.ValidateTokenBeforeRequest)
+            {
+                await RefreshTokenAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+
+            const string Uri = "/v2/productconfig/get_icon";
+            var data = new JsonObject
+            {
+                ["icon_name"] = "icon_real",
+                ["model"] = model,
+            }.ToJsonString(JsonDefaults.Compact);
+
+            var nonce = MiCrypto.GenNonce();
+            var ssecurity = _auth.SSecurity!;
+            var signedNonce = MiCrypto.GetSignedNonce(ssecurity, nonce);
+            var encrypted = MiCrypto.GenerateEncParams(
+                Uri,
+                "POST",
+                signedNonce,
+                nonce,
+                new[] { new KeyValuePair<string, string>("data", data) },
+                ssecurity);
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, _options.ApiBaseUrl + Uri)
+            {
+                Content = new FormUrlEncodedContent(encrypted.Select(kv => new KeyValuePair<string, string>(kv.Key, kv.Value))),
+            };
+            AddApiHeaders(request);
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(_options.RequestTimeout);
+
+            // ResponseHeadersRead：Location 拿到就够，不必把响应体读完
+            using var response = await NoRedirectHttp
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token)
+                .ConfigureAwait(false);
+
+            if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308))
+            {
+                return null;
+            }
+
+            var location = response.Headers.Location;
+            if (location is null)
+            {
+                return null;
+            }
+
+            return location.IsAbsoluteUri
+                ? location.ToString()
+                : new Uri(new Uri(_options.ApiBaseUrl), location).ToString();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException
+                                       or MiHomeException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>把设备图标下载到本地缓存并返回文件路径；已缓存直接返回，失败返回 <c>null</c>。</summary>
+    /// <param name="model">设备型号。</param>
+    /// <param name="url">图标 CDN 地址（来自 <see cref="GetDeviceIconUrlAsync"/>）。</param>
+    /// <param name="directory">缓存目录。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<string?> DownloadDeviceIconAsync(
+        string model,
+        string url,
+        string directory,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(model);
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+
+        var prefix = SafeFileName(model);
+        try
+        {
+            Directory.CreateDirectory(directory);
+
+            var cached = Directory.EnumerateFiles(directory, prefix + ".*").FirstOrDefault();
+            if (cached is not null && new FileInfo(cached).Length > 0)
+            {
+                return cached;
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", _auth.UserAgent ?? CreateUserAgent());
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(_options.RequestTimeout);
+
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseContentRead, cts.Token)
+                .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 return null;
@@ -1380,5 +1530,8 @@ public sealed class MijiaApiClient : IDisposable
         {
             _http.Dispose();
         }
+
+        _noRedirectHttp?.Dispose();
+        _noRedirectHttp = null;
     }
 }
