@@ -3,7 +3,7 @@
 
 // 仓库唯一的构建入口（file-based app，单文件、无 csproj）。
 // 本地与 CI 走同一套 target，步骤与 .github/workflows 一一对应：
-//   Restore → Build → Test →（Windows）桌面端（含设备互联分区）→ Publish / Pack
+//   Restore → Build → Test →（Windows）桌面端（含设备互联分区）→ Publish
 //
 // 用法（必须在仓库根目录执行，Cake 的相对路径以「进程当前目录」为基准）：
 //   dotnet run build/build.cs                       # Default = Clean → Build → Test
@@ -11,8 +11,10 @@
 //   dotnet run build/build.cs -- --target=BuildDesktop
 //   dotnet run build/build.cs -- --target=PublishDesktop --app-version=1.2.3
 //   dotnet run build/build.cs -- --target=PublishBin --app-version=1.2.3      # 唯一运行包布局：根启动器 + bin/（dnSpy 式）
-//   dotnet run build/build.cs -- --target=PublishCli --runtime=linux-x64 --app-version=1.2.3
+//   dotnet run build/build.cs -- --target=PublishCli --runtime=win-x64 --app-version=1.2.3
 //   dotnet run build/build.cs -- --description      # 列出全部 target
+//
+// 只发 Windows 产物：发布链路上不产 nupkg、也不出非 Windows 的 CLI（2026-11-08）。
 //
 // 注意：file-based app 是 .NET 10 的特性，跑这个脚本需要 SDK 10（CI 各作业装的都是 10.0.x）。
 
@@ -28,7 +30,7 @@ var configuration = Argument("configuration", "Release");
 var runtime = Argument("runtime", "win-x64");
 // 叫 app-version 而不是 version：--version 是 Cake 自己的命令行标志，会被拒绝
 var appVersion = Argument("app-version", string.Empty);
-// 产物目录可改：发布流水线把 nupkg 直接打进 dist/
+// 产物目录（发布流水线用默认的 ./artifacts）
 var artifacts = Argument("artifacts", "./artifacts");
 
 var solution = "./MiHome.sln";
@@ -37,13 +39,6 @@ var solution = "./MiHome.sln";
 var windowsOnlyProjects = new Dictionary<string, string>
 {
     ["BuildDesktop"] = "src/MiHome.Desktop/MiHome.Desktop.csproj",
-};
-
-// 需要打 nupkg 的两个库（与发布流水线一致）
-var packableProjects = new[]
-{
-    "src/MiHome.Core/MiHome.Core.csproj",
-    "src/MiHome.Ble/MiHome.Ble.csproj",
 };
 
 // 版本号只在显式传了 --app-version 时注入，否则沿用 Directory.Build.props 的 0.2.1
@@ -171,10 +166,17 @@ Task("Test")
     });
 
 Task("PublishCli")
-    .Description("发布 CLI 自包含单文件")
+    .Description("发布 CLI 自包含单文件（win-x64；非 Windows 产物已移出发布范围）")
     .Does(() =>
     {
+        if (runtime != "win-x64")
+        {
+            throw new CakeException(
+                $"PublishCli 固定使用 win-x64（2026-11-08 起只发 Windows 产物），当前 --runtime={runtime}");
+        }
+
         var output = $"{artifacts}/publish/cli";
+
         DotNetPublish("src/MiHome.Cli", new DotNetPublishSettings
         {
             Configuration = configuration,
@@ -388,21 +390,6 @@ Task("PublishBin")
             System.IO.Compression.CompressionLevel.Fastest,
             includeBaseDirectory: true);
         Information($"bin 布局运行包压缩文件：{archive}");
-    });
-
-Task("Pack")
-    .Description("打 MiHome.Core / MiHome.Ble 的 nupkg")
-    .Does(() =>
-    {
-        foreach (var project in packableProjects)
-        {
-            DotNetPack(project, new DotNetPackSettings
-            {
-                Configuration = configuration,
-                OutputDirectory = artifacts,
-                ArgumentCustomization = WithVersion,
-            });
-        }
     });
 
 // CI 的「构建与测试」作业：跨平台，不含 WinUI 3（那两个项目在各自作业里编）

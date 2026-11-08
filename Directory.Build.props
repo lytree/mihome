@@ -12,12 +12,9 @@
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
-    <!-- 打包元数据：发布流水线会打 nupkg 附到 Release -->
-    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageProjectUrl>https://github.com/lytree/mihome</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/lytree/mihome</RepositoryUrl>
-    <RepositoryType>git</RepositoryType>
+    <!-- 不发 nupkg（2026-11-08）：发布产物只有「Windows 运行包 + win-x64 CLI」，
+         nuget 包整项停掉，IsPackable 一起关掉，避免 dotnet pack 又悄悄产出包 -->
+    <IsPackable>false</IsPackable>
 
     <!-- CI 上让编译器记录仓库相对路径，产物可复现 -->
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>

@@ -734,8 +734,13 @@ dotnet test
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
-| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`；再跑一次**发布冒烟**：自包含单文件 CLI 必须能启动并自报版本；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishBin` 校验运行包布局（apphost 改写 / 根目录白名单 / 根目录不许有脚本），最后把带版本号的运行包 zip 作为附件上传 |
-| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ 五个 RID 各出自包含 CLI + Windows 运行包（`PublishBin`，根启动器 + `bin/`）→ 归档 + nupkg + `SHA256SUMS.txt` → 创建 GitHub Release |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishBin` 校验运行包布局（apphost 改写 / 根目录白名单 / 根目录不许有脚本），最后把带版本号的运行包 zip 作为附件上传 |
+| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ win-x64 自包含 CLI + Windows 运行包（`PublishBin`，根启动器 + `bin/`）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release |
+
+**只发 Windows 产物，也不再发 nupkg**（2026-11-08 收敛）：非 Windows 的 CLI
+（linux-x64 / linux-arm64 / osx-arm64 / osx-x64）与 `MiHome.Core` / `MiHome.Ble` 的 nuget 包整项移出——
+跨架构产物在 CI 上只能交叉编译、跑不起来，发出去等于没验证过。`Directory.Build.props` 里
+`<IsPackable>false</IsPackable>` 兜底，`dotnet pack` 不会再产出包。
 
 发布一个版本就是打 tag：
 
@@ -746,9 +751,9 @@ git push origin v0.2.1
 
 - **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
   `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
-- 产物命名：`mihome-<版本>-<rid>.tar.gz|.zip`（CLI，单文件自包含，解压即用）、
+- 产物命名：`mihome-<版本>-win-x64.zip`（CLI，单文件自包含，解压即用）、
   `mihome-windows-<版本>-x64-bin.zip`（Windows 运行包，根启动器 + `bin/`，框架依赖），
-  以及 `MiHome.Core.<版本>.nupkg` / `MiHome.Ble.<版本>.nupkg` 和 `SHA256SUMS.txt`。
+  以及 `SHA256SUMS.txt`。
 - 桌面端与 CLI 在**同一个 GitHub Release** 发布，但各自独立打包（GitHub 上不合并成完整运行包）；
   Windows 运行包现在**与本地跑的是同一种布局**（`PublishBin`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**，
   2026-11-07 起 Release 也改发这一种，不再单独维护平铺目录）：
@@ -761,14 +766,13 @@ git push origin v0.2.1
   互联 / 投屏需要另行安装**小米互联服务（HyperConnect）**；缺失时**不回退进程内 Mock**，
   界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。
 - 流水线会用 `mihome --version` 自检产物版本是否等于 tag，避免「发出去的包还是上个版本」。
-- 想发布到 nuget.org：在仓库 Secrets 里加 `NUGET_API_KEY`；没配就只把 nupkg 附在 Release 上。
-- 跨架构产物（linux-arm64 / osx-*）在 CI 上只能交叉编译、无法执行，因此只校验文件存在；
-  原生架构（linux-x64 / win-x64）才真正跑一遍。
+- 不再发布到 nuget.org（2026-11-08）：`Pack` target 与 `NUGET_API_KEY` 推送步骤一并删除，
+  Release 附件只剩两个 zip 与 `SHA256SUMS.txt`。
 
 本地复现核心发布命令（不需要 Docker）：
 
 ```bash
-dotnet publish src/MiHome.Cli -c Release -r linux-x64 --self-contained true \
+dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/cli
 ```
 

@@ -134,3 +134,8 @@ dotnet run build/build.cs -- --description      # 列出全部 target
 
 - 全量测试只在用户明确要求时执行。
 - 改协议 / 编解码要有逐字节黄金向量或真实载荷形状的用例；改界面以编译通过 + 相关 VM 测试为准。
+- **发布只出 Windows 产物，且不发 nupkg**（2026-11-08 收敛）：`ci.yml` 不再跑非 Windows 的 CLI
+  发布冒烟（Linux 作业只做 restore → build → test，用来守跨平台可构建），`release.yml` 的 CLI 只发
+  `win-x64`；`Pack` target、`NUGET_API_KEY` 推送步骤与打包元数据已删，`Directory.Build.props` 里
+  `IsPackable=false` 兜底。原因是非 Windows / 跨架构产物在 CI 上只能交叉编译、跑不起来，发出去等于没验证过。
+  要恢复任一方向，先和用户确认，不要顺手加回来。

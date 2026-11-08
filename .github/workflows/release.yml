@@ -3,9 +3,13 @@ name: Release
 # 打 tag 即发布：v1.2.3 / v1.2.3-rc.1
 #   1. prepare  解析 tag → 版本号（tag 是唯一真相，Directory.Build.props 只作参考）
 #   2. verify   先跑全量测试，红了就不发
-#   3. binaries 五个 RID 各出一份自包含 CLI；desktop 另出 win-x64 运行包
+#   3. binaries 出 win-x64 自包含 CLI；desktop 出 win-x64 运行包
 #      （PublishBin：根启动器 + bin/，与本地跑的是同一种布局，各自独立发布）
-#   4. release  统一打包（tar.gz / zip）、打 nupkg、生成校验和、创建 GitHub Release
+#   4. release  统一打包（zip）、生成校验和、创建 GitHub Release
+#
+# 只发 Windows 产物，也不出 nupkg（2026-11-08 收敛）：原来的 linux-x64 / linux-arm64 /
+# osx-arm64 / osx-x64 CLI 与 MiHome.Core / MiHome.Ble 的 nuget 包整项移除——
+# 跨架构产物在 CI 上只能交叉编译、跑不起来，发出去等于没验证过。
 #
 # 构建与打包一律走 build/build.cs（与本地同一条命令），版本用 --app-version 注入。
 on:
@@ -79,10 +83,6 @@ jobs:
       matrix:
         include:
           - { rid: win-x64, os: windows-latest }
-          - { rid: linux-x64, os: ubuntu-latest }
-          - { rid: linux-arm64, os: ubuntu-latest }
-          - { rid: osx-arm64, os: macos-latest }
-          - { rid: osx-x64, os: macos-latest }
     steps:
       - uses: actions/checkout@v4
 
@@ -97,9 +97,8 @@ jobs:
           --runtime=${{ matrix.rid }}
           --app-version=${{ needs.prepare.outputs.version }}
 
-      # 跨架构产物本机跑不起来，只检查文件确实生成了
-      - name: 原生架构的产物自报版本
-        if: matrix.rid == 'linux-x64' || matrix.rid == 'win-x64'
+      # 产物必须自报版本，否则「发出去的包还是上个版本」只有用户下载后才发现
+      - name: 产物自报版本
         shell: bash
         run: |
           set -euo pipefail
@@ -173,10 +172,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -187,17 +182,14 @@ jobs:
           set -euo pipefail
           mkdir -p dist staging
 
+          # CLI 只有 win-x64 一份（非 Windows 的 RID 已于 2026-11-08 移出发布范围）
           for dir in artifacts/cli-*; do
             rid="${dir#artifacts/cli-}"
             name="mihome-${VERSION}-${rid}"
             mkdir -p "staging/${name}"
             cp -r "${dir}/." "staging/${name}/"
             cp LICENSE "staging/${name}/"
-            if [[ "$rid" == win-* ]]; then
-              (cd staging && zip -qr "../dist/${name}.zip" "${name}")
-            else
-              tar -czf "dist/${name}.tar.gz" -C staging "${name}"
-            fi
+            (cd staging && zip -qr "../dist/${name}.zip" "${name}")
           done
 
           # 桌面端不再重新组包：PublishBin 产出的 zip 就是最终形态
@@ -234,19 +226,12 @@ jobs:
 
           ls -lh dist
 
-      # --artifacts=dist：nupkg 直接落进待发布目录，不用再挪
-      - name: 打 NuGet 包
-        run: >
-          dotnet run build/build.cs -- --target=Pack
-          --app-version="${VERSION}"
-          --artifacts=dist
-
       - name: 生成校验和
         shell: bash
         run: |
           set -euo pipefail
           cd dist
-          sha256sum *.tar.gz *.zip *.nupkg > SHA256SUMS.txt
+          sha256sum *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: 创建 GitHub Release
@@ -258,18 +243,3 @@ jobs:
             args+=(--prerelease)
           fi
           gh release create "${GITHUB_REF_NAME}" dist/* "${args[@]}"
-
-      # 首次发布通常没有这个密钥：包已经挂在 Release 上，手动下载即可
-      - name: 推送到 nuget.org（配了 NUGET_API_KEY 才推）
-        if: ${{ needs.prepare.outputs.prerelease == 'false' }}
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "${NUGET_API_KEY}" ]]; then
-            echo "未配置 NUGET_API_KEY，跳过推送（nupkg 已附在 Release 里）"
-            exit 0
-          fi
-          dotnet nuget push dist/*.nupkg --api-key "${NUGET_API_KEY}" \
-            --source https://api.nuget.org/v3/index.json --skip-duplicate

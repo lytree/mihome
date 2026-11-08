@@ -12,9 +12,4 @@
     <EmbeddedResource Include="Data\*.json" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- nupkg 的包说明直接用仓库根目录的 README -->
-    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
-  </ItemGroup>
-
 </Project>

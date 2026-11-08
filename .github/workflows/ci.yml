@@ -7,6 +7,10 @@ name: CI
 # CI 也会先「初始化版本号」（tag → tag 版本，否则 <props 版本>-ci.<构建号>），
 # 保证 CI 产物不是一堆叫 local 的包。
 #
+# 只发 Windows 产物（2026-11-08）：CI 不再跑 Linux 的 CLI 发布冒烟，Linux 作业只做
+# restore → build → test，守住 MiHome.Interconnect / MiHome.Core 跨平台可构建这条约束；
+# nupkg 也不再打、不再推（见 release.yml）。
+#
 # 所有构建步骤都走 build/build.cs（Cake.Sdk 单文件脚本），与本地命令完全一致；
 # 它是 file-based app，需要 .NET 10 SDK，所以每个作业都装 10.0.x。
 on:
@@ -158,23 +162,3 @@ jobs:
           path: artifacts/publish/bin/*.zip
           if-no-files-found: error
           retention-days: 7
-
-  publish:
-    name: 发布冒烟（linux-x64）
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
-      - name: 发布 CLI（自包含单文件）
-        run: dotnet run build/build.cs -- --target=PublishCli --runtime=linux-x64
-
-      - name: 单文件产物能直接跑
-        run: |
-          chmod +x artifacts/publish/cli/mihome
-          artifacts/publish/cli/mihome --version
-          artifacts/publish/cli/mihome --help > /dev/null
-          ls -lh artifacts/publish/cli
