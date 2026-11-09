@@ -235,24 +235,67 @@ Task("PublishDesktop")
 
 // apphost 内嵌的是「与自身同目录的 <name>.dll」；把运行时挪进 bin/ 后必须改写，
 // 否则双击启动会找不到 mihome-desktop.dll（0x80008083）。
+//
+// 改写逻辑原先放在独立脚本 build/AppHostPatcher.cs 里、由 dotnet run 起子进程调用；
+// 2026-11-09 并入本文件：只是一次字节级字符串覆盖，不值得为它多启一个进程（多一次
+// restore + 编译，CI 上还多一条「脚本是否还能跑」的失败路径）。
 void PatchAppHost(string launcherPath, string subDirectory)
 {
-    var exitCode = StartProcess("dotnet", new ProcessSettings
-    {
-        Arguments = new ProcessArgumentBuilder()
-            .Append("run")
-            .AppendQuoted("build/AppHostPatcher.cs")
-            .Append("--")
-            .AppendQuoted(launcherPath)
-            .Append("-d")
-            .AppendQuoted(subDirectory),
-        WorkingDirectory = System.Environment.CurrentDirectory,
-    });
+    const int MaxPathBytes = 1024; // apphost 应用路径预留区大小（与 SDK hostmodel 一致）
 
-    if (exitCode != 0)
+    if (!System.IO.File.Exists(launcherPath))
     {
-        throw new CakeException($"AppHostPatcher 失败（退出码 {exitCode}）：{launcherPath}");
+        throw new CakeException($"找不到 apphost 文件：{launcherPath}");
     }
+
+    // Windows apphost 带 .exe 后缀，Unix apphost 无后缀。按目标文件自身的后缀决定
+    // 分隔符与 DLL 名，而不是按当前构建主机 OS —— 允许在任意平台为另一平台产物打补丁。
+    var windowsLayout = launcherPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+    var appDll = windowsLayout
+        ? System.IO.Path.GetFileNameWithoutExtension(launcherPath) + ".dll"
+        : System.IO.Path.GetFileName(launcherPath) + ".dll";
+    var newPath = subDirectory.TrimEnd('/', '\\') + (windowsLayout ? '\\' : '/') + appDll;
+
+    var originalBytes = System.Text.Encoding.UTF8.GetBytes(appDll + "\0");
+    var newBytes = System.Text.Encoding.UTF8.GetBytes(newPath + "\0");
+
+    if (newBytes.Length > MaxPathBytes)
+    {
+        throw new CakeException($"新路径超过 apphost 预留区（> {MaxPathBytes} 字节）：{newPath}");
+    }
+
+    var bytes = System.IO.File.ReadAllBytes(launcherPath);
+    var offset = bytes.AsSpan().IndexOf(originalBytes);
+    if (offset < 0)
+    {
+        throw new CakeException($"未找到内嵌路径 '{appDll}'（不是 .NET apphost，或已改写）：{launcherPath}");
+    }
+
+    // 新路径可能比旧路径更长：越界部分必须仍在 apphost 的零填充预留区内，
+    // 否则会覆盖相邻数据、破坏可执行文件。
+    var end = offset + Math.Max(originalBytes.Length, newBytes.Length);
+    if (end > bytes.Length)
+    {
+        throw new CakeException($"新路径超出文件末尾：{newPath}");
+    }
+
+    for (var i = offset + Math.Min(originalBytes.Length, newBytes.Length); i < end; i++)
+    {
+        if (bytes[i] != 0)
+        {
+            throw new CakeException($"内嵌路径预留空间不足（偏移 {i} 处不是零填充）：{newPath}");
+        }
+    }
+
+    Buffer.BlockCopy(newBytes, 0, bytes, offset, newBytes.Length);
+    // 新路径比旧路径短时清空残留字符
+    for (var i = offset + newBytes.Length; i < end; i++)
+    {
+        bytes[i] = 0;
+    }
+
+    System.IO.File.WriteAllBytes(launcherPath, bytes);
+    Information($"已改写 apphost 内嵌路径：{System.IO.Path.GetFileName(launcherPath)} -> {newPath}");
 }
 
 void AssertAppHostPatched(string launcherPath, string relativeDll)

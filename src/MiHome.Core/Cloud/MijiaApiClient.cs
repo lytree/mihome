@@ -994,7 +994,9 @@ public sealed class MijiaApiClient : IDisposable
                     array.Add(JsonClr.FromClr(item));
                 }
 
-                parameter["value"] = array;
+                // 动作入参在米家云里叫 in（与 miIO / 中枢网关一致）；写成 value 会被云端忽略，
+                // 带参数的动作（如小爱音箱 execute-text-directive）就会因缺参失败
+                parameter["in"] = array;
             }
 
             var result = await RequestAsync(uri, new JsonObject { ["params"] = parameter }, true, cancellationToken).ConfigureAwait(false);

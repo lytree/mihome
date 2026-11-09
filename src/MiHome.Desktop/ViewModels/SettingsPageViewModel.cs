@@ -54,6 +54,22 @@ public sealed class CustomNameEntryViewModel
     public required string Original { get; init; }
 }
 
+/// <summary>手动登记的局域网设备条目。</summary>
+public sealed class ManualLanEntryViewModel
+{
+    /// <summary>设备 id。</summary>
+    public required string Did { get; init; }
+
+    /// <summary>设备显示名（云端查不到时回显示 did）。</summary>
+    public required string Name { get; init; }
+
+    /// <summary>局域网地址。</summary>
+    public required string Host { get; init; }
+
+    /// <summary>脱敏后的 token（只显示后 4 位）。</summary>
+    public required string TokenMasked { get; init; }
+}
+
 /// <summary>定时任务可选的设备。</summary>
 public sealed class DeviceOption
 {
@@ -88,6 +104,8 @@ public sealed class SettingsPageViewModel : ObservableObject
     private double _historyDays;
     private bool _showScenesEntry;
     private bool _minimizeToTray;
+    private bool _minimizeToTrayOnMinimize;
+    private bool _startMinimizedToTray;
     private bool _checkUpdatesOnStartup;
     private double _uiScale;
     private int _accentPresetIndex;
@@ -117,6 +135,8 @@ public sealed class SettingsPageViewModel : ObservableObject
         _historyDays = settings.HistoryDays;
         _showScenesEntry = settings.ShowScenesEntry;
         _minimizeToTray = settings.MinimizeToTray;
+        _minimizeToTrayOnMinimize = settings.MinimizeToTrayOnMinimize;
+        _startMinimizedToTray = settings.StartMinimizedToTray;
         _checkUpdatesOnStartup = settings.CheckUpdatesOnStartup;
         _uiScale = settings.UiScale;
         _accentPresetIndex = ResolveAccentIndex(settings.AccentColor);
@@ -124,6 +144,7 @@ public sealed class SettingsPageViewModel : ObservableObject
 
         ReloadSchedules();
         ReloadCustomNames();
+        ReloadManualLanDevices();
     }
 
     /// <summary>定时规则。</summary>
@@ -137,6 +158,34 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     /// <summary>自定义名称。</summary>
     public ObservableCollection<CustomNameEntryViewModel> CustomNames { get; } = new();
+
+    /// <summary>手动登记的局域网设备（云端拿不到 token 时使用）。</summary>
+    public ObservableCollection<ManualLanEntryViewModel> ManualLanDevices { get; } = new();
+
+    private string _lanDid = string.Empty;
+    private string _lanHost = string.Empty;
+    private string _lanToken = string.Empty;
+
+    /// <summary>待添加的局域网设备 did。</summary>
+    public string LanDid
+    {
+        get => _lanDid;
+        set => SetProperty(ref _lanDid, value);
+    }
+
+    /// <summary>待添加的局域网地址。</summary>
+    public string LanHost
+    {
+        get => _lanHost;
+        set => SetProperty(ref _lanHost, value);
+    }
+
+    /// <summary>待添加的 32 位十六进制 token。</summary>
+    public string LanToken
+    {
+        get => _lanToken;
+        set => SetProperty(ref _lanToken, value);
+    }
 
     /// <summary>可配置定时的设备。</summary>
     public ObservableCollection<DeviceOption> Devices { get; } = new();
@@ -263,6 +312,36 @@ public sealed class SettingsPageViewModel : ObservableObject
                 _settings.MinimizeToTray = value;
                 App.Current.ApplySettings();
                 Status = value ? "关闭窗口后将最小化到托盘" : "关闭窗口将直接退出";
+            }
+        }
+    }
+
+    /// <summary>点最小化按钮时也收进托盘。</summary>
+    public bool MinimizeToTrayOnMinimize
+    {
+        get => _minimizeToTrayOnMinimize;
+        set
+        {
+            if (SetProperty(ref _minimizeToTrayOnMinimize, value))
+            {
+                _settings.MinimizeToTrayOnMinimize = value;
+                App.Current.ApplySettings();
+                Status = value ? "最小化窗口时会收进托盘" : "最小化窗口时留在任务栏";
+            }
+        }
+    }
+
+    /// <summary>启动时直接以托盘图标后台运行。</summary>
+    public bool StartMinimizedToTray
+    {
+        get => _startMinimizedToTray;
+        set
+        {
+            if (SetProperty(ref _startMinimizedToTray, value))
+            {
+                _settings.StartMinimizedToTray = value;
+                App.Current.ApplySettings();
+                Status = value ? "下次启动将直接在托盘后台运行" : "下次启动会正常显示主窗口";
             }
         }
     }
@@ -711,6 +790,79 @@ public sealed class SettingsPageViewModel : ObservableObject
     /// <summary>自定义名称空状态文案。</summary>
     public string CustomNameHint => CustomNames.Count == 0
         ? "还没有改过名字。在设备详情页点「改名」即可，只影响本机显示。"
+        : string.Empty;
+
+    /// <summary>重新读取手动登记的局域网设备。</summary>
+    public void ReloadManualLanDevices()
+    {
+        ManualLanDevices.Clear();
+        _settings.ManualLanDevices ??= new Dictionary<string, LanDeviceCredential>(StringComparer.Ordinal);
+
+        foreach (var (did, credential) in _settings.ManualLanDevices)
+        {
+            if (credential is null)
+            {
+                continue;
+            }
+
+            var info = _hub.Devices.FirstOrDefault(d => string.Equals(d.Did, did, StringComparison.Ordinal));
+            var token = credential.Token ?? string.Empty;
+            ManualLanDevices.Add(new ManualLanEntryViewModel
+            {
+                Did = did,
+                Name = info?.Name ?? did,
+                Host = credential.Host ?? string.Empty,
+                TokenMasked = token.Length > 4 ? $"****{token[^4..]}" : "****",
+            });
+        }
+
+        OnPropertyChanged(nameof(ManualLanHint));
+    }
+
+    /// <summary>手动登记一台局域网设备。</summary>
+    public void AddManualLanDevice()
+    {
+        var did = LanDid.Trim();
+        var host = LanHost.Trim();
+        var token = LanToken.Trim();
+
+        if (did.Length == 0 || host.Length == 0)
+        {
+            Status = "请填写设备 did 与局域网地址";
+            return;
+        }
+
+        if (token.Length != 32 || !token.All(Uri.IsHexDigit))
+        {
+            Status = "token 必须是 32 位十六进制字符串";
+            return;
+        }
+
+        _settings.ManualLanDevices ??= new Dictionary<string, LanDeviceCredential>(StringComparer.Ordinal);
+        _settings.ManualLanDevices[did] = new LanDeviceCredential { Host = host, Token = token };
+        App.Current.ApplySettings();
+        _hub.Reset();
+        ReloadManualLanDevices();
+
+        LanDid = string.Empty;
+        LanHost = string.Empty;
+        LanToken = string.Empty;
+        Status = "已登记局域网设备，下次刷新设备时生效";
+    }
+
+    /// <summary>删除手动登记的局域网设备。</summary>
+    public void RemoveManualLanDevice(ManualLanEntryViewModel entry)
+    {
+        _settings.ManualLanDevices.Remove(entry.Did);
+        App.Current.ApplySettings();
+        _hub.Reset();
+        ReloadManualLanDevices();
+        Status = $"已移除局域网设备「{entry.Name}」";
+    }
+
+    /// <summary>手动登记列表的空状态说明。</summary>
+    public string ManualLanHint => ManualLanDevices.Count == 0
+        ? "云端设备信息里有 localip 与 token 时会自动直连；拿不到时在这里补 IP 与 token，运行时不再依赖云端。"
         : string.Empty;
 
     /// <summary>退出登录。</summary>

@@ -175,6 +175,14 @@ public partial class App : Application
             ShowLoginWhenLoaded();
         }
 
+        // 「启动时最小化到托盘」：界面已建好再藏起来；未登录时不生效，否则登录框会藏在托盘后面
+        if (Settings.StartMinimizedToTray && _tray?.IsAvailable == true && Hub.HasCredentials)
+        {
+            _window.AppWindow.Hide();
+            ShowTrayHintOnce();
+            AppLog.Write("已按设置以托盘后台方式启动");
+        }
+
         if (Settings.CheckUpdatesOnStartup)
         {
             _ = CheckForUpdatesAsync(interactive: false);
@@ -219,6 +227,24 @@ public partial class App : Application
     public void ShowMainWindow()
     {
         _window?.RestoreFromTray();
+    }
+
+    /// <summary>
+    /// 第一次收进托盘时说明一次：否则用户会以为程序已经退出了。
+    /// 关窗、最小化、启动即后台三处共用，只提示一次（记录在 <see cref="AppSettings.TrayHintShown"/>）。
+    /// </summary>
+    public void ShowTrayHintOnce()
+    {
+        if (Settings.TrayHintShown)
+        {
+            return;
+        }
+
+        Settings.TrayHintShown = true;
+        SettingsStore.Save(Settings);
+        _tray?.ShowBalloon(
+            "MiHome 仍在运行",
+            "右键托盘图标可以打开主界面、切换跨设备剪贴板或退出。");
     }
 
     /// <summary>托盘菜单：显示 / 隐藏主界面（按当前可见性决定）。</summary>
@@ -282,9 +308,76 @@ public partial class App : Application
             entries.Add(TrayMenuEntry.Status("米家账号：未登录"));
         }
 
+        // 后台运行：状态行 + 四个开关都在托盘里直接改，改完立即生效并落盘
+        entries.Add(TrayMenuEntry.Separator);
+        entries.Add(TrayMenuEntry.Status(_window?.AppWindow.IsVisible == true
+            ? "后台运行：主界面已打开"
+            : "后台运行：托盘常驻中"));
+        entries.Add(TrayMenuEntry.Toggle(
+            "开机自启动",
+            StartupRegistrar.IsEnabled(),
+            ToggleAutoStartFromTray));
+        entries.Add(TrayMenuEntry.Toggle(
+            "启动时最小化到托盘",
+            Settings.StartMinimizedToTray,
+            ToggleStartMinimizedFromTray));
+        entries.Add(TrayMenuEntry.Toggle(
+            "关闭窗口时收进托盘",
+            Settings.MinimizeToTray,
+            ToggleCloseToTray));
+        entries.Add(TrayMenuEntry.Toggle(
+            "最小化时收进托盘",
+            Settings.MinimizeToTrayOnMinimize,
+            ToggleMinimizeToTray));
+
         entries.Add(TrayMenuEntry.Separator);
         entries.Add(TrayMenuEntry.Action("退出", ExitApplication));
         return entries;
+    }
+
+    /// <summary>托盘里切开机自启动：写 HKCU Run，失败用气泡说明原因。</summary>
+    private void ToggleAutoStartFromTray()
+    {
+        var enabled = !StartupRegistrar.IsEnabled();
+        var applied = StartupRegistrar.Apply(enabled);
+        Settings.AutoStart = applied && enabled;
+        ApplySettings();
+        _tray?.ShowBalloon(
+            "开机自启动",
+            applied
+                ? enabled ? "已开启：登录 Windows 后自动在托盘后台运行" : "已关闭开机自启动"
+                : "设置失败：注册表写入被拒绝",
+            isError: !applied);
+    }
+
+    /// <summary>托盘里切「启动时最小化到托盘」。</summary>
+    private void ToggleStartMinimizedFromTray()
+    {
+        Settings.StartMinimizedToTray = !Settings.StartMinimizedToTray;
+        ApplySettings();
+        _tray?.ShowBalloon(
+            "启动时最小化到托盘",
+            Settings.StartMinimizedToTray ? "已开启：下次启动直接后台运行" : "已关闭：下次启动显示主窗口");
+    }
+
+    /// <summary>托盘里切「关闭窗口时收进托盘」。</summary>
+    private void ToggleCloseToTray()
+    {
+        Settings.MinimizeToTray = !Settings.MinimizeToTray;
+        ApplySettings();
+        _tray?.ShowBalloon(
+            "关闭窗口",
+            Settings.MinimizeToTray ? "关闭窗口后将收进托盘继续运行" : "关闭窗口将直接退出程序");
+    }
+
+    /// <summary>托盘里切「最小化时收进托盘」。</summary>
+    private void ToggleMinimizeToTray()
+    {
+        Settings.MinimizeToTrayOnMinimize = !Settings.MinimizeToTrayOnMinimize;
+        ApplySettings();
+        _tray?.ShowBalloon(
+            "最小化窗口",
+            Settings.MinimizeToTrayOnMinimize ? "最小化时会收进托盘" : "最小化时留在任务栏");
     }
 
     /// <summary>托盘里直接切剪贴板同步；结果用气泡反馈，失败不静默。</summary>

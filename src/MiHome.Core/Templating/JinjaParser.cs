@@ -220,7 +220,7 @@ internal sealed class SetNode : TemplateNode
     public Expr Value { get; }
 }
 
-/// <summary>Jinja 模板语法的递归下降 / Pratt 解析器（覆盖 miio2miot 用到的子集）。</summary>
+/// <summary>Jinja 模板语法的递归下降 / Pratt 解析器（覆盖自定义模板用到的子集）。</summary>
 internal sealed class JinjaParser
 {
     private readonly List<Token> _tokens;

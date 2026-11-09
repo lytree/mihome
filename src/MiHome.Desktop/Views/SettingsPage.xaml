@@ -10,470 +10,583 @@
     mc:Ignorable="d">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel
-            MaxWidth="920"
-            Padding="{StaticResource PagePadding}"
-            HorizontalAlignment="Left"
-            Spacing="4">
+        <Grid Padding="{StaticResource PagePadding}">
+            <!--
+              卡片随窗口宽度自适应：宽度够时排两列（按高度均衡分配），不够时回落单列，
+              上限 1560 避免超宽屏把卡片拉得过长。每个分区（小节标题 + 卡片）是面板的一个子项，
+              保证标题始终跟着自己的卡片、重排时不被拆散。
+            -->
+            <StackPanel
+                MaxWidth="1560"
+                HorizontalAlignment="Center"
+                Spacing="4">
 
-            <TextBlock
-                Margin="0,0,0,8"
-                Style="{StaticResource ShellPageTitleStyle}"
-                Text="设置" />
+                <TextBlock
+                    Margin="0,0,0,8"
+                    Style="{StaticResource ShellPageTitleStyle}"
+                    Text="设置" />
 
-            <!-- 外观与启动 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="外观与启动" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="主题" />
-                    <RadioButtons
-                        x:Name="ThemeButtons"
-                        MaxColumns="3"
-                        SelectionChanged="OnThemeChanged">
-                        <x:String>跟随系统</x:String>
-                        <x:String>浅色</x:String>
-                        <x:String>深色</x:String>
-                    </RadioButtons>
+                <controls:AdaptiveColumnsPanel
+                    ColumnSpacing="12"
+                    MinColumnWidth="440"
+                    RowSpacing="4">
 
-                    <TextBlock Text="强调色" />
-                    <ComboBox
-                        x:Name="AccentPresetBox"
-                        MinWidth="220"
-                        SelectedIndex="{x:Bind ViewModel.AccentPresetIndex, Mode=TwoWay}"
-                        SelectionChanged="OnAccentPresetChanged">
-                        <x:String>跟随系统</x:String>
-                        <x:String>绿色</x:String>
-                        <x:String>粉色</x:String>
-                        <x:String>黄色</x:String>
-                        <x:String>蓝色</x:String>
-                        <x:String>自定义</x:String>
-                    </ComboBox>
-                    <ColorPicker
-                        x:Name="AccentPicker"
-                        Color="{x:Bind ViewModel.AccentColorValue, Mode=OneWay}"
-                        ColorChanged="OnAccentColorChanged"
-                        IsAlphaEnabled="False"
-                        IsAlphaSliderVisible="False"
-                        IsHexInputVisible="True" />
-
-                    <TextBlock Text="界面缩放（50%–200%）" />
-                    <Slider
-                        Maximum="200"
-                        Minimum="50"
-                        SmallChange="5"
-                        StepFrequency="10"
-                        TickFrequency="10"
-                        Value="{x:Bind ViewModel.UiScale, Mode=TwoWay}" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="叠加在系统缩放之上；整个窗口内容一起缩放，滚动与命中区域同步。"
-                        TextWrapping="Wrap" />
-
-                    <ToggleSwitch
-                        Header="开机自启动"
-                        IsOn="{x:Bind ViewModel.AutoStart, Mode=TwoWay}" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="写入当前用户注册表（HKCU Run），不需要管理员权限；移动程序位置后重新开关一次即可。"
-                        TextWrapping="Wrap" />
-
-                    <ToggleSwitch
-                        Header="关闭窗口时最小化到托盘"
-                        IsOn="{x:Bind ViewModel.MinimizeToTray, Mode=TwoWay}" />
-                    <ToggleSwitch
-                        Header="启动时检查新版本"
-                        IsOn="{x:Bind ViewModel.CheckUpdatesOnStartup, Mode=TwoWay}" />
-                </StackPanel>
-            </Border>
-
-            <!-- 设备列表 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="设备列表" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="12">
-                    <ToggleSwitch
-                        Header="隐藏离线设备"
-                        IsOn="{x:Bind ViewModel.HideOffline, Mode=TwoWay}" />
-                    <ToggleSwitch
-                        Header="隐藏没有功能规格的设备"
-                        IsOn="{x:Bind ViewModel.HideUncontrollable, Mode=TwoWay}" />
-                    <ToggleSwitch
-                        Header="显示「场景」导航入口"
-                        IsOn="{x:Bind ViewModel.ShowScenesEntry, Mode=TwoWay}" />
+                    <!-- 外观与启动 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Text="启动后默认打开的房间" />
-                        <ComboBox
-                            MinWidth="220"
-                            ItemsSource="{x:Bind ViewModel.RoomOptions, Mode=OneWay}"
-                            SelectedItem="{x:Bind ViewModel.DefaultRoomOption, Mode=TwoWay}" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="在设备页拖拽房间标签可以调整顺序；这里可以把某个房间设为启动默认。"
-                            TextWrapping="Wrap" />
-                        <Button
-                            HorizontalAlignment="Left"
-                            Click="OnResetRoomOrderClick"
-                            Content="恢复房间标签名称顺序" />
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="外观与启动" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="主题" />
+                                <RadioButtons
+                                    x:Name="ThemeButtons"
+                                    MaxColumns="3"
+                                    SelectionChanged="OnThemeChanged">
+                                    <x:String>跟随系统</x:String>
+                                    <x:String>浅色</x:String>
+                                    <x:String>深色</x:String>
+                                </RadioButtons>
+
+                                <TextBlock Text="强调色" />
+                                <ComboBox
+                                    x:Name="AccentPresetBox"
+                                    MinWidth="220"
+                                    SelectedIndex="{x:Bind ViewModel.AccentPresetIndex, Mode=TwoWay}"
+                                    SelectionChanged="OnAccentPresetChanged">
+                                    <x:String>跟随系统</x:String>
+                                    <x:String>绿色</x:String>
+                                    <x:String>粉色</x:String>
+                                    <x:String>黄色</x:String>
+                                    <x:String>蓝色</x:String>
+                                    <x:String>自定义</x:String>
+                                </ComboBox>
+                                <ColorPicker
+                                    x:Name="AccentPicker"
+                                    Color="{x:Bind ViewModel.AccentColorValue, Mode=OneWay}"
+                                    ColorChanged="OnAccentColorChanged"
+                                    IsAlphaEnabled="False"
+                                    IsAlphaSliderVisible="False"
+                                    IsHexInputVisible="True" />
+
+                                <TextBlock Text="界面缩放（50%–200%）" />
+                                <Slider
+                                    Maximum="200"
+                                    Minimum="50"
+                                    SmallChange="5"
+                                    StepFrequency="10"
+                                    TickFrequency="10"
+                                    Value="{x:Bind ViewModel.UiScale, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="叠加在系统缩放之上；整个窗口内容一起缩放，滚动与命中区域同步。"
+                                    TextWrapping="Wrap" />
+
+                                <ToggleSwitch
+                                    Header="开机自启动"
+                                    IsOn="{x:Bind ViewModel.AutoStart, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="写入当前用户注册表（HKCU Run），不需要管理员权限；移动程序位置后重新开关一次即可。"
+                                    TextWrapping="Wrap" />
+
+                                <ToggleSwitch
+                                    Header="关闭窗口时最小化到托盘"
+                                    IsOn="{x:Bind ViewModel.MinimizeToTray, Mode=TwoWay}" />
+                                <ToggleSwitch
+                                    Header="最小化窗口时收进托盘"
+                                    IsOn="{x:Bind ViewModel.MinimizeToTrayOnMinimize, Mode=TwoWay}" />
+                                <ToggleSwitch
+                                    Header="启动时最小化到托盘"
+                                    IsOn="{x:Bind ViewModel.StartMinimizedToTray, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="以上三项都要求托盘图标可用；启动时最小化仅在已有米家登录态时生效，否则仍会弹出登录框。"
+                                    TextWrapping="Wrap" />
+                                <ToggleSwitch
+                                    Header="启动时检查新版本"
+                                    IsOn="{x:Bind ViewModel.CheckUpdatesOnStartup, Mode=TwoWay}" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
+
+                    <!-- 设备列表 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Text="自动刷新间隔（秒，0 表示不自动刷新）" />
-                        <NumberBox
-                            Maximum="3600"
-                            Minimum="0"
-                            SmallChange="15"
-                            SpinButtonPlacementMode="Compact"
-                            Value="{x:Bind ViewModel.RefreshSeconds, Mode=TwoWay}" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- 通道 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="控制通道" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="12">
-                    <ToggleSwitch
-                        Header="启用局域网直连（miIO）"
-                        IsOn="{x:Bind ViewModel.EnableLan, Mode=TwoWay}" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="设备与电脑在同一网段时优先走局域网，开关响应更快；失败会自动回退到云端。"
-                        TextWrapping="Wrap" />
-                    <ToggleSwitch
-                        Header="启用云 MQTT 推送"
-                        IsOn="{x:Bind ViewModel.EnablePush, Mode=TwoWay}" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="推送能让状态与手机端实时同步。需要先执行 mihome login --oauth 授权，否则自动跳过。"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <!-- 通知 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="通知" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="12">
-                    <ToggleSwitch
-                        Header="定时执行结果"
-                        IsOn="{x:Bind ViewModel.NotifyOnSchedule, Mode=TwoWay}" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="定时开关执行成功、失败或错过时推一条通知；窗口收进托盘也能看到。"
-                        TextWrapping="Wrap" />
-                    <ToggleSwitch
-                        Header="自动化执行结果"
-                        IsOn="{x:Bind ViewModel.NotifyOnAutomation, Mode=TwoWay}" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="自动化规则触发并执行完后推送结果。"
-                        TextWrapping="Wrap" />
-                    <ToggleSwitch
-                        Header="设备事件与告警"
-                        IsOn="{x:Bind ViewModel.NotifyOnDeviceEvent, Mode=TwoWay}" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="设备主动上报的事件（门铃、报警等）与故障属性推送；需要账号已授权 OAuth 并开启云 MQTT 推送。"
-                        TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Click="OnTestNotificationClick" Content="发送测试通知" />
-                        <TextBlock
-                            x:Name="NotificationStatusText"
-                            VerticalAlignment="Center"
-                            Style="{StaticResource CaptionStyle}" />
-                    </StackPanel>
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="互传到达与传输完成的通知开关在下方「设备互联」区块；所有通知都会记录在左侧「通知」页。"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <!-- 定时开关 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="定时开关" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="12">
-                    <TextBlock
-                        x:Name="ScheduleHintText"
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{x:Bind ViewModel.ScheduleHint, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-
-                    <!-- 新增规则 -->
-                    <Grid ColumnSpacing="10" RowSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="2*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <ComboBox
-                            x:Name="ScheduleDeviceBox"
-                            HorizontalAlignment="Stretch"
-                            DisplayMemberPath="Name"
-                            ItemsSource="{x:Bind ViewModel.Devices, Mode=OneWay}"
-                            PlaceholderText="选择设备" />
-
-                        <TimePicker
-                            x:Name="ScheduleTimePicker"
-                            Grid.Column="1"
-                            ClockIdentifier="24HourClock"
-                            MinuteIncrement="5"
-                            SelectedTime="07:00" />
-
-                        <ComboBox
-                            x:Name="ScheduleActionBox"
-                            Grid.Column="2"
-                            MinWidth="90"
-                            SelectedIndex="0">
-                            <x:String>打开</x:String>
-                            <x:String>关闭</x:String>
-                        </ComboBox>
-
-                        <Button
-                            Grid.Column="3"
-                            Click="OnAddScheduleClick"
-                            Content="添加" />
-                    </Grid>
-
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.Schedules, Mode=OneWay}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:ScheduleEntryViewModel">
-                                <Grid
-                                    Padding="0,6"
-                                    ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="设备列表" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <ToggleSwitch
+                                    Header="隐藏离线设备"
+                                    IsOn="{x:Bind ViewModel.HideOffline, Mode=TwoWay}" />
+                                <ToggleSwitch
+                                    Header="隐藏没有功能规格的设备"
+                                    IsOn="{x:Bind ViewModel.HideUncontrollable, Mode=TwoWay}" />
+                                <ToggleSwitch
+                                    Header="显示「场景」导航入口"
+                                    IsOn="{x:Bind ViewModel.ShowScenesEntry, Mode=TwoWay}" />
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="启动后默认打开的房间" />
+                                    <ComboBox
+                                        MinWidth="220"
+                                        ItemsSource="{x:Bind ViewModel.RoomOptions, Mode=OneWay}"
+                                        SelectedItem="{x:Bind ViewModel.DefaultRoomOption, Mode=TwoWay}" />
                                     <TextBlock
-                                        Width="52"
-                                        FontWeight="SemiBold"
-                                        Text="{x:Bind TimeText}" />
+                                        Style="{StaticResource CaptionStyle}"
+                                        Text="在设备页拖拽房间标签可以调整顺序；这里可以把某个房间设为启动默认。"
+                                        TextWrapping="Wrap" />
+                                    <Button
+                                        HorizontalAlignment="Left"
+                                        Click="OnResetRoomOrderClick"
+                                        Content="恢复房间标签名称顺序" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="自动刷新间隔（秒，0 表示不自动刷新）" />
+                                    <NumberBox
+                                        Maximum="3600"
+                                        Minimum="0"
+                                        SmallChange="15"
+                                        SpinButtonPlacementMode="Compact"
+                                        Value="{x:Bind ViewModel.RefreshSeconds, Mode=TwoWay}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
 
-                                    <StackPanel Grid.Column="1" Spacing="2">
-                                        <TextBlock
-                                            Text="{x:Bind DeviceText}"
-                                            TextTrimming="CharacterEllipsis" />
-                                        <TextBlock
-                                            Style="{StaticResource CaptionStyle}"
-                                            Text="{x:Bind LastRunText}" />
-                                    </StackPanel>
+                    <!-- 通道 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="控制通道" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="本地控制优先走中枢网关 MQTT（需客户端证书，断网可用），其次走局域网 miIO（仅同网段的 IP 设备），都不可用时自动回落云端。"
+                                    TextWrapping="Wrap" />
+                                <ToggleSwitch
+                                    Header="启用局域网直连（miIO）"
+                                    IsOn="{x:Bind ViewModel.EnableLan, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="IP 与 token 优先从云端设备信息读取；拿不到时可在下方手动登记，运行时不再依赖云端。"
+                                    TextWrapping="Wrap" />
 
-                                    <TextBlock
-                                        Grid.Column="2"
-                                        VerticalAlignment="Center"
-                                        Text="{x:Bind ActionText}" />
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.ManualLanDevices, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ManualLanEntryViewModel">
+                                            <Grid Padding="0,4" ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
 
-                                    <ToggleSwitch
-                                        Grid.Column="3"
-                                        MinWidth="0"
-                                        IsOn="{x:Bind Enabled, Mode=TwoWay}" />
+                                                <TextBlock Text="{x:Bind Name}" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Style="{StaticResource CaptionStyle}"
+                                                    Text="{x:Bind Host}" />
+                                                <Button
+                                                    Grid.Column="2"
+                                                    Click="OnRemoveLanDeviceClick"
+                                                    Content="移除"
+                                                    Tag="{x:Bind Did}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
 
-                                    <StackPanel
-                                        Grid.Column="4"
-                                        Orientation="Horizontal"
-                                        Spacing="6">
-                                        <Button
-                                            Click="OnRunScheduleClick"
-                                            Content="试一次" />
-                                        <Button
-                                            Click="OnDeleteScheduleClick"
-                                            Content="删除" />
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="{x:Bind ViewModel.ManualLanHint, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
 
-            <!-- 历史曲线 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="历史曲线" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="10">
-                    <ToggleSwitch
-                        Header="启用历史采样"
-                        IsOn="{x:Bind ViewModel.HistoryEnabled, Mode=TwoWay}" />
-
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <NumberBox
-                            Header="采样间隔（分钟）"
-                            Maximum="60"
-                            Minimum="1"
-                            SmallChange="1"
-                            SpinButtonPlacementMode="Compact"
-                            Value="{x:Bind ViewModel.HistoryIntervalMinutes, Mode=TwoWay}" />
-
-                        <NumberBox
-                            Grid.Column="1"
-                            Header="保留天数"
-                            Maximum="90"
-                            Minimum="1"
-                            SmallChange="1"
-                            SpinButtonPlacementMode="Compact"
-                            Value="{x:Bind ViewModel.HistoryDays, Mode=TwoWay}" />
-                    </Grid>
-
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{x:Bind ViewModel.HistoryHint, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <!-- 自定义名称 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="自定义设备名称" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="8">
-                    <TextBlock
-                        x:Name="CustomNameHintText"
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{x:Bind ViewModel.CustomNameHint, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.CustomNames, Mode=OneWay}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:CustomNameEntryViewModel">
-                                <Grid Padding="0,4" ColumnSpacing="12">
+                                <Grid ColumnSpacing="8" RowSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
 
-                                    <TextBlock Text="{x:Bind Custom}" />
-                                    <TextBlock
+                                    <TextBox
+                                        Header="设备 did"
+                                        Text="{x:Bind ViewModel.LanDid, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox
                                         Grid.Column="1"
+                                        Header="局域网地址（IP）"
+                                        Text="{x:Bind ViewModel.LanHost, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox
+                                        Grid.Row="1"
+                                        Header="token（32 位十六进制）"
+                                        Text="{x:Bind ViewModel.LanToken, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button
+                                        Grid.Row="1"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Bottom"
+                                        Click="OnAddLanDeviceClick"
+                                        Content="添加" />
+                                </Grid>
+
+                                <ToggleSwitch
+                                    Header="启用云 MQTT 推送"
+                                    IsOn="{x:Bind ViewModel.EnablePush, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="推送能让状态与手机端实时同步。需要先执行 mihome login --oauth 授权，否则自动跳过。"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 通知 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="通知" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <ToggleSwitch
+                                    Header="定时执行结果"
+                                    IsOn="{x:Bind ViewModel.NotifyOnSchedule, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="定时开关执行成功、失败或错过时推一条通知；窗口收进托盘也能看到。"
+                                    TextWrapping="Wrap" />
+                                <ToggleSwitch
+                                    Header="自动化执行结果"
+                                    IsOn="{x:Bind ViewModel.NotifyOnAutomation, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="自动化规则触发并执行完后推送结果。"
+                                    TextWrapping="Wrap" />
+                                <ToggleSwitch
+                                    Header="设备事件与告警"
+                                    IsOn="{x:Bind ViewModel.NotifyOnDeviceEvent, Mode=TwoWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="设备主动上报的事件（门铃、报警等）与故障属性推送；需要账号已授权 OAuth 并开启云 MQTT 推送。"
+                                    TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Button Click="OnTestNotificationClick" Content="发送测试通知" />
+                                    <TextBlock
+                                        x:Name="NotificationStatusText"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource CaptionStyle}" />
+                                </StackPanel>
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="互传到达与传输完成的通知开关在下方「设备互联」区块；所有通知都会记录在左侧「通知」页。"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 定时开关 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="定时开关" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock
+                                    x:Name="ScheduleHintText"
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="{x:Bind ViewModel.ScheduleHint, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+
+                                <!--
+                                  新增规则：设备选择独占一行，时间 / 动作 / 添加按钮排在下一行。
+                                  两列布局下卡片只有约 440 宽，原先「2* + 三个 Auto」的一行会在窄列里溢出。
+                                -->
+                                <StackPanel Spacing="8">
+                                    <ComboBox
+                                        x:Name="ScheduleDeviceBox"
+                                        HorizontalAlignment="Stretch"
+                                        DisplayMemberPath="Name"
+                                        ItemsSource="{x:Bind ViewModel.Devices, Mode=OneWay}"
+                                        PlaceholderText="选择设备" />
+
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <TimePicker
+                                            x:Name="ScheduleTimePicker"
+                                            ClockIdentifier="24HourClock"
+                                            MinuteIncrement="5"
+                                            SelectedTime="07:00" />
+
+                                        <ComboBox
+                                            x:Name="ScheduleActionBox"
+                                            Grid.Column="1"
+                                            MinWidth="90"
+                                            SelectedIndex="0">
+                                            <x:String>打开</x:String>
+                                            <x:String>关闭</x:String>
+                                        </ComboBox>
+
+                                        <Button
+                                            Grid.Column="2"
+                                            HorizontalAlignment="Left"
+                                            Click="OnAddScheduleClick"
+                                            Content="添加" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.Schedules, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ScheduleEntryViewModel">
+                                            <Grid
+                                                Padding="0,6"
+                                                ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <TextBlock
+                                                    Width="52"
+                                                    FontWeight="SemiBold"
+                                                    Text="{x:Bind TimeText}" />
+
+                                                <StackPanel Grid.Column="1" Spacing="2">
+                                                    <TextBlock
+                                                        Text="{x:Bind DeviceText}"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionStyle}"
+                                                        Text="{x:Bind LastRunText}" />
+                                                </StackPanel>
+
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    VerticalAlignment="Center"
+                                                    Text="{x:Bind ActionText}" />
+
+                                                <ToggleSwitch
+                                                    Grid.Column="3"
+                                                    MinWidth="0"
+                                                    IsOn="{x:Bind Enabled, Mode=TwoWay}" />
+
+                                                <StackPanel
+                                                    Grid.Column="4"
+                                                    Orientation="Horizontal"
+                                                    Spacing="6">
+                                                    <Button
+                                                        Click="OnRunScheduleClick"
+                                                        Content="试一次" />
+                                                    <Button
+                                                        Click="OnDeleteScheduleClick"
+                                                        Content="删除" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 历史曲线 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="历史曲线" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <ToggleSwitch
+                                    Header="启用历史采样"
+                                    IsOn="{x:Bind ViewModel.HistoryEnabled, Mode=TwoWay}" />
+
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <NumberBox
+                                        Header="采样间隔（分钟）"
+                                        Maximum="60"
+                                        Minimum="1"
+                                        SmallChange="1"
+                                        SpinButtonPlacementMode="Compact"
+                                        Value="{x:Bind ViewModel.HistoryIntervalMinutes, Mode=TwoWay}" />
+
+                                    <NumberBox
+                                        Grid.Column="1"
+                                        Header="保留天数"
+                                        Maximum="90"
+                                        Minimum="1"
+                                        SmallChange="1"
+                                        SpinButtonPlacementMode="Compact"
+                                        Value="{x:Bind ViewModel.HistoryDays, Mode=TwoWay}" />
+                                </Grid>
+
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="{x:Bind ViewModel.HistoryHint, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 自定义名称 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="自定义设备名称" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="8">
+                                <TextBlock
+                                    x:Name="CustomNameHintText"
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="{x:Bind ViewModel.CustomNameHint, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.CustomNames, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:CustomNameEntryViewModel">
+                                            <Grid Padding="0,4" ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <TextBlock Text="{x:Bind Custom}" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Style="{StaticResource CaptionStyle}"
+                                                    Text="{x:Bind Original}" />
+                                                <Button
+                                                    Grid.Column="2"
+                                                    Click="OnResetNameClick"
+                                                    Content="恢复原名" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 设备互联：原 MiHome.HyperConnect 的设置页，合并后作为独立分区 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="设备互联" />
+                        <controls:InterconnectSettingsControl />
+                    </StackPanel>
+
+                    <!-- 跨设备剪贴板：原独立页面已并入设置，只保留原生支持的开关与快捷键 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="跨设备剪贴板" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel>
+                                <controls:SettingsRow
+                                    Margin="20,14"
+                                    Description="在电脑与手机 / 平板之间同步剪贴板内容"
+                                    Title="跨设备剪贴板">
+                                    <controls:SettingsRow.Action>
+                                        <ToggleSwitch
+                                            MinWidth="0"
+                                            IsOn="{x:Bind ViewModel.Clipboard.ClipboardSyncOn, Mode=TwoWay}"
+                                            OffContent=""
+                                            OnContent="" />
+                                    </controls:SettingsRow.Action>
+                                </controls:SettingsRow>
+                                <TextBlock
+                                    Margin="20,-6,20,14"
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="{x:Bind ViewModel.Clipboard.ClipboardSyncStatusText, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+
+                                <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                                <controls:SettingsRow
+                                    Margin="20,14"
+                                    Description="{x:Bind ViewModel.Clipboard.ClipboardHotkeyStatusText, Mode=OneWay}"
+                                    Title="同步开关快捷键">
+                                    <controls:SettingsRow.Action>
+                                        <TextBox
+                                            Width="220"
+                                            PlaceholderText="Ctrl+Alt+V"
+                                            Text="{x:Bind ViewModel.Clipboard.ClipboardToggleShortcut, Mode=TwoWay}" />
+                                    </controls:SettingsRow.Action>
+                                </controls:SettingsRow>
+
+                                <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
+
+                                <controls:SettingsRow
+                                    Margin="20,14"
+                                    Description="{x:Bind ViewModel.Clipboard.ClipboardTrayStatusText, Mode=OneWay}"
+                                    Title="托盘入口" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 账号与数据 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="账号与数据" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Style="{StaticResource CaptionStyle}" Text="登录凭据" />
+                                <TextBlock
+                                    IsTextSelectionEnabled="True"
+                                    Text="{x:Bind ViewModel.AuthFilePath}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Margin="0,6,0,0"
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="本地数据目录（设置、自定义名称、定时规则、日志）" />
+                                <TextBlock
+                                    IsTextSelectionEnabled="True"
+                                    Text="{x:Bind ViewModel.DataDirectory}"
+                                    TextWrapping="Wrap" />
+
+                                <StackPanel
+                                    Margin="0,8,0,0"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <Button Click="OnOpenDataDirectoryClick" Content="打开数据目录" />
+                                    <Button Click="OnSignInClick" Content="扫码登录" />
+                                    <Button Click="OnSignOutClick" Content="退出登录" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 关于 -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="关于" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="6">
+                                <TextBlock
+                                    x:Name="VersionText"
+                                    FontWeight="SemiBold"
+                                    Text="MiHome.Desktop" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="WinUI 3 桌面端：设备面板由 MIoT-Spec 自动生成，写操作经通道路由自动选择中枢网关 / 云端。"
+                                    TextWrapping="Wrap" />
+                                <StackPanel
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <Button
+                                        Click="OnCheckUpdatesClick"
+                                        Content="检查更新" />
+                                    <TextBlock
                                         VerticalAlignment="Center"
                                         Style="{StaticResource CaptionStyle}"
-                                        Text="{x:Bind Original}" />
-                                    <Button
-                                        Grid.Column="2"
-                                        Click="OnResetNameClick"
-                                        Content="恢复原名" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
-
-            <!-- 设备互联：原 MiHome.HyperConnect 的设置页，合并后作为独立分区 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="设备互联" />
-            <controls:InterconnectSettingsControl />
-
-            <!-- 跨设备剪贴板：原独立页面已并入设置，只保留原生支持的开关与快捷键 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="跨设备剪贴板" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel>
-                    <controls:SettingsRow
-                        Margin="20,14"
-                        Description="在电脑与手机 / 平板之间同步剪贴板内容"
-                        Title="跨设备剪贴板">
-                        <controls:SettingsRow.Action>
-                            <ToggleSwitch
-                                MinWidth="0"
-                                IsOn="{x:Bind ViewModel.Clipboard.ClipboardSyncOn, Mode=TwoWay}"
-                                OffContent=""
-                                OnContent="" />
-                        </controls:SettingsRow.Action>
-                    </controls:SettingsRow>
-                    <TextBlock
-                        Margin="20,-6,20,14"
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{x:Bind ViewModel.Clipboard.ClipboardSyncStatusText, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-
-                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
-
-                    <controls:SettingsRow
-                        Margin="20,14"
-                        Description="{x:Bind ViewModel.Clipboard.ClipboardHotkeyStatusText, Mode=OneWay}"
-                        Title="同步开关快捷键">
-                        <controls:SettingsRow.Action>
-                            <TextBox
-                                Width="220"
-                                PlaceholderText="Ctrl+Alt+V"
-                                Text="{x:Bind ViewModel.Clipboard.ClipboardToggleShortcut, Mode=TwoWay}" />
-                        </controls:SettingsRow.Action>
-                    </controls:SettingsRow>
-
-                    <Rectangle Height="1" Fill="{ThemeResource ShellDividerBrush}" />
-
-                    <controls:SettingsRow
-                        Margin="20,14"
-                        Description="{x:Bind ViewModel.Clipboard.ClipboardTrayStatusText, Mode=OneWay}"
-                        Title="托盘入口" />
-                </StackPanel>
-            </Border>
-
-            <!-- 账号与数据 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="账号与数据" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="8">
-                    <TextBlock Style="{StaticResource CaptionStyle}" Text="登录凭据" />
-                    <TextBlock
-                        IsTextSelectionEnabled="True"
-                        Text="{x:Bind ViewModel.AuthFilePath}"
-                        TextWrapping="Wrap" />
-                    <TextBlock
-                        Margin="0,6,0,0"
-                        Style="{StaticResource CaptionStyle}"
-                        Text="本地数据目录（设置、自定义名称、定时规则、日志）" />
-                    <TextBlock
-                        IsTextSelectionEnabled="True"
-                        Text="{x:Bind ViewModel.DataDirectory}"
-                        TextWrapping="Wrap" />
-
-                    <StackPanel
-                        Margin="0,8,0,0"
-                        Orientation="Horizontal"
-                        Spacing="8">
-                        <Button Click="OnOpenDataDirectoryClick" Content="打开数据目录" />
-                        <Button Click="OnSignInClick" Content="扫码登录" />
-                        <Button Click="OnSignOutClick" Content="退出登录" />
+                                        Text="{x:Bind ViewModel.CurrentVersion, Mode=OneWay}" />
+                                </StackPanel>
+                                <TextBlock
+                                    x:Name="StatusText"
+                                    Style="{StaticResource CaptionStyle}"
+                                    Text="{x:Bind ViewModel.Status, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- 关于 -->
-            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="关于" />
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="6">
-                    <TextBlock
-                        x:Name="VersionText"
-                        FontWeight="SemiBold"
-                        Text="MiHome.Desktop" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="WinUI 3 桌面端：设备面板由 MIoT-Spec 自动生成，写操作经通道路由自动选择中枢网关 / 局域网 / 云端。"
-                        TextWrapping="Wrap" />
-                    <StackPanel
-                        Orientation="Horizontal"
-                        Spacing="8">
-                        <Button
-                            Click="OnCheckUpdatesClick"
-                            Content="检查更新" />
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{x:Bind ViewModel.CurrentVersion, Mode=OneWay}" />
-                    </StackPanel>
-                    <TextBlock
-                        x:Name="StatusText"
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{x:Bind ViewModel.Status, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-        </StackPanel>
+                </controls:AdaptiveColumnsPanel>
+            </StackPanel>
+        </Grid>
     </ScrollViewer>
 </Page>

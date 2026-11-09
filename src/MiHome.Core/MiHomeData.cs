@@ -12,12 +12,8 @@ public static class MiHomeData
 {
     private const string Prefix = "MiHome.Data.";
 
-    private static readonly Lazy<JsonDocument> Miio2Miot = new(() => Load("miio2miot_specs.json"));
     private static readonly Lazy<JsonDocument> DeviceCustomizes = new(() => Load("device_customizes.json"));
     private static readonly Lazy<JsonDocument> Translations = new(() => Load("translation_languages.json"));
-
-    /// <summary><c>MIIO_TO_MIOT_SPECS</c>：老 miIO 型号 → miot-spec 适配规则。</summary>
-    public static JsonElement Miio2MiotSpecs => Miio2Miot.Value.RootElement;
 
     /// <summary><c>DEVICE_CUSTOMIZES</c>：按型号的实体/属性定制。</summary>
     public static JsonElement DeviceCustomizesRoot => DeviceCustomizes.Value.RootElement;

@@ -30,14 +30,12 @@ return Cli.Run(args);
 /// <summary>命令行入口。</summary>
 internal static class Cli
 {
-    private const string SpecsEntry = "MIIO_TO_MIOT_SPECS";
     private const string CustomizesEntry = "DEVICE_CUSTOMIZES";
     private const string TranslationsEntry = "TRANSLATION_LANGUAGES";
     private const string TemplatesEntry = "CUSTOM_TEMPLATES";
 
     private static readonly (string Module, string Entry, string Output)[] Sources =
     {
-        ("miio2miot_specs.py", SpecsEntry, "miio2miot_specs.json"),
         ("device_customizes.py", CustomizesEntry, "device_customizes.json"),
         ("translation_languages.py", TranslationsEntry, "translation_languages.json"),
         ("templates.py", TemplatesEntry, "custom_templates.json"),
@@ -80,8 +78,8 @@ internal static class Cli
 
             用法:
               dotnet run tools/MiHomeDataGen.cs -- import --source <目录> [--out <目录>]
-                  读取目录下的 miio2miot_specs.py / device_customizes.py /
-                  translation_languages.py / templates.py，生成 4 个 JSON。
+                  读取目录下的 device_customizes.py / translation_languages.py /
+                  templates.py，生成 3 个 JSON。
                   --out 缺省为 <仓库>/src/MiHome.Core/Data。
 
               dotnet run tools/MiHomeDataGen.cs -- verify [--data <目录>]
@@ -206,41 +204,6 @@ internal static class Cli
         }
 
         var problems = new List<string>();
-
-        var specs = LoadObject(Path.Combine(dataDir.FullName, "miio2miot_specs.json"), problems);
-        if (specs is not null)
-        {
-            var aliases = 0;
-            var extends = 0;
-            var mappings = 0;
-            foreach (var pair in specs)
-            {
-                if (pair.Value is JsonValue value && value.TryGetValue<string>(out _))
-                {
-                    aliases++;
-                    continue;
-                }
-
-                if (pair.Value is not JsonObject config)
-                {
-                    problems.Add($"miio2miot: 型号 '{pair.Key}' 既不是别名也不是配置对象");
-                    continue;
-                }
-
-                if (config.ContainsKey("extend_model"))
-                {
-                    extends++;
-                }
-
-                if (config["miio_specs"] is JsonObject miioSpecs)
-                {
-                    mappings += miioSpecs.Count;
-                }
-            }
-
-            Console.WriteLine(
-                $"miio2miot_specs      {specs.Count,4} 个型号（{aliases} 别名 / {extends} 继承），{mappings} 条映射");
-        }
 
         var customizes = LoadObject(Path.Combine(dataDir.FullName, "device_customizes.json"), problems);
         if (customizes is not null)

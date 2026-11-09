@@ -7,7 +7,7 @@
 本仓库有两条产品线，其余能力一律不实现：
 
 1. **设备互联**：HyperConnect（小米互联服务）里「把两台设备连起来」的那一层
-2. **米家设备控制**：扫码登录、设备目录与控制、场景、定时、耗材、推送、局域网 / 中枢网关、BLE、
+2. **米家设备控制**：扫码登录、设备目录与控制、场景、定时、耗材、推送、中枢网关、BLE、
    CLI / MCP / 桌面端等控制台形态，以及桌面端的托盘、挂件、小爱语音等使用体验
 
 **不属于这两条产品线的能力一律不实现**：
@@ -41,8 +41,8 @@
 ### 属于米家设备控制（可以做）
 
 - 米家云 API：二维码登录、Token 续期、家庭 / 设备 / 场景 / 耗材、属性读写、动作、统计、小爱音箱
-- MIoT-Spec、miio2miot 适配、型号定制、模板引擎、翻译与规格缓存
-- 局域网 miIO、设备发现、中枢网关本地 MQTT、云 MQTT 推送、场景本地执行、通道降级
+- MIoT-Spec、型号定制、模板引擎、翻译与规格缓存
+- 中枢网关本地 MQTT、局域网 miIO 控制（读 / 写 / 动作）、云 MQTT 推送、场景本地执行、通道降级
 - BLE：MiBeacon 广播解析与 Mi Service GATT 客户端
 - 控制台形态：`MiHome.Cli`、`MiHome.Mcp`、`MiHome.Desktop`
 - 桌面端体验：设备卡片 / 详情、房间分组与排序、场景、定时、趋势曲线、自动化规则与通知、
@@ -57,6 +57,7 @@
 | 埋点与遥测 | `onetrack`（`getTrackManager` / `setEnableTrack` / `trackEvent`）—— 也与本项目「隐私优先」的定位冲突 |
 | miclaw Agent 平台 | `packages/engine*` 等 ≈900 个 TS 模块：Agent、Skills、MCP、`remoteControl`、`superXiaoAi` —— 独立产品线 |
 | 原生编解码重写 | H.264、自研传输协议、Miracast RTSP —— 一律经原生宿主 / sidecar 复用，不在 C# 里重写 |
+| miIO 设备发现与 miio2miot（2026-11-09 移除） | `MiioDiscovery`（UDP 广播握手 + `_miio._udp.local`）、`miio2miot` 适配与数据表、`mihome local/discover` 命令已删除；**局域网 miIO 控制通道保留**（`LanMiioChannel` + `MiioClient`/`MiioProtocol`，IP/token 可来自云端设备信息或设置页手动登记），本地发现统一走中枢网关 mDNS（`_miot-central._tcp.local`） |
 | 与本产品无关的业务 | 米家设备云 API 之外的新增业务域、发行 / 运营 / 账号体系改造 |
 | 独立浮层窗口 | 桌面挂件与托盘快捷面板（2026-11-02 合并回主窗口：浮层置顶会压住主窗口内容，且要额外维护定位 / 透明度 / 置顶三套逻辑） |
 | 本地 Web 控制台 | `MiHome.Web`（2026-11-02 移除）：手机 / 浏览器远程访问的场景已取消，控制入口只保留 CLI、MCP 与桌面端 |

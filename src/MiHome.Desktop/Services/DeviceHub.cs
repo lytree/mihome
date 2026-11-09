@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net.Sockets;
+using MiHome.Central;
 using MiHome.Channels;
 using MiHome.Cloud;
 using MiHome.Cloud.Models;
@@ -65,6 +67,7 @@ public sealed class DeviceHub : IDisposable
     private MiotSpecClient? _specClient;
     private MiChannelRouter? _router;
     private LanMiioChannel? _lan;
+    private CentralMqttChannel? _central;
     private CloudMqttChannel? _cloudMqtt;
     private MijiaSceneService? _sceneService;
     private IReadOnlyList<MijiaScene>? _sceneCache;
@@ -212,6 +215,12 @@ public sealed class DeviceHub : IDisposable
         _lan = null;
         _sceneService = null;
 
+        if (_central is not null)
+        {
+            _ = _central.DisposeAsync();
+            _central = null;
+        }
+
         if (_cloudMqtt is not null)
         {
             _ = _cloudMqtt.DisposeAsync();
@@ -281,24 +290,14 @@ public sealed class DeviceHub : IDisposable
     {
         if (_router is not null)
         {
-            var snapshot = Devices;
-            _lan?.Clear();
-            _lan?.AddRange(snapshot);
+            // 设备目录刷新后同步一次局域网登记（IP / token 可能变了）
+            FillLanDevices();
             return;
         }
 
         var router = new MiChannelRouter();
-
-        if (Settings.EnableLan)
-        {
-            _lan = new LanMiioChannel();
-            _lan.AddRange(Devices);
-            if (_lan.DeviceIds.Count > 0)
-            {
-                router.Add(_lan);
-            }
-        }
-
+        TryAttachCentral(router);
+        TryAttachLan(router);
         router.Add(new CloudHttpChannel(Api));
 
         if (Settings.EnablePush)
@@ -307,6 +306,132 @@ public sealed class DeviceHub : IDisposable
         }
 
         _router = router;
+    }
+
+    /// <summary>装配局域网 miIO 通道：云端设备信息里的 IP/token + 设置页手动登记的条目。</summary>
+    private void TryAttachLan(MiChannelRouter router)
+    {
+        if (!Settings.EnableLan)
+        {
+            return;
+        }
+
+        _lan = new LanMiioChannel();
+        FillLanDevices();
+        if (_lan.DeviceIds.Count > 0)
+        {
+            router.Add(_lan);
+        }
+    }
+
+    private void FillLanDevices()
+    {
+        var lan = _lan;
+        if (lan is null)
+        {
+            return;
+        }
+
+        lan.Clear();
+
+        // 云端设备信息里带 localip + 合法 token 的设备自动登记
+        foreach (var device in Devices)
+        {
+            if (string.IsNullOrEmpty(device.Did))
+            {
+                continue;
+            }
+
+            var host = LanMiioChannel.GetLocalIp(device);
+            var token = LanMiioChannel.GetToken(device);
+            if (string.IsNullOrWhiteSpace(host)
+                || token is null
+                || token.Length != 32
+                || !token.All(Uri.IsHexDigit))
+            {
+                continue;
+            }
+
+            try
+            {
+                lan.Add(device.Did, host, token);
+            }
+            catch (Exception ex) when (ex is ArgumentException or SocketException)
+            {
+                AppLog.Write($"局域网设备 {device.Did} 登记失败：{ex.Message}");
+            }
+        }
+
+        // 手动条目优先于云端信息（用户显式配置的 IP / token 应当覆盖旧值）
+        var manual = Settings.ManualLanDevices ?? new Dictionary<string, LanDeviceCredential>(StringComparer.Ordinal);
+        foreach (var (did, credential) in manual)
+        {
+            if (credential is null
+                || string.IsNullOrWhiteSpace(did)
+                || string.IsNullOrWhiteSpace(credential.Host)
+                || credential.Token is not { Length: 32 } manualToken
+                || !manualToken.All(Uri.IsHexDigit))
+            {
+                continue;
+            }
+
+            try
+            {
+                lan.Add(did, credential.Host, credential.Token);
+            }
+            catch (Exception ex) when (ex is ArgumentException or SocketException)
+            {
+                AppLog.Write($"手动局域网设备 {did} 配置无效：{ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 接入中枢网关本地 MQTT：有客户端证书才装配，没有就只走云端，不拖慢启动。
+    /// </summary>
+    /// <remarks>
+    /// 通道只服务网关 <c>getDevList</c> 里的设备，所以设备列表要异步拉取；
+    /// 拉取完成前读写会自动落到云端，失败也不影响界面。
+    /// </remarks>
+    private void TryAttachCentral(MiChannelRouter router)
+    {
+        var uid = Api.AuthData.UserId;
+        if (string.IsNullOrWhiteSpace(uid))
+        {
+            return;
+        }
+
+        var store = new MipsCertificateStore(uid: uid);
+        if (!store.HasClientCertificate)
+        {
+            return;
+        }
+
+        var channel = new CentralMqttChannel(
+            new CentralMipsOptions
+            {
+                Uid = uid,
+                AuthFilePath = Api.AuthFilePath,
+            },
+            store);
+        channel.Log = message => AppLog.Write($"中枢网关：{message}");
+
+        _central = channel;
+        router.Add(channel);
+        router.AddEventSource(channel);
+        _ = LoadCentralDevicesAsync(channel);
+    }
+
+    private static async Task LoadCentralDevicesAsync(CentralMqttChannel channel)
+    {
+        try
+        {
+            await channel.RefreshDeviceListAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"中枢网关不可用，本地控制回落云端：{ex.Message}");
+        }
     }
 
     private void TryAttachCloudMqtt(MiChannelRouter router)
@@ -440,7 +565,10 @@ public sealed class DeviceHub : IDisposable
                     }
 
                     var target = MultiGangDevice.TargetOf(device.Did);
-                    if (!subscribed.Add(target))
+
+                    // 事件源只订阅它服务的设备：中枢网关还没拉到设备列表时先跳过，
+                    // 列表到位后由通道自己补订阅，避免把没挂在网关上的设备也纳进来
+                    if (!source.Supports(target) || !subscribed.Add(target))
                     {
                         continue;
                     }

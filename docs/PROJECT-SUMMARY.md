@@ -14,7 +14,7 @@
 
 | 产品线 | 范围 | 落地路径 |
 | --- | --- | --- |
-| **米家设备控制** | 扫码登录、设备目录与控制、场景、定时、耗材、推送、局域网/中枢网关、BLE、CLI/MCP/桌面端形态、托盘/挂件/小爱语音 | `MiHome.Core` → CLI / MCP / Desktop |
+| **米家设备控制** | 扫码登录、设备目录与控制、场景、定时、耗材、推送、中枢网关、局域网 miIO、BLE、CLI/MCP/桌面端形态、托盘/挂件/小爱语音 | `MiHome.Core` → CLI / MCP / Desktop |
 | **设备互联** | 小米互传、妙享桌面、设备互联、跨设备剪贴板（**4 项**，2026-11-04 收敛）；屏幕扩展因驱动层崩溃风险移出；屏幕镜像/键鼠共享整栈移除；平板协同/接续/通知镜像/低电量通知/耳机通话/NFC/相机/SMB 自 2026-11-03 收敛 | `MiHome.Interconnect`（契约）→ `MiHome.Desktop` 的互联分区（界面） |
 
 明确不做：系统工具（清理/驱动/壁纸…）、`onetrack` 埋点、
@@ -86,17 +86,17 @@ MiHome/
 └────────────┬──────────────────────────────────────────┬──────────────────┘
              │                                            │
    ┌─────────▼────────── MiHome.Core（零第三方依赖，仅 BCL）──────────┐      │
-   │ Channels/   通道路由：中枢MQTT → 局域网miIO → 云MQTT → 云HTTP，   │      │
-   │             失败降级 + 60s 冷却 + Pin 固定；事件源独立接口        │      │
-   │ Cloud/      米家云：加密签名链、二维码登录、Token 续期、OAuth、MQTT5 │      │
-   │ Spec/       MIoT-Spec：模型、解析、磁盘缓存、多语言                │      │
-   │ Devices/    设备门面：属性读写校验、miio2miot、型号定制            │      │
-   │ Central/    中枢网关：MIPS 帧、RPC、mDNS、mTLS 证书（ECDSA P-256） │      │
-   │ Local/      局域网 miIO：UDP 报文、AES-128-CBC、分片、发现         │      │
-   │ Scenes/     场景：云端目录 + 本地动作组，本地优先/云端回退          │      │
-   │ Diagnostics/自检：证书 → 发现 → 实连 → 设备列表                    │      │
-   │ Templating/ Jinja 子集引擎（176 模板 × 14 上下文）                 │      │
-   │ Data/       4 个数据表（嵌入资源，见 §6）                          │      │
+   │ Channels/   通道路由：中枢MQTT → 局域网miIO → 云HTTP，失败降级 + 60s    │
+   │             冷却 + Pin 固定；事件源独立接口                        │
+   │ Cloud/      米家云：加密签名链、二维码登录、Token 续期、OAuth、MQTT5 │
+   │ Spec/       MIoT-Spec：模型、解析、磁盘缓存、多语言                │
+   │ Devices/    设备门面：属性读写校验、型号定制                       │
+   │ Central/    中枢网关：MIPS 帧、RPC、mDNS、mTLS 证书（ECDSA P-256） │
+   │ Local/      局域网 miIO：UDP 报文、AES-128-CBC、分片（不做发现）    │
+   │ Scenes/     场景：云端目录 + 本地动作组，本地优先/云端回退          │
+   │ Diagnostics/自检：证书 → 发现 → 实连 → 设备列表                    │
+   │ Templating/ Jinja 子集引擎（176 模板 × 14 上下文）                 │
+   │ Data/       3 个数据表（嵌入资源，见 §6）                          │
    └──────────────────────────────────────────────────────────────────┘      │
                                                                              │
    ┌──────────────────────────────────────────────────────────────────────────▼──┐
@@ -114,16 +114,16 @@ MiHome/
 | --- | --- |
 | **MiHome.Core** | 云加密链（nonce → signed_nonce → RC4 参数加密 → 双级签名）；miIO 报文（key=md5(token)，时钟差校正）；手写 MQTT 5 客户端；MIPS TLV 帧（4B 小端长 + 1B 类型）；模板引擎遵循 Jinja 语义 |
 | **MiHome.Ble** | MiBeacon v2–v5 广播解析（v4/v5 平台 AesCcm、v2/v3 手工 CCM-CTR）；Mi Service GATT 客户端（身份读取 + `IBleGattConnection` 抽象；SDS 认证未实现） |
-| **MiHome.Cli** | 单文件 `CommandLine.cs`：login/list/info/get/set/action/spec/local/discover/watch/central/scene/doctor/miio2miot/customize/translate/mcp |
-| **MiHome.Mcp** | 手写 JSON-RPC 2.0 over stdio；16 个工具；本地优先可选；中枢失败原因缓存 |
+| **MiHome.Cli** | 单文件 `CommandLine.cs`：login/list/info/get/set/action/spec/watch/central/scene/doctor/customize/translate/mcp |
+| **MiHome.Mcp** | 手写 JSON-RPC 2.0 over stdio；15 个工具；本地优先可选；中枢失败原因缓存 |
 | **MiHome.Desktop** | `DeviceHub` 缝合云客户端+路由+规格+场景；规格驱动渲染；趋势曲线（JSONL 采样 + 等宽分桶 + CSV 导出）；自动化规则（属性/定时触发 + 动作链 + Webhook）；托盘（Shell_NotifyIcon）、小爱语音（execute-text-directive/play-text）、本地定时（20s 比对、超 3 分钟不补）、更新检测（GitHub Releases）；多键面板虚拟子设备按 did 后缀 `.sN` → siid 下发（读写走父 did，多路合并一次请求，推送按 siid 扇出）；设备图标走 `productconfig/get_icon` 的 302 `Location` + 本地缓存 |
 | **MiHome.Interconnect** | 4B 大端帧 + UTF-8 JSON（16 MiB 上限）；握手 `system.handshake` v1.0.0；超时按方法类查表（query 15s/command 30s/task 60s）；文件互传按 FileAdapter 实测形状（deviceId 8 位小写 hex、`count/transfers`、`accept`、taskId↔operationId 归一化）；剪贴板开关回读策略 |
 | **MiHome.Desktop（互联分区）** | 5 个互联页（概览〔原互联设备页并入〕/设备互联/文件互传/妙享桌面/跨设备剪贴板）；Fluent 2 令牌；投屏 HWND 嵌入（MiScreenShare.exe → SetParent）；单一 HC 会话（InterconnectSession）；设置页内嵌纯 HC 精简版互联区块。屏幕扩展已移出范围（2026-11-04），屏幕镜像 / 键鼠共享整栈移除 |
 
-### 4.3 测试（tests/MiHome.Tests，550 用例）
+### 4.3 测试（tests/MiHome.Tests，488 用例）
 
 核心原则：**逐字节黄金向量**而非自证对拍。覆盖：Crypto / MiioProtocol / MiotSpec / CloudClient /
-TemplateEngine（2324 断言）/ Miio2Miot / DeviceCustomize / McpServer / ChannelRouter / MiioDiscovery /
+TemplateEngine（2324 断言）/ DeviceCustomize / McpServer / ChannelRouter /
 MqttProtocol / MiOAuth / CloudMqtt / MipsMessage / MipsRpc / MipsDiscovery / MipsCertificate /
 MqttClientPublish / MijiaSceneService / CentralDiagnostics / CentralMqttChannel（进程内假网关端到端）/
 MiBeacon（HA 真实抓包向量）/
@@ -147,8 +147,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 | 米家云 HTTP | 区域主机名（如 `*.io.mi.com`） | 加密链见 §4.2；Token 用 passToken 静默续期 |
 | OAuth 2.0 | `ha.api.io.mi.com/app/v2/ha/oauth/get_token` | `client_id=2882303761520251711`、回调 `homeassistant.local:8123`（小米登记，开发者无法注册）；令牌 70% 折减缓存于 auth.json |
 | 云 MQTT | `{region}-ha.mqtt.io.mi.com:8883` | MQTT 5.0、TLS 严格校验；用户名=client_id、密码=access_token；每设备 3 条订阅（`properties_changed`/`event_occured`（原文少 r）/`state`）；QoS1 订阅、5s 重连补订阅 |
-| 局域网 miIO | UDP `255.255.255.255:54321` / 设备直连 | 32B HELLO；已绑定设备 token 位为 `ff`；报文 21 31 头 + md5 + AES-128-CBC |
-| mDNS 发现 | `224.0.0.251:5353` | `_miio._udp.local`（握手拿 id/token，mDNS 拿名称/型号，互补） |
+| 局域网 miIO | UDP `54321` 设备直连 | 报文 `21 31` 头 + md5 + AES-128-CBC；读 / 写（15 条分片）/ 动作 / `miIO.info`；token 可来自云端设备信息或手动登记，控制阶段不访问云端；不做 UDP/mDNS 设备发现 |
 | 中枢网关 MQTT | mDNS `_miot-central._tcp.local` 发现 | TXT `profile`（Base64 24B：did/group/角色/MQTT 位）；mTLS 客户端证书（云端 `get_central_crt` 签发，`Authorization: Bearer{token}` 无空格）；`_MipsMessage` TLV 帧；主题 `master/proxy/get|rpcReq|getDevList`、通知 `master/appMsg/notify/iot/{did}/...`；关联只靠帧内 ID |
 | BLE | MiBeacon 广播 / Mi Service GATT | v2–v5 加密；GATT 只实现身份读取（SDS 认证未实现） |
 
@@ -209,7 +208,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 | `auth.json` | `%APPDATA%\mihome` | 凭据 + OAuth 扩展字段（明文 token，等同账号权限） |
 | `settings.db` / `logs/desktop-YYYYMMDD.log` | `%LOCALAPPDATA%\MiHome.NET` | Desktop 设置库（EF Core + SQLite）与 Serilog 日志（按天滚动，保留 7 天，单文件 10 MB） |
 | `miot-spec-cache/{urn}.json` | `%LOCALAPPDATA%\mihome` | 规格缓存（带 format/version 校验） |
-| `src/MiHome.Core/Data/*.json`（4 个） | 嵌入资源 | miio2miot_specs（241 型号/706 映射）、device_customizes（677）、translation_languages（9 语言/1793 词条）、custom_templates（16） |
+| `src/MiHome.Core/Data/*.json`（3 个） | 嵌入资源 | device_customizes（677）、translation_languages（9 语言/1793 词条）、custom_templates（16） |
 
 ### 6.5 发布产物中的互联资产
 

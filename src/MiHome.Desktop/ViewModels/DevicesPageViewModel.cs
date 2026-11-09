@@ -110,7 +110,7 @@ public sealed class DeviceTileViewModel : ObservableObject
     /// <summary>开关的可见性（没有开关属性或设备离线时隐藏）。</summary>
     public Visibility ToggleVisibility => HasToggle ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>走的是哪条通道（局域网 / 云），只在详情页显示。</summary>
+    /// <summary>走的是哪条通道（中枢网关 / 云），只在详情页显示。</summary>
     public string? Channel
     {
         get => _channel;

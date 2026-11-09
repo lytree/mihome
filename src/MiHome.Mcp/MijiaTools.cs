@@ -7,7 +7,6 @@ using MiHome.Cloud;
 using MiHome.Cloud.Models;
 using MiHome.Devices;
 using MiHome.Diagnostics;
-using MiHome.Local;
 using MiHome.Scenes;
 using MiHome.Json;
 using MiHome.Spec;
@@ -577,71 +576,6 @@ public static class MijiaTools
                 }.ToJsonString(JsonDefaults.Compact);
             }),
 
-        new("discover_devices",
-            "在局域网内发现米家设备（UDP 握手 54321）与中枢网关（mDNS）。"
-            + "返回 IP、deviceId、型号，以及设备是否在握手中直接回传 token（已绑定账号的设备不回传）。",
-            Schema(
-                ("timeout", "integer", "等待秒数，默认 3"),
-                ("mdns", "boolean", "是否同时用 mDNS 查询设备（_miio._udp.local），默认 false")),
-            async (args, ct) =>
-            {
-                var seconds = Math.Max(1, GetLong(args, "timeout") ?? 3);
-                var timeout = TimeSpan.FromSeconds(seconds);
-                var found = new List<DiscoveredMiioDevice>();
-                found.AddRange(await MiioDiscovery.DiscoverAsync(timeout).ConfigureAwait(false));
-
-                if (GetBool(args, "mdns", false))
-                {
-                    foreach (var device in await MiioDiscovery.DiscoverMdnsAsync(timeout).ConfigureAwait(false))
-                    {
-                        if (found.All(d => d.Address != device.Address))
-                        {
-                            found.Add(device);
-                        }
-                    }
-                }
-
-                var gateways = await MipsDiscovery.DiscoverAsync(timeout, ct).ConfigureAwait(false);
-
-                var devicesJson = new JsonArray();
-                foreach (var device in found)
-                {
-                    devicesJson.Add(new JsonObject
-                    {
-                        ["device_id"] = device.DeviceId == 0
-                            ? null
-                            : device.DeviceId.ToString(CultureInfo.InvariantCulture),
-                        ["address"] = device.Address.ToString(),
-                        ["port"] = device.Port,
-                        ["name"] = device.Name,
-                        ["model"] = device.Model,
-                        ["has_token"] = device.Token is not null,
-                    });
-                }
-
-                var gatewaysJson = new JsonArray();
-                foreach (var gateway in gateways)
-                {
-                    gatewaysJson.Add(new JsonObject
-                    {
-                        ["name"] = gateway.Name,
-                        ["address"] = gateway.Address,
-                        ["port"] = gateway.Port,
-                        ["did"] = gateway.Did,
-                        ["group_id"] = gateway.GroupId,
-                        ["role"] = gateway.Role,
-                        ["suite_mqtt"] = gateway.SuiteMqtt,
-                        ["usable"] = gateway.IsUsable,
-                    });
-                }
-
-                return new JsonObject
-                {
-                    ["devices"] = devicesJson,
-                    ["gateways"] = gatewaysJson,
-                }.ToJsonString(JsonDefaults.Compact);
-            }),
-
         new("get_statistics",
             "获取设备统计数据（如耗电量、使用时长）。key 通常为 siid.piid，"
             + "data_type 可为 stat_hour_v3 / stat_day_v3 / stat_week_v3 / stat_month_v3。",
@@ -842,7 +776,6 @@ public static class MijiaTools
             ChannelKind.CentralMqtt => "中枢网关本地",
             ChannelKind.CloudHttp => "云端",
             ChannelKind.CloudMqtt => "云 MQTT",
-            ChannelKind.LanMiio => "局域网 miIO",
             null => "未知通道",
             _ => result.Channel.ToString(),
         };

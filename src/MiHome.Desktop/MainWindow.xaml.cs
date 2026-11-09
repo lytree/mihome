@@ -11,6 +11,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(6) };
     private Services.WindowChrome? _chrome;
     private bool _allowClose;
+    private bool _hidingToTray;
 
     /// <summary>创建窗口。</summary>
     public MainWindow()
@@ -20,10 +21,10 @@ public sealed partial class MainWindow : Window
         Title = "米家桌面控制台";
         CaptionBar.Title = Title;
 
-        // 自绘标题栏的三枚按钮 → 窗口动作（关闭仍走 AppWindow.Closing 的收托盘逻辑）
+        // 自绘标题栏的三枚按钮 → 窗口动作（关闭走 RequestClose，与系统关闭共用收托盘逻辑）
         CaptionBar.MinimizeRequested += (_, _) => MinimizeWindow();
         CaptionBar.MaximizeRestoreRequested += (_, _) => ToggleMaximize();
-        CaptionBar.CloseRequested += (_, _) => Close();
+        CaptionBar.CloseRequested += (_, _) => RequestClose();
 
         // 标题栏上的登录状态：显示归 CaptionBar，点进去做什么由窗口决定
         CaptionBar.LoginStatusRequested += (_, _) => OpenLoginOrAccount();
@@ -40,6 +41,7 @@ public sealed partial class MainWindow : Window
         {
             SyncWindowState();
             _chrome?.UpdateRegions();
+            HideToTrayIfMinimized();
         };
         Closed += (_, _) =>
         {
@@ -76,25 +78,10 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            if (settings.MinimizeToTray && App.Current.Tray?.IsAvailable == true)
-            {
-                args.Cancel = true;
-                AppWindow.Hide();
-
-                // 第一次收进托盘时说明一次：否则用户以为程序已经退出了
-                if (!settings.TrayHintShown)
-                {
-                    settings.TrayHintShown = true;
-                    Services.SettingsStore.Save(settings);
-                    App.Current.Tray?.ShowBalloon(
-                        "MiHome 仍在运行",
-                        "右键托盘图标可以打开主界面、切换跨设备剪贴板或退出。");
-                }
-            }
-            else
+            args.Cancel = true;
+            if (!TryHideToTray())
             {
                 // 不收托盘时也走统一退出流程：先结束自己拉起的 MiPcContinuity，再真正关窗
-                args.Cancel = true;
                 App.Current.ExitApplication();
             }
         };
@@ -149,6 +136,37 @@ public sealed partial class MainWindow : Window
 
     private void MinimizeWindow() => Presenter?.Minimize();
 
+    /// <summary>
+    /// 标题栏关闭按钮：与系统关闭（Alt+F4 / 窗口菜单）走同一条逻辑。
+    /// <para>
+    /// 不直接调用 <see cref="Window.Close"/>：程序内关闭不保证经过 <c>AppWindow.Closing</c>，
+    /// 绕过它就不会收进托盘，而是直接把窗口关掉。
+    /// </para>
+    /// </summary>
+    private void RequestClose()
+    {
+        if (!_allowClose && TryHideToTray())
+        {
+            return;
+        }
+
+        App.Current.ExitApplication();
+    }
+
+    /// <summary>按设置收进托盘；托盘不可用或用户关掉了「关窗收托盘」时返回 <c>false</c>。</summary>
+    private bool TryHideToTray()
+    {
+        var settings = App.Current.Settings;
+        if (!settings.MinimizeToTray || App.Current.Tray?.IsAvailable != true)
+        {
+            return false;
+        }
+
+        HideToTray();
+        App.Current.ShowTrayHintOnce();
+        return true;
+    }
+
     private void ToggleMaximize()
     {
         if (Presenter is not { } presenter)
@@ -190,8 +208,43 @@ public sealed partial class MainWindow : Window
     /// <summary>从托盘恢复主窗口。</summary>
     public void RestoreFromTray()
     {
+        // 最小化后再收进托盘时窗口仍是 Minimized 状态，直接 Show 不会还原，先把状态收回来
+        if (Presenter is { State: OverlappedPresenterState.Minimized } presenter)
+        {
+            presenter.Restore();
+        }
+
         AppWindow.Show();
         Activate();
+    }
+
+    /// <summary>
+    /// 最小化也收进托盘：设置开着且托盘可用时，点最小化按钮直接把窗口藏到托盘，
+    /// 任务栏上不留一个"点开又消失"的窗口。
+    /// </summary>
+    private void HideToTrayIfMinimized()
+    {
+        if (_hidingToTray || Presenter?.State != OverlappedPresenterState.Minimized)
+        {
+            return;
+        }
+
+        var settings = App.Current.Settings;
+        if (!settings.MinimizeToTrayOnMinimize || App.Current.Tray?.IsAvailable != true)
+        {
+            return;
+        }
+
+        _hidingToTray = true;
+        try
+        {
+            AppWindow.Hide();
+            App.Current.ShowTrayHintOnce();
+        }
+        finally
+        {
+            _hidingToTray = false;
+        }
     }
 
     /// <summary>允许真正关闭窗口（托盘菜单的退出走这里）。</summary>

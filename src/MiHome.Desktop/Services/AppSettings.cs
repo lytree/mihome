@@ -34,6 +34,16 @@ public sealed class ScheduleRule
         => TimeOnly.TryParse(Time, out var parsed) ? parsed : null;
 }
 
+/// <summary>手动登记的局域网设备：云端拿不到 token 时用 IP + token 直连 miIO。</summary>
+public sealed class LanDeviceCredential
+{
+    /// <summary>设备局域网地址（IPv4 或主机名）。</summary>
+    public string Host { get; set; } = string.Empty;
+
+    /// <summary>32 位十六进制 token。</summary>
+    public string Token { get; set; } = string.Empty;
+}
+
 /// <summary>应用设置（存在 <c>%LOCALAPPDATA%\MiHome.NET\settings.db</c> 的 <c>app_settings</c> 表里）。</summary>
 public sealed class AppSettings
 {
@@ -49,8 +59,14 @@ public sealed class AppSettings
     /// <summary>后台刷新秒数，0 表示关闭自动刷新。</summary>
     public int RefreshSeconds { get; set; } = 60;
 
-    /// <summary>启用局域网 miIO 通道（更快，但要求设备与电脑同网段且 token 有效）。</summary>
+    /// <summary>启用局域网 miIO 通道（采样/控制更快，要求设备与电脑同网段）。</summary>
     public bool EnableLan { get; set; } = true;
+
+    /// <summary>
+    /// 手动登记的局域网设备（did → IP + token）。
+    /// 云端设备信息里没有 localip/token 时用这里补，运行时不再依赖云端。
+    /// </summary>
+    public Dictionary<string, LanDeviceCredential> ManualLanDevices { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>启用云 MQTT 推送（需要先执行过 <c>mihome login --oauth</c>）。</summary>
     public bool EnablePush { get; set; } = true;
@@ -117,6 +133,12 @@ public sealed class AppSettings
 
     /// <summary>关闭窗口时最小化到托盘而不是退出。</summary>
     public bool MinimizeToTray { get; set; } = true;
+
+    /// <summary>点最小化按钮时也收进托盘（而不是留在任务栏）。</summary>
+    public bool MinimizeToTrayOnMinimize { get; set; } = true;
+
+    /// <summary>启动时直接以托盘图标后台运行，不弹主窗口（未登录时仍会正常显示登录框）。</summary>
+    public bool StartMinimizedToTray { get; set; }
 
     /// <summary>是否已经提示过「关窗后程序仍在托盘运行」（只提示一次，避免每次关窗都弹）。</summary>
     public bool TrayHintShown { get; set; }

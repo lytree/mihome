@@ -34,6 +34,23 @@ public sealed partial class SettingsPage : Page
         ThemeButtons.SelectedIndex = ViewModel.ThemeIndex;
         await ViewModel.LoadDevicesAsync();
         ViewModel.ReloadCustomNames();
+        ViewModel.ReloadManualLanDevices();
+    }
+
+    private void OnAddLanDeviceClick(object sender, RoutedEventArgs e) => ViewModel.AddManualLanDevice();
+
+    private void OnRemoveLanDeviceClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string did })
+        {
+            return;
+        }
+
+        var entry = ViewModel.ManualLanDevices.FirstOrDefault(item => item.Did == did);
+        if (entry is not null)
+        {
+            ViewModel.RemoveManualLanDevice(entry);
+        }
     }
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)

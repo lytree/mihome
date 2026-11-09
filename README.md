@@ -7,17 +7,15 @@
 
 - **米家云 API**：二维码登录、Token 静默续期、家庭/设备/场景/耗材、属性读写、动作、统计、小爱音箱
 - **MIoT-Spec**：规格模型、解析、磁盘缓存、参数本地校验、多语言
-- **局域网 miIO**：UDP 握手、AES-128-CBC、报文封装、分片、重试
-- **通道路由**：云 HTTP 与局域网 miIO 统一抽象，按设备自动选路、失败逐级降级
+- **局域网 miIO**：UDP 54321 直连的读属性 / 写属性（分片）/ 执行动作 / `miIO.info`，运行时不需要云端
+- **通道路由**：中枢网关 MQTT → 局域网 miIO → 云 HTTP 统一抽象，按设备自动选路、失败逐级降级
 - **云 MQTT 推送**：OAuth2 授权 + 手写 MQTT 5 客户端，属性变化/事件/上下线改为推送，不再轮询
 - **中枢网关本地 MQTT**：mDNS 发现 + mTLS 证书 + `_MipsMessage` 帧，断网也能控制与收事件
 - **场景本地执行**：米家手动场景在中枢网关本地按动作组执行，失败自动回退云端
-- **设备发现**：UDP 广播握手 + mDNS（`_miio._udp.local`），不必事先知道设备 IP
-- **老设备适配**：把只有 miIO 属性的老设备映射成 MIoT 语义（241 个型号 / 706 条映射）
 - **型号定制**：677 条型号级差异（属性隐藏、类型覆盖、轮询间隔等）
 - **模板引擎**：数据表里的表达式模板需要一个 Jinja 子集解释器
-- **本地自检**：`mihome doctor` 一次看清凭据 / 规格缓存 / 局域网 / 中枢网关哪里不通
-- **MCP Server**：16 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
+- **本地自检**：`mihome doctor` 一次看清凭据 / 规格缓存 / 中枢网关哪里不通
+- **MCP Server**：15 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
 - **桌面端**（`MiHome.Desktop`）：**WinUI 3** 原生窗口，扫码登录、按房间浏览设备、卡片直接开关、
@@ -36,12 +34,12 @@ MiHome.sln
 │  ├─ Cloud/              米家云：加密签名、二维码登录、Token 刷新、属性/动作/场景/统计
 │  │  └─ Mqtt/            MQTT 5 报文编解码与极简客户端（TLS、订阅、心跳）
 │  ├─ Spec/               MIoT-Spec：规格模型、解析、缓存、多语言翻译
-│  ├─ Devices/            设备门面：属性读写校验、miio2miot 适配、型号定制
+│  ├─ Devices/            设备门面：属性读写校验、型号定制
 │  ├─ Central/            中枢网关：MIPS 帧编解码、RPC 载荷、mDNS 发现、mTLS 证书
 │  ├─ Channels/           通道路由 + 事件源：统一调用面、优先级、自动降级、云/本地推送
 │  ├─ Scenes/             场景服务：云端目录 + 本地动作组合并、本地优先与云端回退
 │  ├─ Diagnostics/        中枢网关自检：证书 → 发现 → 实连 → 设备列表，给出下一步建议
-│  ├─ Local/              局域网 miIO：UDP 报文、AES 加解密、分片、设备发现
+│  ├─ Local/              局域网 miIO：UDP 报文、AES 加解密、分片
 │  ├─ Templating/         Jinja 模板子集引擎
 │  ├─ Data/               领域数据表（嵌入资源）
 │  └─ Json/               JSON 助手
@@ -50,7 +48,7 @@ MiHome.sln
 ├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Interconnect 互联 RPC 契约层：帧编解码、JSON-RPC 服务端/客户端、文件互传编解码、原生宿主定位与接入、投屏窗口选择（零依赖、跨平台，只对接 HyperConnect）
 ├─ src/MiHome.Desktop     桌面端：WinUI 3 单窗口承载两条产品线 —— 设备控制 + 设备互联分区（不进 sln，Windows 专用，见 1.4 / 1.5）
-├─ tests/MiHome.Tests     xUnit 测试（550 个用例）
+├─ tests/MiHome.Tests     xUnit 测试（488 个用例）
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
 ├─ build/build.cs         本地构建脚本（Cake.Sdk 单文件，需要 .NET 10 SDK）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
@@ -58,7 +56,7 @@ MiHome.sln
 
 ```bash
 dotnet build            # 构建全部项目
-dotnet test             # 550 个用例
+dotnet test             # 488 个用例
 
 # 同样的流程也可以走 build/build.cs（Cake.Sdk 单文件脚本，需要 .NET 10 SDK，
 # 且必须在仓库根目录执行——file-based app 没有 RunWorkingDirectory）
@@ -98,20 +96,6 @@ dotnet run --project src/MiHome.Cli -- action --device 扫地机 --action start-
 # 查看 MIoT-Spec
 dotnet run --project src/MiHome.Cli -- spec "urn:miot-spec-v2:device:light:0000A001:yeelink-lamp4:1"
 
-# 局域网直连（不经云，需要设备 IP + token）
-dotnet run --project src/MiHome.Cli -- local info --host 192.168.1.50 --token 00112233445566778899aabbccddeeff
-dotnet run --project src/MiHome.Cli -- local get  --host 192.168.1.50 --token <token> --did 123456 --siid 2 --piid 1
-
-# 发现局域网内的设备（默认广播握手，--mdns 同时查询 _miio._udp.local）
-dotnet run --project src/MiHome.Cli -- discover --timeout 5
-
-# 读写时优先走局域网（IP 与 token 自动从云端设备信息取），失败自动降级到云端
-dotnet run --project src/MiHome.Cli -- get --device 台灯 --prop on --lan
-
-# 云 MQTT 推送：先做一次 OAuth2 授权（打印链接，把回调地址粘回来），再订阅设备事件
-dotnet run --project src/MiHome.Cli -- login --oauth
-dotnet run --project src/MiHome.Cli -- watch --device 台灯 --seconds 60
-
 # 中枢网关本地控制：发现网关 → 申请客户端证书 → 读设备列表 → 本地读写
 dotnet run --project src/MiHome.Cli -- central discover --timeout 5
 dotnet run --project src/MiHome.Cli -- central cert            # 用 CSR 向云端换证书（需先 login --oauth）
@@ -125,13 +109,11 @@ dotnet run --project src/MiHome.Cli -- watch --central --seconds 60
 dotnet run --project src/MiHome.Cli -- central actions           # 只看网关本地保存的动作组
 dotnet run --project src/MiHome.Cli -- central run <场景id>      # 只走本地，不回退
 
-# 一通百通的自检：凭据 / 规格缓存 / 局域网 / 中枢网关
+# 一通百通的自检：凭据 / 规格缓存 / 中枢网关
 dotnet run --project src/MiHome.Cli -- doctor
 dotnet run --project src/MiHome.Cli -- doctor --online           # 真的发请求、真的连网关
 
-# 老设备适配规则 / 型号定制 / 翻译
-dotnet run --project src/MiHome.Cli -- miio2miot --model 090615.switch.xswitch02
-dotnet run --project src/MiHome.Cli -- miio2miot --model chuangmi.plug.v1 --prop prop.2.1
+# 型号定制 / 翻译
 dotnet run --project src/MiHome.Cli -- customize --model yeelink.light.color1
 dotnet run --project src/MiHome.Cli -- translate off --lang zh
 
@@ -139,7 +121,7 @@ dotnet run --project src/MiHome.Cli -- translate off --lang zh
 dotnet run --project src/MiHome.Mcp
 ```
 
-`--json` 可用于 `list`、`spec`、`info`、`get`、`stats`、`miio2miot`、`customize`，便于脚本消费。
+`--json` 可用于 `list`、`spec`、`info`、`get`、`stats`、`customize`，便于脚本消费。
 
 凭据默认落在 `%APPDATA%\mihome\auth.json`（非 Windows 为 `~/.config/mihome/auth.json`），
 可用 `-p <path>` 指定；MCP Server 用 `--auth <path>` 或环境变量 `MIHOME_AUTH_FILE` 指定。
@@ -174,22 +156,28 @@ await lamp.RunActionAsync("toggle");
 var snapshot = await lamp.GetAllAsync(new[] { "on", "brightness", "color_temperature" });
 ```
 
-通道路由：局域网优先，云端兜底（`--lan` 对应的库用法）：
+通道路由：中枢网关本地优先，其次局域网直连，云端兜底：
 
 ```csharp
+using MiHome.Central;
 using MiHome.Channels;
 
-// 从云端设备信息里自动取 localip 与 token；没有 IP 的设备会被跳过
+// 中枢网关：先拉一次设备列表，只有挂在这台网关下的设备才会被本地通道接管
+await using var central = new CentralMqttChannel(new CentralMipsOptions { Uid = "123456" });
+await central.RefreshDeviceListAsync();
+
+// 局域网 miIO：IP 与 token 可以从云端设备信息取，也可以手动 Add(did, ip, token)
 var lan = new LanMiioChannel();
-lan.AddRange(await api.GetDevicesListAsync(), log: Console.WriteLine);
+lan.AddRange(await api.GetDevicesListAsync());
 
 var router = new MiChannelRouter()
-    .Add(lan)                          // 优先级 1：局域网 miIO
-    .Add(new CloudHttpChannel(api));   // 优先级 2：米家云 HTTP
+    .Add(central)                      // 优先级 0：中枢网关本地 MQTT
+    .Add(lan)                          // 优先级 1：局域网 miIO（仅 IP 设备）
+    .Add(new CloudHttpChannel(api));   // 兜底：米家云 HTTP
 
 lamp.WithRouter(router);
-await lamp.GetAsync("on");             // 走局域网；设备离线时自动切到云端并冷却 60s
-Console.WriteLine(router.LastChannel(lamp.Did));   // LanMiio 或 CloudHttp
+await lamp.GetAsync("on");             // 本地优先；都不可用时切到云端并冷却 60s
+Console.WriteLine(router.LastChannel(lamp.Did));   // CentralMqtt / LanMiio / CloudHttp
 ```
 
 订阅推送（需要先 `login --oauth`）：属性变化、事件、上下线都从云 MQTT 来：
@@ -210,15 +198,7 @@ using var subscription = events!.Subscribe(new CallbackObserver<DeviceEvent>(e =
 await Task.Delay(TimeSpan.FromMinutes(5));       // 期间属性变化会即时到达
 ```
 
-也可以手动固定某条通道（`router.Pin(did, ChannelKind.CloudHttp)`），或只关心发现结果：
-```csharp
-using MiHome.Local;
-
-foreach (var device in await MiioDiscovery.DiscoverAsync(TimeSpan.FromSeconds(5)))
-{
-    Console.WriteLine($"{device.Address}:{device.Port} id={device.DeviceId} token={device.Token ?? "已绑定"}");
-}
-```
+也可以手动固定某条通道（`router.Pin(did, ChannelKind.CloudHttp)`），强制某个设备走云端或网关。
 
 场景：本地优先执行，失败自动回退云端（需要先 `central cert` 申请网关证书）：
 
@@ -240,31 +220,6 @@ foreach (var scene in await scenes.ListAsync())
 
 var result = await scenes.RunAsync("回家");          // 名称或 id 都行
 Console.WriteLine($"{result.Success} via {result.Channel}");   // CentralMqtt / CloudHttp
-```
-
-老 miIO 设备（只有 miIO 属性、没有 miot-spec 属性）走 `Miio2Miot`：
-
-```csharp
-using MiHome.Devices;
-using MiHome.Local;
-
-// 1) 按型号拿适配规则（内部已处理别名与 extend_model 继承）
-var adapter = Miio2Miot.FromModel("chuangmi.plug.v1", spec);
-
-// 2) 用局域网 miIO 通道读原始属性
-var transport = new MiioClientTransport(new MiioClient(host, token));
-var values = await adapter.ReadMiioPropsAsync(transport);
-// values: { on: "on", temperature: 32, usb_on: "off", wifi_led: "on" }
-
-// 3) 映射成 miot 属性（onoff / dict / value_ratio / template 全部生效）
-foreach (var prop in adapter.MapProperties(new[] { "prop.2.1", "prop.2.101" }))
-{
-    Console.WriteLine($"{prop.Siid}.{prop.Piid} = {prop.Value}");
-}
-
-// 4) 写属性：自动拼出 miIO 命令（含 set_template 返回的 {"method": ...}）
-var result = await adapter.SetPropertyAsync(transport, 2, 1, true);
-// 实际发出：set_on [1]
 ```
 
 型号定制与翻译：
@@ -293,15 +248,14 @@ Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自�
 }
 ```
 
-16 个工具：`list_homes`、`list_devices`、`list_scenes`、`list_consumables`、`get_device_spec`、
+15 个工具：`list_homes`、`list_devices`、`list_scenes`、`list_consumables`、`get_device_spec`、
 `get_device_properties`、`set_device_property`、`run_device_action`、`run_scene`、`get_local_status`、
-`discover_devices`、`get_statistics`、`run_speaker_command`、`speaker_play`、`login`、`login_status`。
+`get_statistics`、`run_speaker_command`、`speaker_play`、`login`、`login_status`。
 
 本地能力相关：
 
 - `get_local_status`：中枢网关自检（证书 → mDNS → 实连 → 设备列表），返回 `usable` 与一句 `summary`，
   回答「能不能断网控制」之前先调它；`probe=false` 只看本地状态不连网关
-- `discover_devices`：局域网 UDP 握手 + 中枢网关 mDNS，返回 IP / deviceId / 型号 / 是否回传 token
 - `run_scene` 的 `mode`：`auto`（默认，本地优先、失败回退）/ `local`（只走网关，断网可用）/ `cloud`
 - `get_device_properties`、`set_device_property`、`run_device_action` 的 `local=true`：
   优先走中枢网关本地，设备不在网关直连列表（BLE/Zigbee 子设备）时自动落到云端
@@ -351,7 +305,7 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.3.0
 | **系统托盘** | Win32 `Shell_NotifyIcon` + 隐藏顶层消息窗口；左键 / 双击回主窗口，右键菜单按当前状态现算：打开（或隐藏）主界面、设备、场景、设置、跨设备剪贴板勾选开关、定时规则数、退出；关窗可收进托盘（首次会提示一次「程序仍在运行」），Explorer 重启后自动恢复图标。退出走统一流程：摘托盘 → 停本机定时器 → 关窗口 → 回收互联会话与自拉起的原生宿主 → 落日志退出 |
 | **桌面挂件** | 独立置顶窗口，显示自选设备与场景；可调内容不透明度、可收起为细条；设备清单在挂件内点「选择设备」维护 |
 | **小爱语音** | 导航里的「小爱语音」：选择账号里在线的音箱，发送自然语言指令（`execute-text-directive`）或朗读文本（`play-text`），指令可静默执行 |
-| **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、界面缩放（50%–200%）、托盘与挂件、开机自启动（HKCU Run）、隐藏离线或无规格设备、场景入口开关、默认房间与房间排序、刷新间隔、局域网与云推送开关、定时开关规则、历史采样（开关 / 间隔 / 保留天数）、自定义名称管理、检查更新、退出登录、数据目录 |
+| **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、界面缩放（50%–200%）、托盘与挂件、开机自启动（HKCU Run）、隐藏离线或无规格设备、场景入口开关、默认房间与房间排序、刷新间隔、局域网与云推送开关、局域网 IP/token 手动登记、定时开关规则、历史采样（开关 / 间隔 / 保留天数）、自定义名称管理、检查更新、退出登录、数据目录 |
 
 **几个实现取舍**
 
@@ -507,15 +461,6 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 4. 对密文参数再签名 → `signature`，附带 `ssecurity`、`_nonce`
 5. 响应若是 gzip 流则先解压（按魔数 `1F 8B` 判断）
 
-**miIO 报文**
-
-```
-21 31 | length(2) | 00000000 | deviceId(4) | timestamp(4) | md5(16) | AES-128-CBC(payload)
-                                        key = md5(token), iv = md5(key ‖ token)
-```
-
-时间戳取 `本地时间 - (握手时设备时间与本地时间之差)`，避免设备时钟漂移导致消息被拒。
-
 **模板引擎**：数据表里出现 176 个不同的表达式模板，涉及
 `{{ }}`、`{% set %}`、`int/default/round/string/max/from_json/regex_replace` 等过滤器、
 三元链、`in`、切片（`ids[0:1]`、`'000'~value[-3:]`）、字典字面量、方法调用（`.split`/`.get`）。
@@ -538,13 +483,20 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 - 失败通道按设备进入冷却（默认 60s），冷却期内优先其它通道；全部冷却时仍按序重试，避免永久不可用
 - 读写按 did 分组选路，结果按请求顺序返回；`GetAllAsync` 的批量语义保持不变
 
-**设备发现**
+**局域网 miIO（运行时不需要云端）**
 
-- 广播握手：向 `255.255.255.255:54321` 与各网卡定向广播地址发送 32 字节 HELLO，
-  响应头给出 deviceId 与设备时钟；已绑定账号的设备把 token 位置填 `ff`，token 必须从云端取
-- mDNS：向 `224.0.0.251:5353` 查询 `_miio._udp.local`，解析 PTR/SRV/TXT/A（含 DNS 名称压缩指针），
-  得到实例名、端口与型号
-- 两者互补：握手拿 deviceId 与（未绑定设备的）token，mDNS 拿名称与型号
+| 能力 | miIO 方法 | 说明 |
+| --- | --- | --- |
+| 读属性 | `get_properties` | 支持批量，按请求顺序返回 |
+| 写属性 | `set_properties` | 超过 15 条自动分片 |
+| 执行动作 | `action` | 入参是 `in: [...]`，与云端 `/miotspec/action` 同形 |
+| 设备信息 / 校验 token | `miIO.info` | 返回 deviceId、固件、MAC 等 |
+
+- 认证：`token` 派生 key/iv，AES-128-CBC 加密 + MD5 校验；报文 `21 31 | length | 00000000 | deviceId | timestamp | md5 | payload`
+- **token 来源可以完全脱离云端**：桌面端优先用云端设备信息里的 `localip`/`token`；拿不到时在设置 →「控制通道」手动登记 did + IP + token，控制阶段不再访问云端
+- 时间戳取「本地时间 − 握手得到的设备时间差」，避免设备时钟漂移导致消息被拒
+- 适用面：只有带 IP 的 Wi-Fi 设备；Zigbee/BLE 子设备没有 IP，走中枢网关
+- 不包含（2026-11-09 移除）：UDP 广播 / `_miio._udp.local` 设备发现、`miio2miot` 私有属性映射、`mihome local/discover` 命令
 
 **云 MQTT 推送**
 
@@ -614,11 +566,10 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 
 ## 3. 数据表
 
-`src/MiHome.Core/Data/` 下 4 个 JSON 以嵌入资源打包，随程序集一起分发：
+`src/MiHome.Core/Data/` 下 3 个 JSON 以嵌入资源打包，随程序集一起分发：
 
 | 文件 | 内容 |
 | --- | --- |
-| `miio2miot_specs.json` | 241 个型号（102 个别名、53 个继承）、706 条属性映射 |
 | `device_customizes.json` | 677 条型号定制 |
 | `translation_languages.json` | 9 种语言、1793 条词条 |
 | `custom_templates.json` | 16 个具名模板 |
@@ -652,7 +603,7 @@ dotnet run tools/MiHomeDataGen.cs -- verify
 dotnet test
 ```
 
-**550 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
+**488 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
 
 - `CryptoTests`：`signed_nonce`、签名、5 个加密参数（含顺序）、RC4 密文、gzip 响应解密
 - `MiioProtocolTests`：完整报文字节 hex 比对，另含往返、越界、坏 token 用例
@@ -661,15 +612,11 @@ dotnet test
   `prop/get`、错误码、家庭列表，以及「设备列表 → 规格加载 → 读属性 → 写属性 → 本地校验失败」全链路
 - `TemplateEngineTests`：全部 176 个模板 × 14 组上下文（**2324 个断言**），
   逐条比对字符串输出与原生返回值（含 277 次预期异常的类型）
-- `Miio2MiotTests`：别名解析、`extend_model` 合并、`onoff` 双向转换、`set_template` 生成 `{"method": ...}`、
-  `set_callback` 回写 props、`ignore_result`、`miio_commands` 取值
 - `DeviceCustomizeTests`：通配优先级（`*` → `*.light.*` → `yeelink.light.*`）、逗号列表拆分、翻译与枚举展开
 - `McpServerTests`：`initialize`/`tools/list`/`tools/call` 往返、未知方法/未知工具、通知无响应、
   工具内部异常走 `isError` 内容、未登录时的报错文案
-- `ChannelRouterTests`：优先级排序、局域网→云端降级、冷却期内跳过、冷却过期后重试、
-  业务错误不降级、`Pin` 覆盖优先级、无通道可用的报错、多设备请求顺序、从设备信息读 localip/token
-- `MiioDiscoveryTests`：mDNS 查询报文逐字节、握手响应解析（未绑定带 token / 已绑定为 `ff`）、
-  mDNS 响应解析（压缩指针、TXT 型号、无 A 记录时的兜底解析）
+- `ChannelRouterTests`：优先级排序、本地→云端降级、冷却期内跳过、冷却过期后重试、
+  业务错误不降级、`Pin` 覆盖优先级、无通道可用的报错、多设备请求顺序
 - `MqttProtocolTests`：CONNECT/SUBSCRIBE/PUBLISH 报文**逐字节 hex 比对**、变长整数的 8 个边界值、
   超长变长整数被拒、CONNACK/SUBACK 解析
 - `MiOAuthTests`：授权链接参数、回调地址里 `code` 的提取（完整 URL / URL 编码 / 裸码 / 非法输入）、
@@ -767,7 +714,8 @@ git push origin v0.3.0
   `artifacts/publish/bin/mihome-windows-<版本>-x64-bin/`，根目录只留
   `mihome-desktop.exe` + WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`）+ `LICENSE`、
   `README-WINDOWS.txt`，其余 dll 与 `native-interconnect/` 进 `bin/`；启动器内嵌路径由
-  `build/AppHostPatcher.cs` 改写成 `bin\mihome-desktop.dll`，构建时会校验改写结果、根目录条目，
+  `build/build.cs` 的 `PatchAppHost` 直接改写成 `bin\mihome-desktop.dll`（2026-11-09 起原
+  `build/AppHostPatcher.cs` 已并入 `build.cs`，不再起子进程），构建时会校验改写结果、根目录条目，
   并拒绝根目录出现任何 `.cmd` / `.ps1` 中转脚本；产物同名 `.zip`，Release 上直接复用这一个 zip。
 - 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
   互联 / 投屏需要另行安装**小米互联服务（HyperConnect）**；缺失时**不回退进程内 Mock**，
@@ -789,12 +737,11 @@ dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
 
 | 项 | 说明 |
 | --- | --- |
-| 实体层 | 不提供 Entity/Coordinator 抽象。要做面板或自动化，直接消费 `MiotSpec` + `MijiaDevice` + `Miio2Miot` |
+| 实体层 | 不提供 Entity/Coordinator 抽象。要做面板或自动化，直接消费 `MiotSpec` + `MijiaDevice` |
 | 零第三方依赖 | `MiHome.Core` 只用 BCL。QR 图片渲染在 CLI 层用 QRCoder，不进核心库 |
 | 模板覆盖范围 | 只实现数据表实际用到的子集。未实现的过滤器会抛 `No filter named ...`，不会静默算错 |
 | 位运算 | 数据表未使用 `&`/`\|`/`^`/`<<`（`\|` 只作过滤器），故未实现；自定义模板请改用函数形式 |
 | 浮点步长校验 | 用 `(value-min)/step` 是否接近整数判断，避免 `0.5`、步长 `0.1` 这类合法值被误杀 |
-| 错误响应 | 区分 `SendAsync`（返回原始响应，含 error）与 `SendForResultAsync`（抛 `MiioException`），便于定位问题 |
 | 中枢网关密钥 | 官方用 Ed25519，.NET 无法加载该私钥（TLS 栈限制），改用 ECDSA P-256。宁可偏离算法也不引入 BouncyCastle 或自写 TLS；若网关不接受 P-256，本地通道会如实报错并降级到云 |
 | 场景执行结果 | 不抛异常而返回 `Success`/`Channel`/`Message`：批量执行场景时不该被一个失败打断；只有「输入本身有歧义」（同名场景）才抛异常 |
 | 场景本地判定 | 只比对 id，不解析场景内容。网关存的是 id 列表，云端存的是 id+名称，两边靠 id 对齐，避免复制一份场景编排逻辑 |
@@ -803,7 +750,7 @@ dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
 | BLE 覆盖范围 | 广播链路（MiBeacon 全量解析 + v2–v5 解密）是 BLE 设备的主要数据来源，全量实现并用真实抓包做黄金向量；GATT 控制链路只实现 Mi Service 的身份读取与平台抽象（`IBleGattConnection`），标准认证（SDS）涉及 ECDH 协商未实现——没有认证的 GATT 读写会被固件拒绝，宁缺毋滥 |
 | 本地通道失败缓存 | MCP 侧记住上次失败原因：没证书时立刻返回「未配置」，不让每个工具都白等一次连接超时；诊断类工具每次都重新实测，避免修好证书后仍被缓存挡住 |
 | 设备列表变更 | `devListChange` 载荷是 did 列表而非完整设备表，收到后按 did 再查一次（带 `filter`）。「请求了但没返回」才判移除，网关忽略 filter 时不会误删 |
-| 日志 | 用 `MiioClient.Log` 回调，库本身不依赖任何日志框架 |
+| 日志 | 通道通过 `Log` 回调输出（如 `CentralMqttChannel.Log`），库本身不依赖任何日志框架 |
 | MCP 传输 | 只实现 stdio；HTTP/SSE 传输未实现 |
 
 ---
@@ -820,7 +767,7 @@ dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
 技术与数据来源：
 
 - [al-one/hass-xiaomi-miot](https://github.com/al-one/hass-xiaomi-miot)（Apache-2.0）：MIoT-Spec 模型、
-  miIO 协议、miio2miot 适配规则、型号定制与翻译数据
+  型号定制与翻译数据
 - [Do1e/mijia-api](https://github.com/Do1e/mijia-api)（GPL-3.0）：米家云 API、加密签名、设备门面与
   MCP 工具定义
 - [AlexxIT/XiaomiGateway3](https://github.com/AlexxIT/XiaomiGateway3)：miIO 报文的原始实现

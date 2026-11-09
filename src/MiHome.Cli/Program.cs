@@ -14,7 +14,6 @@ using MiHome.Diagnostics;
 using MiHome.Mcp;
 using MiHome.Mcp.Logging;
 using MiHome.Json;
-using MiHome.Local;
 using MiHome.Scenes;
 using MiHome.Spec;
 using QRCoder;
@@ -70,7 +69,6 @@ namespace MiHome.Cli
           mihome set   --device <名称|did> --prop <属性> --value <值> [--delay <ms>]
           mihome action --device <名称|did> --action <动作> [--value <JSON 数组>]
           mihome stats --device <名称|did> --key <siid.piid> [--type stat_day_v3] [--limit 30] [--days 30]
-          mihome discover [--timeout 5] [--mdns] [--json]                      局域网发现设备
           mihome watch --device <名称|did> [--seconds 60] [--json]             订阅属性变化/事件（云 MQTT）
           mihome watch --central [--device <名称|did>] [--seconds 60]          订阅本地推送（中枢网关 MQTT）
           mihome scene list [--home-id <id>] [--central] [--json]              列出场景并标注能否本地执行
@@ -80,12 +78,7 @@ namespace MiHome.Cli
           mihome central devlist [--host <ip>] [--port 8883] [--json]           经中枢网关读取设备列表
           mihome central actions [--json]                                      列出网关本地保存的场景（动作组）
           mihome central run <场景id|场景名> [--home-id <id>]                    本地执行场景（不走云端）
-          mihome doctor [--timeout 2] [--online] [--no-central] [--json]       连通性自检（凭据/缓存/局域网/网关）
-          mihome local info   --host <ip> --token <hex>
-          mihome local get    --host <ip> --token <hex> --did <did> --siid 2 --piid 1
-          mihome local set    --host <ip> --token <hex> --did <did> --siid 2 --piid 1 --value true
-          mihome local action --host <ip> --token <hex> --did <did> --siid 2 --aiid 1 [--value <JSON>]
-          mihome miio2miot --model <型号> [--prop prop.2.1]                    查看 miIO→MIoT 适配规则
+          mihome doctor [--timeout 2] [--online] [--no-central] [--json]       连通性自检（凭据/缓存/中枢网关）
           mihome customize --model <型号> [--json]                             查看型号定制（DEVICE_CUSTOMIZES）
           mihome translate <文本> [--lang zh] [--service <服务>] [--prop <属性>] 查看多语言翻译
           mihome mcp [--auth-path <auth.json>]                                 以 MCP stdio 服务器运行
@@ -94,8 +87,6 @@ namespace MiHome.Cli
           -p, --auth-path <path>   凭据文件（默认 %APPDATA%\mihome\auth.json）
           --json                   以 JSON 输出
           --delay <ms>             读写间隔，默认 500（0 表示不等待）
-          --lan                    get/set/action/info 优先走局域网 miIO，失败自动降级到云端
-          --mdns                   discover 时同时用 mDNS 查询（_miio._udp.local）
           --central                get/set/action/info/watch/scene 优先走中枢网关本地 MQTT（需先 central cert）
           --insecure               跳过中枢网关的服务器证书校验（仅调试）
           -V, --version            显示版本
@@ -151,8 +142,6 @@ namespace MiHome.Cli
                     return await ActionAsync(cli);
                 case "stats":
                     return await StatsAsync(cli);
-                case "discover":
-                    return await DiscoverAsync(cli);
                 case "doctor":
                     return await DoctorAsync(cli);
                 case "central":
@@ -161,10 +150,6 @@ namespace MiHome.Cli
                     return await WatchAsync(cli);
                 case "scene":
                     return await SceneAsync(cli);
-                case "local":
-                    return await LocalAsync(cli);
-                case "miio2miot":
-                    return Miio2MiotCommand(cli);
                 case "customize":
                     return CustomizeCommand(cli);
                 case "translate":
@@ -515,94 +500,6 @@ namespace MiHome.Cli
             WriteTable(
                 new[] { "时间", "值" },
                 items.Select(i => new[] { i.Timestamp.LocalDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), i.Value ?? string.Empty }));
-            return 0;
-        }
-
-        private static int Miio2MiotCommand(CommandLine cli)
-        {
-            var model = cli.Require("model");
-            var config = Miio2MiotRegistry.Get(model);
-            if (config is null)
-            {
-                Console.Error.WriteLine($"✗ 型号 {model} 没有 miio2miot 适配规则");
-                return 1;
-            }
-
-            var adapter = new Miio2Miot(config);
-
-            if (cli.Get("prop") is { } propKey)
-            {
-                if (!config.Specs.TryGetValue(propKey, out var spec))
-                {
-                    Console.Error.WriteLine($"✗ {model} 里没有 {propKey}");
-                    return 1;
-                }
-
-                WriteJson(new
-                {
-                    model,
-                    key = propKey,
-                    prop = spec.Prop,
-                    setter = spec.Setter ?? (spec.SetterFromProp ? $"set_{spec.Prop}" : null),
-                    format = spec.Format,
-                    template = spec.Template,
-                    set_template = spec.SetTemplate,
-                    dict = spec.Dict,
-                    value_ratio = spec.ValueRatio,
-                    set_callback = spec.CallbackParamIndex,
-                });
-                return 0;
-            }
-
-            if (cli.Has("json"))
-            {
-                WriteJson(new
-                {
-                    model,
-                    extend_model = config.ExtendModel,
-                    without_props = config.WithoutProps,
-                    ignore_result = config.IgnoreResult,
-                    chunk_properties = config.ChunkProperties,
-                    miio_props = adapter.MiioProps,
-                    miio_template = config.MiioTemplate,
-                    entity_attrs = config.EntityAttrs.Count > 0 ? config.EntityAttrs : config.EntityAttrMap.Keys,
-                    commands = config.Commands.Select(c => new
-                    {
-                        method = c.Method,
-                        @params = c.Params,
-                        values = c.Values,
-                        template = c.Template,
-                        delay = c.Delay,
-                    }),
-                    miio_specs = config.Specs.ToDictionary(
-                        kv => kv.Key,
-                        kv => new
-                        {
-                            prop = kv.Value.Prop,
-                            setter = kv.Value.Setter ?? (kv.Value.SetterFromProp ? $"set_{kv.Value.Prop}" : null),
-                            format = kv.Value.Format,
-                        }),
-                });
-                return 0;
-            }
-
-            Console.WriteLine($"型号：{model}");
-            if (config.ExtendModel is { } parent)
-            {
-                Console.WriteLine($"继承：{parent}");
-            }
-
-            Console.WriteLine($"miIO 属性（{adapter.MiioProps.Count}）：{string.Join(", ", adapter.MiioProps)}");
-            Console.WriteLine($"MIoT 映射（{config.Specs.Count}）：");
-            WriteTable(
-                new[] { "键", "miIO 属性", "写方法", "转换" },
-                config.Specs.Select(kv => new[]
-                {
-                    kv.Key,
-                    kv.Value.Prop ?? "-",
-                    kv.Value.Setter ?? (kv.Value.SetterFromProp ? $"set_{kv.Value.Prop}" : "-"),
-                    kv.Value.Format ?? (kv.Value.SetTemplate is not null ? "template" : "-"),
-                }));
             return 0;
         }
 
@@ -1001,7 +898,6 @@ namespace MiHome.Cli
         private static string Describe(ChannelKind? kind) => kind switch
         {
             ChannelKind.CentralMqtt => "本地",
-            ChannelKind.LanMiio => "局域网",
             ChannelKind.CloudHttp => "云端",
             ChannelKind.CloudMqtt => "云推送",
             _ => "未知通道",
@@ -1083,18 +979,7 @@ namespace MiHome.Cli
                 cached > 0 ? $"{cached} 份（{cacheDir}）" : $"尚无缓存，首次读取设备时会自动下载（{cacheDir}）",
             });
 
-            // 3) 局域网发现
-            var lanDevices = (await MiioDiscovery.DiscoverAsync(TimeSpan.FromSeconds(seconds))).ToList();
-            rows.Add(new[]
-            {
-                "局域网",
-                lanDevices.Count > 0 ? $"发现 {lanDevices.Count} 台" : "未发现",
-                lanDevices.Count > 0
-                    ? $"其中 {lanDevices.Count(d => d.Token is not null)} 台直接返回 token，可用 --lan 直连"
-                    : $"等待 {seconds}s 无响应；确认设备与主机同网段（跨 VLAN 或开启 AP 隔离时不可用）",
-            });
-
-            // 4) 中枢网关
+            // 3) 中枢网关
             var uid = cli.Get("uid") ?? auth?.UserId;
             CentralDiagnosis? central = null;
             if (cli.Has("no-central"))
@@ -1143,15 +1028,6 @@ namespace MiHome.Cli
                         expires_at = auth?.ExpiresAt,
                     },
                     spec_cache = new { directory = cacheDir, count = cached },
-                    lan = lanDevices.Select(d => new
-                    {
-                        device_id = d.DeviceId == 0 ? null : d.DeviceId.ToString(CultureInfo.InvariantCulture),
-                        address = d.Address.ToString(),
-                        port = d.Port,
-                        name = d.Name,
-                        model = d.Model,
-                        has_token = d.Token is not null,
-                    }),
                     central = central is null ? null : new
                     {
                         certificate_ready = central.CertificateReady,
@@ -1195,138 +1071,6 @@ namespace MiHome.Cli
             => auth.ExpiresAt is { } expires
                 ? $"有效期至 {expires.ToLocalTime():yyyy-MM-dd HH:mm}"
                 : "无过期信息";
-
-        private static async Task<int> DiscoverAsync(CommandLine cli)
-        {
-            var seconds = Math.Max(1, cli.GetInt("timeout") ?? 5);
-            var timeout = TimeSpan.FromSeconds(seconds);
-            var devices = new List<DiscoveredMiioDevice>();
-
-            devices.AddRange(await MiioDiscovery.DiscoverAsync(timeout));
-
-            if (cli.Has("mdns"))
-            {
-                foreach (var device in await MiioDiscovery.DiscoverMdnsAsync(timeout))
-                {
-                    if (devices.All(d => d.Address != device.Address))
-                    {
-                        devices.Add(device);
-                    }
-                }
-            }
-
-            if (cli.Has("json"))
-            {
-                WriteJson(devices);
-                return 0;
-            }
-
-            if (devices.Count == 0)
-            {
-                Console.WriteLine($"未发现设备（等待 {seconds}s）。请确认设备与本机处于同一局域网且已联网。");
-                return 0;
-            }
-
-            WriteTable(
-                new[] { "设备 ID", "地址", "名称", "型号", "token" },
-                devices.Select(d => new[]
-                {
-                    d.DeviceId == 0 ? "-" : d.DeviceId.ToString(CultureInfo.InvariantCulture),
-                    $"{d.Address}:{d.Port}",
-                    d.Name ?? "-",
-                    d.Model ?? "-",
-                    d.Token ?? "未知（已绑定）",
-                }));
-
-            Console.WriteLine($"共发现 {devices.Count} 台设备");
-            if (devices.Any(d => d.Token is null))
-            {
-                Console.WriteLine("提示：已绑定账号的设备不会在握手中回传 token，可用 `mihome get --device <名称> --lan` 让库自动从云端取 token 后走局域网。");
-            }
-
-            return 0;
-        }
-
-        private static async Task<int> LocalAsync(CommandLine cli)
-        {
-            var sub = cli.Positional.Count > 1 ? cli.Positional[1] : string.Empty;
-            var host = cli.Require("host", "h");
-            var token = cli.Require("token", "t");
-            var client = new MiioClient(host, token, timeout: TimeSpan.FromSeconds(cli.GetInt("timeout") ?? 3));
-
-            if (cli.Has("debug"))
-            {
-                client.Log = message => Console.Error.WriteLine($"  · {message}");
-            }
-
-            switch (sub)
-            {
-                case "info":
-                {
-                    var info = await client.InfoAsync();
-                    if (info is null)
-                    {
-                        Console.Error.WriteLine("✗ 设备无响应（IP / token 是否正确？设备是否在同一局域网？）");
-                        return 1;
-                    }
-
-                    if (cli.Has("json"))
-                    {
-                        WriteJson(info);
-                    }
-                    else
-                    {
-                        foreach (var (key, value) in info)
-                        {
-                            Console.WriteLine($"{key} = {value?.ToString()}");
-                        }
-                    }
-
-                    return 0;
-                }
-
-                case "get":
-                {
-                    var did = cli.Require("did");
-                    var siid = cli.GetInt("siid") ?? throw new ArgumentException("缺少参数 --siid");
-                    var piid = cli.GetInt("piid") ?? throw new ArgumentException("缺少参数 --piid");
-
-                    var results = await client.GetPropertiesAsync(did, new[] { (siid, piid) });
-                    foreach (var result in results)
-                    {
-                        Console.WriteLine($"siid={result.Siid} piid={result.Piid} code={result.Code} value={Format(result.Value)}");
-                    }
-
-                    return 0;
-                }
-
-                case "set":
-                {
-                    var did = cli.Require("did");
-                    var siid = cli.GetInt("siid") ?? throw new ArgumentException("缺少参数 --siid");
-                    var piid = cli.GetInt("piid") ?? throw new ArgumentException("缺少参数 --piid");
-                    var raw = cli.Require("value", "v");
-
-                    await client.SetPropertyAsync(did, siid, piid, ParseScalar(raw));
-                    Console.WriteLine($"已写入 siid={siid} piid={piid} value={raw}");
-                    return 0;
-                }
-
-                case "action":
-                {
-                    var did = cli.Require("did");
-                    var siid = cli.GetInt("siid") ?? throw new ArgumentException("缺少参数 --siid");
-                    var aiid = cli.GetInt("aiid") ?? throw new ArgumentException("缺少参数 --aiid");
-
-                    await client.RunActionAsync(did, siid, aiid, ParseArguments(cli.Get("value", "v")));
-                    Console.WriteLine($"已执行 siid={siid} aiid={aiid}");
-                    return 0;
-                }
-
-                default:
-                    throw new ArgumentException("用法：mihome local info|get|set|action --host <ip> --token <hex> ...");
-            }
-        }
 
         private static MiOAuthClient CreateOAuthClient(CommandLine cli, MijiaApiClient client)
             => new(
@@ -1600,41 +1344,27 @@ namespace MiHome.Cli
         {
             var device = await ResolveDeviceCoreAsync(client, cli).ConfigureAwait(false);
 
-            if (cli.Has("central") || cli.Has("lan"))
+            if (cli.Has("central"))
             {
                 var router = new MiChannelRouter();
 
-                if (cli.Has("central"))
+                // 该通道随进程存活，交给设备门面持续使用，故此处不释放
+                var central = new CentralMqttChannel(ResolveCentralOptions(cli, client));
+                if (cli.Has("debug"))
                 {
-                    // 该通道随进程存活，交给设备门面持续使用，故此处不释放
-                    var central = new CentralMqttChannel(ResolveCentralOptions(cli, client));
-                    if (cli.Has("debug"))
-                    {
-                        central.Log = message => Console.Error.WriteLine($"  · {message}");
-                    }
-
-                    try
-                    {
-                        await central.RefreshDeviceListAsync().ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (ex is MiHomeException or OperationCanceledException)
-                    {
-                        Console.Error.WriteLine($"! 中枢网关不可用，将使用其它通道：{ex.Message}");
-                    }
-
-                    router.Add(central);
+                    central.Log = message => Console.Error.WriteLine($"  · {message}");
                 }
 
-                if (cli.Has("lan"))
+                try
                 {
-                    var lan = new LanMiioChannel();
-                    if (LanMiioChannel.GetLocalIp(device.Info) is { } ip && LanMiioChannel.GetToken(device.Info) is { } token)
-                    {
-                        lan.Add(device.Did, ip, token);
-                    }
-
-                    router.Add(lan);
+                    await central.RefreshDeviceListAsync().ConfigureAwait(false);
                 }
+                catch (Exception ex) when (ex is MiHomeException or OperationCanceledException)
+                {
+                    Console.Error.WriteLine($"! 中枢网关不可用，将使用其它通道：{ex.Message}");
+                }
+
+                router.Add(central);
 
                 router.Add(new CloudHttpChannel(client));
                 if (cli.Has("debug"))

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Numerics;
-using MiHome.Local;
 
 namespace MiHome.Central;
 
@@ -125,7 +124,7 @@ public static class MipsDiscovery
     /// <summary>构造 <c>_miot-central._tcp.local</c> 的 PTR 查询报文。</summary>
     public static byte[] BuildQuery()
     {
-        var name = MiioDiscovery.EncodeName(MdnsService);
+        var name = MdnsPacket.EncodeName(MdnsService);
         var packet = new byte[12 + name.Length + 4];
 
         packet[5] = 0x01; // QDCOUNT = 1
@@ -226,26 +225,26 @@ internal sealed class MipsDnsCollector
             return;
         }
 
-        var questions = MiioDiscovery.ReadU16(packet, 4);
-        var answers = MiioDiscovery.ReadU16(packet, 6);
+        var questions = MdnsPacket.ReadU16(packet, 4);
+        var answers = MdnsPacket.ReadU16(packet, 6);
         var offset = 12;
 
         for (var i = 0; i < questions && offset < packet.Length; i++)
         {
-            MiioDiscovery.ReadName(packet, ref offset);
+            MdnsPacket.ReadName(packet, ref offset);
             offset += 4;
         }
 
         for (var i = 0; i < answers && offset + 10 <= packet.Length; i++)
         {
-            var name = MiioDiscovery.ReadName(packet, ref offset);
+            var name = MdnsPacket.ReadName(packet, ref offset);
             if (offset + 10 > packet.Length)
             {
                 break;
             }
 
-            var type = MiioDiscovery.ReadU16(packet, offset);
-            var length = MiioDiscovery.ReadU16(packet, offset + 8);
+            var type = MdnsPacket.ReadU16(packet, offset);
+            var length = MdnsPacket.ReadU16(packet, offset + 8);
             var dataStart = offset + 10;
             if (dataStart + length > packet.Length)
             {
@@ -262,7 +261,7 @@ internal sealed class MipsDnsCollector
                 case 12 when length > 0: // PTR
                 {
                     var pointerOffset = dataStart;
-                    var instance = MiioDiscovery.ReadName(packet, ref pointerOffset);
+                    var instance = MdnsPacket.ReadName(packet, ref pointerOffset);
                     if (!string.IsNullOrEmpty(instance))
                     {
                         _instances.Add(instance);
@@ -272,14 +271,14 @@ internal sealed class MipsDnsCollector
                 }
 
                 case 16: // TXT
-                    _txt[name] = MiioDiscovery.ParseTxt(data);
+                    _txt[name] = MdnsPacket.ParseTxt(data);
                     break;
 
                 case 33 when length >= 7: // SRV
                 {
-                    var port = MiioDiscovery.ReadU16(packet, dataStart + 4);
+                    var port = MdnsPacket.ReadU16(packet, dataStart + 4);
                     var targetOffset = dataStart + 6;
-                    var target = MiioDiscovery.ReadName(packet, ref targetOffset);
+                    var target = MdnsPacket.ReadName(packet, ref targetOffset);
                     _srv[name] = (target, port);
                     break;
                 }

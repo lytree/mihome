@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace MiHome.Templating;
 
-/// <summary>Jinja 过滤器（只实现 miio2miot 及常见模板需要的子集）。</summary>
+/// <summary>Jinja 过滤器（只实现自定义模板数据需要的子集）。</summary>
 public static class JinjaFilters
 {
     private static readonly HashSet<string> Known = new(StringComparer.Ordinal)

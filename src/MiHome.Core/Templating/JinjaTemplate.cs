@@ -4,7 +4,7 @@ using System.Text;
 namespace MiHome.Templating;
 
 /// <summary>
-/// Jinja 模板（miio2miot 需要的那部分语义）。用 <see cref="Parse"/> 编译后缓存复用。
+/// Jinja 模板（自定义模板需要的那部分语义）。用 <see cref="Parse"/> 编译后缓存复用。
 /// </summary>
 public sealed class JinjaTemplate
 {
@@ -54,7 +54,7 @@ public sealed class JinjaTemplate
 
     /// <summary>
     /// 整个模板只有单个表达式时返回原生对象，否则返回字符串。
-    /// miio2miot 依赖这一点判断模板是否返回了 <c>{"method": ...}</c>。
+    /// 模板直接返回对象时要保留原生对象，不能先转字符串。
     /// </summary>
     public object? RenderNative(IReadOnlyDictionary<string, object?>? context = null)
     {

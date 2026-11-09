@@ -122,6 +122,39 @@ public class CloudClientTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAction_SendsArgumentsUnderInKey()
+    {
+        using var handler = new FakeCloudHandler(new Dictionary<string, JsonNode?>
+        {
+            ["/miotspec/action"] = JsonNode.Parse("""{"code":0}"""),
+        });
+
+        using var client = CreateClient(handler);
+        var result = await client.RunActionAsync("123", 7, 4, new object?[] { "open lamp", 1 });
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal("/miotspec/action", handler.LastUri);
+        // 米家云的动作入参字段是 in，不是 value
+        Assert.Contains("\"in\":[\"open lamp\",1]", handler.LastPlainData);
+        Assert.DoesNotContain("\"value\"", handler.LastPlainData);
+    }
+
+    [Fact]
+    public async Task RunAction_OmitsInKeyWhenNoArguments()
+    {
+        using var handler = new FakeCloudHandler(new Dictionary<string, JsonNode?>
+        {
+            ["/miotspec/action"] = JsonNode.Parse("""{"code":0}"""),
+        });
+
+        using var client = CreateClient(handler);
+        await client.RunActionAsync("123", 2, 1);
+
+        Assert.Equal("/miotspec/action", handler.LastUri);
+        Assert.DoesNotContain("\"in\"", handler.LastPlainData);
+    }
+
+    [Fact]
     public async Task SpecClient_UsesCacheOnSecondCall()
     {
         var stub = new StubHandler(Fixtures.LampSpec, countOnly: false);

@@ -260,7 +260,7 @@ public class MultiGangDeviceTests
 
         // 通道只登记了父 did：用子 did 选通道会失败，说明路由已按父设备选路
         Assert.False(channel.CanHandle(Parent + ".s3"));
-        Assert.Equal(ChannelKind.LanMiio, router.LastChannel(Parent + ".s3"));
+        Assert.Equal(ChannelKind.CentralMqtt, router.LastChannel(Parent + ".s3"));
     }
 
     [Fact]
@@ -297,10 +297,10 @@ public class MultiGangDeviceTests
         Assert.Single(results);
     }
 
-    /// <summary>只认父 did 的假通道（模拟局域网 miIO：虚拟子设备没有自己的 IP）。</summary>
+    /// <summary>只认父 did 的假通道（模拟中枢网关：虚拟子设备没有自己的 did）。</summary>
     private sealed class RecordingChannel : IDeviceChannel
     {
-        public ChannelKind Kind => ChannelKind.LanMiio;
+        public ChannelKind Kind => ChannelKind.CentralMqtt;
 
         public string Name => "recording";
 

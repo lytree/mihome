@@ -145,13 +145,13 @@ public class McpServerTests
         using var context = new MijiaMcpContext(Path.Combine(Path.GetTempPath(), "no-such-auth.json"));
         var tools = MijiaTools.Create(context);
 
-        Assert.Equal(16, tools.Count);
+        Assert.Equal(15, tools.Count);
         Assert.Equal(
             new[]
             {
                 "list_homes", "list_devices", "list_scenes", "list_consumables", "get_device_spec",
                 "get_device_properties", "set_device_property", "run_device_action", "run_scene",
-                "get_local_status", "discover_devices",
+                "get_local_status",
                 "get_statistics", "run_speaker_command", "speaker_play", "login", "login_status",
             },
             tools.Select(t => t.Name));
