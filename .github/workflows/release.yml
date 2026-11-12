@@ -131,34 +131,33 @@ jobs:
           dotnet-version: 10.0.x
 
       # 桌面端不进 sln：WinUI 3 的 XAML 编译器只在 Windows 上可用。
-      # 发布的布局与用户本地跑的是同一种（PublishBin），不再另造一套平铺目录。
-      - name: 发布运行包（根启动器 + bin/）
+      # 运行包是平铺目录（exe 与 dll 同级），不做 apphost 改写。
+      - name: 发布运行包（平铺目录）
         run: >
-          dotnet run build/build.cs -- --target=PublishBin
+          dotnet run build/build.cs -- --target=PublishWindows
           --app-version=${{ needs.prepare.outputs.version }}
 
-      # 包名里必须带 tag 版本（漏传 --app-version 会静默退回 local），根目录也不许再混进 dll
+      # 包名里必须带 tag 版本（漏传 --app-version 会静默退回 local）；
+      # 平铺布局要求 dll 就在根目录，且不许残留旧布局（bin/）或随包原生运行时（native-interconnect/）
       - name: 校验运行包版本与结构
         shell: bash
         run: |
           set -euo pipefail
-          name="mihome-windows-${{ needs.prepare.outputs.version }}-x64-bin"
-          dir="artifacts/publish/bin/${name}"
+          name="mihome-windows-${{ needs.prepare.outputs.version }}-x64"
+          dir="artifacts/publish/windows/${name}"
           zip="${dir}.zip"
           [[ -f "${zip}" ]] || { echo "::error::运行包不存在：${zip}"; exit 1; }
           [[ -f "${dir}/mihome-desktop.exe" ]] || { echo "::error::根目录缺启动器"; exit 1; }
           [[ -f "${dir}/App.xbf" ]] || { echo "::error::根目录缺 WinUI 资源 App.xbf"; exit 1; }
-          [[ -f "${dir}/bin/mihome-desktop.dll" ]] || { echo "::error::bin/ 里缺 mihome-desktop.dll"; exit 1; }
-          if compgen -G "${dir}/*.dll" > /dev/null; then
-            echo "::error::根目录出现 dll，说明运行时没进 bin/：$(cd "${dir}" && ls *.dll | tr '\n' ' ')"
-            exit 1
-          fi
+          [[ -f "${dir}/mihome-desktop.dll" ]] || { echo "::error::根目录缺 mihome-desktop.dll（apphost 要与它同级）"; exit 1; }
+          if [[ -d "${dir}/bin" ]]; then echo "::error::出现 bin/，说明退回了旧的根启动器布局"; exit 1; fi
+          if [[ -d "${dir}/native-interconnect" ]]; then echo "::error::出现 native-interconnect/，说明又随包了原生运行时"; exit 1; fi
           ls -lh "${zip}"
 
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-win-x64
-          path: artifacts/publish/bin/*.zip
+          path: artifacts/publish/windows/*.zip
           if-no-files-found: error
 
   release:
@@ -192,10 +191,10 @@ jobs:
             (cd staging && zip -qr "../dist/${name}.zip" "${name}")
           done
 
-          # 桌面端不再重新组包：PublishBin 产出的 zip 就是最终形态
-          # （根启动器 + WinUI 资源 + bin/，自带 README-WINDOWS.txt 与 LICENSE）
+          # 桌面端不再重新组包：PublishWindows 产出的 zip 就是最终形态
+          # （平铺目录，自带 README-WINDOWS.txt 与 LICENSE）
           desktop_zip=$(ls artifacts/desktop-win-x64/*.zip)
-          desktop_name="mihome-windows-${VERSION}-x64-bin"
+          desktop_name="mihome-windows-${VERSION}-x64"
           echo "桌面端运行包：${desktop_zip}"
           cp "${desktop_zip}" "dist/${desktop_name}.zip"
 
@@ -213,15 +212,20 @@ jobs:
 
           required = [
               f'{name}/mihome-desktop.exe',
+              f'{name}/mihome-desktop.dll',
               f'{name}/App.xbf',
-              f'{name}/bin/mihome-desktop.dll',
               f'{name}/README-WINDOWS.txt',
           ]
           missing = [entry for entry in required if entry not in entries]
           if missing:
               sys.exit(f"::error::运行包缺文件：{missing}")
 
-          print(f"运行包校验通过：{len(entries)} 个条目，根目录只有启动器与资源")
+          stale = [entry for entry in entries
+                   if entry.startswith(f'{name}/bin/') or entry.startswith(f'{name}/native-interconnect/')]
+          if stale:
+              sys.exit(f"::error::运行包残留旧布局：{stale[:5]}")
+
+          print(f"运行包校验通过：{len(entries)} 个条目，平铺目录（exe 与 dll 同级）")
           PY
 
           ls -lh dist

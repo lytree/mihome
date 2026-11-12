@@ -87,6 +87,11 @@ public static class NativeHostGuard
     /// 判断冲突原因；<c>null</c> 表示当前没有进程占用宿主槽位。
     /// 纯函数，测试可直接喂快照。
     /// </summary>
+    /// <remarks>
+    /// 2026-11-12 起不再随包原生运行时，<paramref name="hostPath"/> 就是系统安装的那一份，
+    /// 路径本身就含 <c>\HyperConnect\</c>。因此**不能**再按路径判断「是不是官方客户端」，
+    /// 只看 <c>hyperConnect.exe</c> 是否在跑；其余宿主一律按「单实例被占」处理。
+    /// </remarks>
     public static string? DescribeConflict(
         string hostPath,
         IReadOnlyList<RunningHost> running,
@@ -97,19 +102,20 @@ public static class NativeHostGuard
             return null;
         }
 
-        var fromHyperConnect = officialClientRunning || running.Any(IsFromOfficialInstall);
-
-        if (fromHyperConnect)
+        if (officialClientRunning)
         {
             // 客户端刚起来、宿主还没拉起时也要拦住：谁先占住单实例，另一个就废了。
-            var sample = running.FirstOrDefault(IsFromOfficialInstall) ?? running.FirstOrDefault();
+            var sample = running.FirstOrDefault(host => !IsSameExecutable(host.ExecutablePath, hostPath))
+                         ?? running.FirstOrDefault();
             var pidText = sample is null ? string.Empty : $"（pid={sample.ProcessId}）";
             return "小米互联服务（HyperConnect 桌面客户端）正在运行，它独占原生宿主 MiPcContinuity.exe" +
                    $"{pidText} 和互联管道；原生宿主是全局单实例，两者无法并存。" +
                    "请退出官方客户端（托盘图标 → 退出）后再连接。";
         }
 
-        var hosts = string.Join("、", running.Select(h => $"pid={h.ProcessId}"));
+        var hosts = string.Join("、", running.Select(host => host.ExecutablePath is { Length: > 0 } path
+            ? $"pid={host.ProcessId}，{path}"
+            : $"pid={host.ProcessId}"));
         return $"检测到其它 MiPcContinuity.exe 正在运行（{hosts}）：原生宿主是全局单实例，" +
                "结束该进程或重启 MiPcContinuityService 后重试。";
     }
@@ -150,10 +156,6 @@ public static class NativeHostGuard
 
         return string.Join('/', segments);
     }
-
-    private static bool IsFromOfficialInstall(RunningHost host)
-        => host.ExecutablePath is { Length: > 0 } path &&
-           path.Replace('\\', '/').Contains("/HyperConnect/", StringComparison.OrdinalIgnoreCase);
 
     private static string? TryGetPath(Process process)
     {

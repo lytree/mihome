@@ -79,6 +79,16 @@
 > 滚动与浮层定位带进两套坐标系，收益（系统缩放已能解决）远小于维护成本；需要更大字号走 Windows
 > 自身的显示缩放。`Controls/ScaleHost.cs` 已删，不要再加回来。
 
+> **2026-11-12 移除随包原生运行时 + 运行包回退平铺（`PublishBin` → `PublishWindows`）**：
+> 删除 `runtime/native-interconnect/` 的复制链路（`MiHome.Desktop.csproj` 的 ItemGroup 与 `NativeHostLocator` 的
+> `bundled` 一级），设备互联只使用**系统安装**的 HyperConnect：设置里的路径 → App Paths → 标准目录扫描。
+> 理由：194 MB 第三方二进制不该进产物，随包副本还会和系统安装版各自拉起宿主抢全局单实例。
+> 同时删除 `build.cs` 的 `PatchAppHost` / `AssertAppHostPatched`，运行包回到**平铺目录**（exe 与 dll 同级）——
+> 原「根启动器 + bin/」布局的唯一动机就是把随包运行时塞进 `bin/`，随包没了这套 patch 就没有存在理由。
+> 产物名从 `mihome-windows-<ver>-x64-bin` 变为 `mihome-windows-<ver>-x64`。
+> **配套改动**：`NativeHostGuard` 不能再按「路径含 `\HyperConnect\`」判定官方客户端（现在宿主本来就是那个路径，
+> 否则系统安装版永远连不上），只看 `hyperConnect.exe` 进程是否在跑。
+
 > **2026-11-04 互联口径收敛（6 → 4 项）**：互联侧只保留 4 项（小米互传、妙享桌面、设备互联、跨设备剪贴板）。
 > **屏幕镜像 / 键鼠共享**整项移出：HC 没有独立 RPC，旧 Thrift 门面与随包原生宿主已于 2026-11-04 整栈删除。
 > **屏幕扩展**整项移出（2026-11-04，驱动层风险优先）：要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
@@ -107,14 +117,15 @@
   拖动区之外，所以新加的按钮放进去就能点、不必再改 `WindowChrome`。
 - **窗口默认居中打开**：落位一律走 `Services/WindowPlacement.cs`（按显示器工作区居中），
   不要依赖系统给的默认位置，也不要再加独立浮层窗口。
-- **设备互联只依赖 HyperConnect**：唯一原生服务是 `MiPcContinuity.exe`（HC JSON-RPC over 命名管道）。
-  定位顺序：设置里的路径 → **随包** `native-interconnect\win32\`（仓库 `runtime/native-interconnect/win32/`，
-  git 忽略；由 `MiHome.Desktop.csproj` 复制进产物）→ 注册表 App Paths → 标准目录扫描。
-  不要再引入第二个原生宿主、Thrift 门面或 `--bundle-smartshare` 这类开关。
+- **设备互联只依赖 HyperConnect（系统安装版）**：唯一原生服务是 `MiPcContinuity.exe`（HC JSON-RPC over 命名管道）。
+  定位顺序：设置里的路径 → 注册表 App Paths → 标准安装目录扫描（`NativeHostLocator`）。
+  **不随包原生运行时**（2026-11-12 移除 `runtime/native-interconnect/` 与 csproj 复制逻辑）：产物里只放自己的代码，
+  第三方二进制由用户本机安装的 HyperConnect 提供。不要再引入第二个原生宿主、Thrift 门面或 `--bundle-smartshare` 这类开关。
 - **接收文件要靠入站防火墙放行**：手机 / 平板发文件给本机时，原生会在本机开 TCP 端口等对端连入
-  （`NotifyChannelServerCreated port=…`），Windows 防火墙按**程序**放行入站；随包宿主路径默认没有规则，
+  （`NotifyChannelServerCreated port=…`），Windows 防火墙按**程序**放行入站；官方安装器一般已放行，
+  但升级换了版本目录、绿色解压或自定义路径时仍可能没有规则，
   表现为「通道建立 → 19 秒后 `channel destroy manually`、`transferArrived` 永远不来、发送方向却正常」。
-  改动宿主定位 / 打包目录时要记得重新放行（启动时会自动检测并提权补规则；手动入口在
+  改动宿主定位 / 安装目录时要记得重新放行（启动时会自动检测并提权补规则；手动入口在
   设置 → 设备互联 → 「放行接收」，实现在 `Services/NativeHostFirewall.cs` + `InterconnectSession.EnsureInboundFirewallAsync`，
   细节见 [docs/hyperconnect/09-file-transfer.md](docs/hyperconnect/09-file-transfer.md) §4.9）。
 
@@ -134,7 +145,7 @@ dotnet test --filter <表达式>    # 定向跑某个测试类 / 方法
 dotnet run build/build.cs                       # Clean → Build → Test
 dotnet run build/build.cs -- --target=Ci        # CI 作业：构建 → 前端语法 → 测试
 dotnet run build/build.cs -- --target=BuildDesktop       # 桌面端（仅 Windows）
-dotnet run build/build.cs -- --target=PublishBin          # 桌面端「根启动器 + bin/」运行包（仅 Windows）
+dotnet run build/build.cs -- --target=PublishWindows       # Windows 运行包（平铺目录，仅 Windows）
 dotnet run build/build.cs -- --description      # 列出全部 target
 ```
 

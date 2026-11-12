@@ -278,15 +278,15 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 dotnet run build/build.cs -- --target=PublishDesktop
 
 # 桌面端运行包（唯一布局，2026-11-04 起不再随包 CLI）：
-# 根启动器 + bin/，dnSpy 式——根目录只留 mihome-desktop.exe，运行时进 bin/，apphost 内嵌路径已改写
-dotnet run build/build.cs -- --target=PublishBin --app-version=0.3.0
-# 不传 --app-version 时包名会是 mihome-windows-local-x64-bin（本地试手用，别拿去发）；
+# 平铺目录——exe 与 dll 同级，apphost 内嵌路径保持原样，不做任何改写
+dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
+# 不传 --app-version 时包名会是 mihome-windows-local-x64（本地试手用，别拿去发）；
 # CI 会自己初始化版本（见 §5），所以 CI 产出永远带版本号。
 ```
 
-> 发布产物**默认随包 HyperConnect 原生运行时**（`native-interconnect/win32/`，来自仓库 `runtime/native-interconnect/`，
-> 该目录是第三方二进制、不进 git）：有随包就用随包，没有则退回本机安装的小米互联服务（HyperConnect）。
-> 两者都没有时界面保持未连接并显示原因，**不回退进程内 Mock**。
+> 2026-11-12 起**不再随包** HyperConnect 原生运行时（原 `runtime/native-interconnect/` 约 194 MB 已移出）：
+> 设备互联只使用本机安装的小米互联服务（HyperConnect），定位顺序为「设置里的路径 → App Paths 注册表 →
+> 标准安装目录扫描」。找不到原生宿主时界面保持未连接并显示原因，**不回退进程内 Mock**。
 
 > **不要**用 `-p:WindowsAppSDKSelfContained=true` 出「绿色包」：只装 dotnet SDK 的机器上
 > 缺 VS 的 MRT/PRI 工具链（`EnableCoreMrtTooling` 只能关掉），产物拿不到本应用的 `resources.pri`，
@@ -372,7 +372,7 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.3.0
 [`10-comm-and-ui-spec.md`](docs/hyperconnect/10-comm-and-ui-spec.md)。
 
 > 互联侧只有一套原生栈：HyperConnect 的 `MiPcContinuity.exe`（JSON-RPC over 命名管道）+ 妙享桌面的
-> `MiScreenShare.exe` 窗口。不存在第二套 Thrift 宿主，也没有随包原生依赖；旧栈已于 2026-11-04 整栈移除，
+> `MiScreenShare.exe` 窗口。不存在第二套 Thrift 宿主，产物里也不带任何原生二进制；旧栈已于 2026-11-04 整栈移除，
 > 相关文档一并删除。HyperConnect 早期版本曾裁掉的互联能力（耳机 / 通话协作、NFC、分布式相机、
 > 平板协同、SMB 远程文件管理等）自 **2026-11-03 起明确不做**，不再作为扩展范围。
 
@@ -413,7 +413,7 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 **接的是真实原生宿主**：C# 侧扮演 Electron 主进程——起 JSON-RPC 服务端（`\\.\pipe\miclaw-interconnect-<md5>`）、
 拉起 `MiPcContinuity.exe`（`--socket \\.\pipe\…` + `MICLAW_INTERCONNECT_sock` 环境变量）、等它握手成
 `continuity-runtime`，再**反向调用** `interconnect.*` 并把事件转发给 UI。宿主路径按「设置显式配置 →
-随包目录 → App Paths 注册表 → 标准安装目录扫描」自动探测（`NativeHostLocator`），随包版本优先。妙享桌面画面由原生 `MiScreenShare.exe` 渲染，
+App Paths 注册表 → 标准安装目录扫描」自动探测（`NativeHostLocator`），只使用系统安装的 HyperConnect。妙享桌面画面由原生 `MiScreenShare.exe` 渲染，
 `libmirror.dll` 只有 C++ 修饰名导出，所以用 HWND 嵌入：轮询找到窗口 → `SetParent` 到 XAML 内容岛 →
 按页面区域换算物理像素定位，页面离开时还原。细节见
 [`08-native-host-and-mirror.md`](docs/hyperconnect/08-native-host-and-mirror.md)。
@@ -687,8 +687,8 @@ dotnet test
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
-| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishBin` 校验运行包布局（apphost 改写 / 根目录白名单 / 根目录不许有脚本），最后把带版本号的运行包 zip 作为附件上传 |
-| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ win-x64 自包含 CLI + Windows 运行包（`PublishBin`，根启动器 + `bin/`）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishWindows` 校验平铺布局（exe/dll 同级 / 根目录不许有脚本 / 不许残留 `bin/` 或 `native-interconnect/`），最后把带版本号的运行包 zip 作为附件上传 |
+| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ win-x64 自包含 CLI + Windows 运行包（`PublishWindows`，平铺目录）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release |
 
 **只发 Windows 产物，也不再发 nupkg**（2026-11-08 收敛）：非 Windows 的 CLI
 （linux-x64 / linux-arm64 / osx-arm64 / osx-x64）与 `MiHome.Core` / `MiHome.Ble` 的 nuget 包整项移出——
@@ -705,17 +705,17 @@ git push origin v0.3.0
 - **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
   `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
 - 产物命名：`mihome-<版本>-win-x64.zip`（CLI，单文件自包含，解压即用）、
-  `mihome-windows-<版本>-x64-bin.zip`（Windows 运行包，根启动器 + `bin/`，框架依赖），
+  `mihome-windows-<版本>-x64.zip`（Windows 运行包，平铺目录，框架依赖），
   以及 `SHA256SUMS.txt`。
 - 桌面端与 CLI 在**同一个 GitHub Release** 发布，但各自独立打包（GitHub 上不合并成完整运行包）；
-  Windows 运行包现在**与本地跑的是同一种布局**（`PublishBin`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**，
-  2026-11-07 起 Release 也改发这一种，不再单独维护平铺目录）：
-  `artifacts/publish/bin/mihome-windows-<版本>-x64-bin/`，根目录只留
-  `mihome-desktop.exe` + WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`）+ `LICENSE`、
-  `README-WINDOWS.txt`，其余 dll 与 `native-interconnect/` 进 `bin/`；启动器内嵌路径由
-  `build/build.cs` 的 `PatchAppHost` 直接改写成 `bin\mihome-desktop.dll`（2026-11-09 起原
-  `build/AppHostPatcher.cs` 已并入 `build.cs`，不再起子进程），构建时会校验改写结果、根目录条目，
-  并拒绝根目录出现任何 `.cmd` / `.ps1` 中转脚本；产物同名 `.zip`，Release 上直接复用这一个 zip。
+  Windows 运行包**与本地跑的是同一种布局**（`PublishWindows`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**）：
+  `artifacts/publish/windows/mihome-windows-<版本>-x64/`，`mihome-desktop.exe` 与
+  `mihome-desktop.dll` 以及其余 dll 同级（**2026-11-12 起从「根启动器 + bin/」回到平铺**），
+  WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`）也在根目录，
+  另带 `LICENSE` 与 `README-WINDOWS.txt`；apphost 内嵌路径保持原样，**不再做任何改写**
+  （原 `PatchAppHost` / `build/AppHostPatcher.cs` 已删）。构建时会校验 exe 与 dll 同级、
+  拒绝根目录出现 `.cmd` / `.ps1` 中转脚本、拒绝残留 `bin/` 与 `native-interconnect/`；
+  产物同名 `.zip`，Release 上直接复用这一个 zip。
 - 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
   互联 / 投屏需要另行安装**小米互联服务（HyperConnect）**；缺失时**不回退进程内 Mock**，
   界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。

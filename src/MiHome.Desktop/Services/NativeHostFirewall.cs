@@ -32,7 +32,8 @@ public sealed record InboundFirewallStatus(InboundFirewallVerdict Verdict, strin
 /// <para>
 /// 为什么需要它：手机 / 平板发文件给本机时，走的是「本机开一个 TCP 端口、对端连进来」的通道
 /// （通道确认后原生会 <c>NotifyChannelServerCreated port=xxxxx</c>，随后对端连该端口发文件清单）。
-/// Windows 防火墙按「程序」放行入站，随包宿主的路径（产物 / 仓库目录）通常没有规则，
+/// Windows 防火墙按「程序」放行入站。系统安装的 HyperConnect 一般由官方安装器放行过，
+/// 但升级换了版本目录、绿色解压或用户自定义路径时仍可能没有规则，
 /// 于是：通道能建立、`getFileTransferStatus` 一直是 0 条、`transferArrived` 永远不来、
 /// 对端约 19 秒后放弃并 `channel destroy manually`。发送方向（出站）不受影响。
 /// </para>

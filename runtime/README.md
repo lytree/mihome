@@ -1,34 +1,22 @@
-# runtime/ —— 随包原生运行时（不进仓库）
+# runtime/ —— 已停用（2026-11-12）
 
-这个目录放**第三方原生二进制**，由构建时复制进桌面端产物，用来让设备互联不依赖用户本机安装的小米互联服务。
+这个目录曾用来放**随包**的 HyperConnect 原生运行时（`native-interconnect/win32`，约 194 MB 第三方二进制），
+构建时复制进桌面端产物，让设备互联不依赖用户本机安装的小米互联服务。
 
-```
-runtime/
-└─ native-interconnect/
-   └─ win32/              ← 从 HyperConnect 2.0.3.566 的 resources/native-interconnect/win32 整体复制
-      ├─ MiPcContinuity.exe      ← 原生宿主入口（JSON-RPC over 命名管道）
-      ├─ MiScreenShare.exe       ← 妙享桌面画面窗口（HWND 嵌入用）
-      ├─ MiSmartShareDLL.dll     ← continuity_rpc_host + 适配器
-      ├─ micont_rtm.dll / micontinuity_sdk.dll / micont_service.exe / …
-      └─ Assets/ 等资源
-```
+## 现在不随包了
 
-## 怎么放
+- `MiHome.Desktop.csproj` 里复制 `runtime/native-interconnect/win32/` 的 ItemGroup 已删除；
+- `NativeHostLocator` 的 `bundled` 一级已删除，只按
+  「设置里的路径 → 注册表 App Paths → 标准安装目录扫描」定位**系统安装**的 HyperConnect；
+- 产物里不会再出现 `native-interconnect/`，`build.cs` 的 `PublishWindows` 会把它的回归当成构建失败。
 
-把 HyperConnect 安装目录下的 `resources/native-interconnect/win32` **整个目录**复制到
-`runtime/native-interconnect/win32`（约 194 MB / 175 个文件，保持原样，不要只挑 exe）。
+## 为什么
 
-## 怎么生效
+1. 194 MB 第三方二进制不该跟着应用分发，版本还与用户装的 HyperConnect 各走各的；
+2. `MiPcContinuity.exe` 是**进程级全局单实例**，随包副本和系统安装版同时存在时只会互相挤掉，
+   表现为「拉起成功 → 20 秒后报没握手」。
 
-- `MiHome.Desktop.csproj`：该目录存在时按 `native-interconnect\win32\` 布局复制到 `bin/` 与 `publish/`；不存在整段跳过。
-- `NativeHostLocator`：定位顺序为「设置里的路径 → **随包** → 注册表 App Paths → 标准目录扫描」，
-  所以随包版本优先于本机安装版本，同一份产物在任何机器上跑同一个宿主。
+## 本地残留
 
-## 注意
-
-- **不要提交到 git**：这是小米的闭源二进制，`.gitignore` 已忽略 `runtime/native-interconnect/`。
-  分发时由构建产物（`artifacts/publish/bin/...`）承载，不随源码仓库走。
-- 升级宿主 = 用新版本 HyperConnect 的同名目录整体替换；替换后跑一次
-  `dotnet run --project src/MiHome.Desktop` 确认 `%LOCALAPPDATA%\MiHome.NET\logs` 里出现
-  「定位原生宿主：… （随包）」且握手成功。
-- 只放 HyperConnect 的运行时；电脑管家（`MiSmartShareHost.exe` / Thrift 栈）的二进制不放这里。
+`runtime/native-interconnect/` 已于 2026-11-12 从工作区删除（`.gitignore` 仍保留忽略规则，防止误提交）。
+**不要再把二进制放回来**：需要互联能力时，请在目标机安装小米互联服务（HyperConnect）。

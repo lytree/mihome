@@ -217,56 +217,6 @@ public sealed class InterconnectHostTests
     }
 
     [Fact]
-    public void NativeHostLocator_FindsBundledHostBesideTheApp()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "mihome-hc-bundled-" + Guid.NewGuid().ToString("n"));
-        var native = Path.Combine(root, "native-interconnect", "win32");
-        Directory.CreateDirectory(native);
-        var exe = Path.Combine(native, NativeHostLocator.ExeName);
-        File.WriteAllText(exe, "stub");
-        File.WriteAllText(Path.Combine(native, "MiScreenShare.exe"), "stub");
-        try
-        {
-            var location = NativeHostLocator.FromBundledDirectory(root);
-
-            Assert.NotNull(location);
-            Assert.Equal(exe, location!.Path);
-            Assert.Equal("随包", location.Source);
-            Assert.Equal(Path.Combine(native, "MiScreenShare.exe"), location.MirrorExecutablePath);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void NativeHostLocator_FindsRepoRuntimeFromNestedOutputDirectory()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "mihome-hc-repo-" + Guid.NewGuid().ToString("n"));
-        var native = Path.Combine(root, "runtime", "native-interconnect", "win32");
-        Directory.CreateDirectory(native);
-        var exe = Path.Combine(native, NativeHostLocator.ExeName);
-        File.WriteAllText(exe, "stub");
-
-        // 模拟 src/MiHome.Desktop/bin/x64/Debug/net10.0-windows/win-x64 这种深目录。
-        var nested = Path.Combine(root, "src", "MiHome.Desktop", "bin", "x64", "Debug", "net10.0-windows", "win-x64");
-        Directory.CreateDirectory(nested);
-        try
-        {
-            var location = NativeHostLocator.FromBundledDirectory(nested);
-
-            Assert.NotNull(location);
-            Assert.Equal(exe, location!.Path);
-            Assert.StartsWith("随包", location.Source);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
     public void NativeHostLocator_ReturnsNullWhenNothingFound()
     {
         var empty = Path.Combine(Path.GetTempPath(), "mihome-hc-empty-" + Guid.NewGuid().ToString("n"));

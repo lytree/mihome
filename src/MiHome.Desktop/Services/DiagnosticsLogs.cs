@@ -32,7 +32,7 @@ public sealed record DiagnosticLogView(
 /// <remarks>
 /// 三条来源各自的坑：桌面日志按天滚动（文件名带日期，不能用固定名）；运行时服务日志在
 /// <c>ProgramData</c> 下、单个文件到 5 MB 就换下一个；原生宿主的 adapter 日志（DeviceAdapter /
-/// LyraWrapper 那些）写在宿主目录的 <c>micont\logs</c> 里，路径随「随包 / 本机安装」而变，
+/// LyraWrapper 那些）写在宿主目录的 <c>micont\logs</c> 里，路径随 HyperConnect 的版本目录而变，
 /// 所以要用会话定位到的宿主 exe 反推目录。
 /// </remarks>
 public static class DiagnosticsLogs

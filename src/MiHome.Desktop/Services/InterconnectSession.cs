@@ -280,7 +280,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// 按「设置里的路径 → 随包 → App Paths → 标准目录」解析宿主 exe（只定位、不拉起进程），
+    /// 按「设置里的路径 → App Paths → 标准目录」解析宿主 exe（只定位、不拉起进程），
     /// 让启动流程能在 <c>MiPcContinuity.exe</c> 开始监听之前先把入站规则办掉。
     /// </summary>
     private string? ResolveHostPath() => NativeHostLocator.Locate(_settings.NativeHostPath)?.Path;

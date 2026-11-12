@@ -133,7 +133,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 | 工作流 | 触发 | 内容 |
 | --- | --- | --- |
-| ci.yml | push main / PR / 手动 | Ubuntu+Windows 双平台 restore→build→test（Linux 侧只守跨平台可构建，不发包）；desktop 单独 Windows 作业（构建 + PublishDesktop / PublishBin 冒烟） |
+| ci.yml | push main / PR / 手动 | Ubuntu+Windows 双平台 restore→build→test（Linux 侧只守跨平台可构建，不发包）；desktop 单独 Windows 作业（构建 + PublishDesktop / PublishWindows 冒烟） |
 | release.yml | push tag `v*` | 全量测试 → win-x64 自包含 CLI + win-x64 桌面端（各自独立打包）→ 归档 + SHA256SUMS → 同一个 GitHub Release；tag 是版本唯一真相。**只发 Windows 产物、不发 nupkg**（2026-11-08） |
 
 ---
@@ -186,7 +186,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 | 依赖 | 角色 | 探测/回落 |
 | --- | --- | --- |
-| `MiPcContinuity.exe`（HyperConnect） | 互联原生宿主（握手成 `continuity-runtime`） | `NativeHostLocator` 四级：设置显式配置 → 随包 `native-interconnect\win32`（仓库 `runtime/`，git 忽略）→ App Paths 注册表 → 标准安装目录扫描 |
+| `MiPcContinuity.exe`（HyperConnect） | 互联原生宿主（握手成 `continuity-runtime`） | `NativeHostLocator` 三级：设置显式配置 → App Paths 注册表 → 标准安装目录扫描（2026-11-12 起不再随包，只用系统安装版） |
 | `MiScreenShare.exe` | 投屏画面渲染 | HWND 嵌入（libmirror.dll 只有 C++ 修饰名导出） |
 | `micont_service`（Windows 服务） | 原生栈拉起 | 私有协议，不重写 |
 

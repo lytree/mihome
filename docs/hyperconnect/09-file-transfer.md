@@ -207,7 +207,11 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
   不认识的码原样透传（保留按码搜日志的能力），并叠加上面那条"已发完"判据。
   原始码仍会以 `HC 传输失败：… error=…` 的形态落到 `desktop-.log`。
 
-## 4.9 接收失败：入站防火墙没放行随包宿主（2026-11-07 实测，手机 / 平板 → PC）
+## 4.9 接收失败：入站防火墙没放行宿主（2026-11-07 实测，手机 / 平板 → PC）
+
+> **2026-11-12 现状**：本节记录的失败发生在「随包宿主」时期。不再随包后实际跑的就是安装版，
+> 官方安装器通常已写好 `MiPcContinuity` 规则；但升级换了版本目录、绿色解压或自定义 `nativeHostPath`
+> 仍会缺规则，所以「检测 + 一键提权放行」保留，只是触发概率大幅下降。
 
 **现象**（`desktop-.log` + `%ProgramData%\MI\Lyra\Log\micont_service_micont_*.log`）：
 
@@ -226,7 +230,7 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
 
 **原因**：接收方向的字节流不走 RPC，也不复用 Lyra 的长连接，而是由原生在**本机开一个 TCP 端口**
 （`NotifyChannelServerCreated port=63180`，`ChannelHandler::HandleChannelCreate ... is_socket=1`），
-对端连进来后发 `file_send_request`。Windows 防火墙按**程序**放行入站：随包宿主
+对端连进来后发 `file_send_request`。Windows 防火墙按**程序**放行入站：当时随包宿主
 （产物 / 仓库里的 `native-interconnect\win32\MiPcContinuity.exe`）没有任何入站规则，
 被 default-inbound=Block 静默丢弃；安装版宿主由 HC 安装器写过 `MiPcContinuity` 规则（Profile=Any），
 所以「官方客户端能收、我们的能发不能收」。
@@ -325,8 +329,9 @@ netsh advfirewall firewall add rule name="MiHome.NET 互联接收（MiPcContinui
   得先把文件落到磁盘再传路径（原生只接受路径）。
 - 方法未实现是**正常状态**，不是错误：`TryRefreshFileTransferDiscoveryAsync` 返回 null 表示
   "原生宿主不支持"，UI 提示而不是报错。
-- **接收依赖入站放行**：随包宿主默认没有防火墙规则，接收会被静默丢弃（§4.9）。这条不能靠代码自动
-  修（加规则需要管理员），所以只做了「检测 + 一键提权放行」，跨机器 / 换构建目录都要重新放行。
+- **接收依赖入站放行**：宿主 exe 没有防火墙规则时，接收会被静默丢弃（§4.9）。2026-11-12 起只跑系统安装版，
+  官方安装器一般已放行；换版本目录 / 自定义路径时仍要重新放行。这条不能靠代码自动
+  修（加规则需要管理员），所以只做了「检测 + 一键提权放行」，跨机器 / 换版本都要重新检查。
 
 ## 8. 验证
 
