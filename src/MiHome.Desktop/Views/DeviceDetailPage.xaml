@@ -33,7 +33,6 @@
             <controls:PageHeaderControl
                 x:Name="Header"
                 Grid.Column="1"
-                IconGlyph="{x:Bind ViewModel.Glyph, Mode=OneWay}"
                 Subtitle="正在加载…"
                 Title="设备" />
 

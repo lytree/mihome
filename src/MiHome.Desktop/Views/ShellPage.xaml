@@ -74,6 +74,12 @@
                             Visibility="Collapsed" />
                     </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
+                <!-- 诊断：运行时服务状态 + 软件日志 / 原生运行时日志（原先只能翻三个目录排障） -->
+                <NavigationViewItem Content="诊断" Tag="diagnostics">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="{StaticResource IconNavDiagnostics}" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="设置" Tag="settings">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="{StaticResource IconNavSettings}" />

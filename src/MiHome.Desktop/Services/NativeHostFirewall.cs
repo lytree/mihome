@@ -228,7 +228,7 @@ public static partial class NativeHostFirewall
     }
 
     /// <summary>当前进程是否已提权（提权时加规则不必再弹 UAC）。</summary>
-    private static bool IsElevated()
+    internal static bool IsElevated()
     {
         try
         {

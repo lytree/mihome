@@ -25,7 +25,6 @@
 
             <controls:PageHeaderControl
                 VerticalAlignment="Center"
-                IconGlyph="{StaticResource IconNavScenes}"
                 Title="场景" />
 
             <Button

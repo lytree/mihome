@@ -73,7 +73,7 @@ MiHome.Desktop（唯一 WinUI 3 应用，assembly: mihome-desktop，不进 sln�
 ├─ Services/        原有 11 个 + AppServices(互联组合根) + InterconnectSession
 │                   + MirrorWindowHost + WindowInterop + NotificationService
 ├─ ViewModels/      原有 5 个 + 互联 7 个（SettingsViewModel → InterconnectSettingsViewModel）
-├─ Views/           原有 7 页 + 互联 6 页 + Controls/（ScaleHost + CapabilityCards + DevicePanel）
+├─ Views/           原有 7 页 + 互联 6 页 + Controls/（CapabilityCards + DevicePanel）
 └─ Controls/        合并后的公共控件
 ```
 
@@ -136,7 +136,7 @@ MiHome.Desktop（唯一 WinUI 3 应用，assembly: mihome-desktop，不进 sln�
 - 落盘格式沿用 Desktop 的 PascalCase + `UnsafeRelaxedJsonEscaping`；旧 HyperConnect 文件是 camelCase，只在**迁移读取**时用 camelCase 选项（见 §6）。
 
 ### D4 主题与资源
-Desktop 的 `ApplyTheme` / `AccentColorService` / `UiScale` 是超集，沿用；HyperConnect 的 `ThemeMode` 设置映射到同一 `AppSettings.Theme`（互联设置页的主题切换 UI 随分区合并移除，避免双入口）。Fluent2 令牌（`Shell*` 键）整体并入 `App.xaml`，供互联页继续 `{ThemeResource}` 引用。
+Desktop 的 `ApplyTheme` / `AccentColorService` 是超集，沿用（`UiScale` 已于 2026-11-10 随「界面缩放」移除）；HyperConnect 的 `ThemeMode` 设置映射到同一 `AppSettings.Theme`（互联设置页的主题切换 UI 随分区合并移除，避免双入口）。Fluent2 令牌（`Shell*` 键）整体并入 `App.xaml`，供互联页继续 `{ThemeResource}` 引用。
 
 ### D5 页面 → 壳的桥接
 - `App` 新增 `SelectNav(string tag)`：`ShellFrame?.Content is ShellPage shell ? shell.SelectPage(tag) : null`；互联页的 `App.MainWindow?.SelectNav(x)` 全部替换。

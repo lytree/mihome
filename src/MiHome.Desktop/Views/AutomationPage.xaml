@@ -16,7 +16,6 @@
                 </Grid.ColumnDefinitions>
 
                 <controls:PageHeaderControl
-                    IconGlyph="{StaticResource IconNavAutomation}"
                     Subtitle="{x:Bind ViewModel.Hint, Mode=OneWay}"
                     Title="自动化" />
 

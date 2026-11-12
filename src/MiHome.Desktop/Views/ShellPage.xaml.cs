@@ -128,6 +128,7 @@ public sealed partial class ShellPage : Page
             "scenes" => typeof(ScenesPage),
             "automation" => typeof(AutomationPage),
             "notifications" => typeof(NotificationsPage),
+            "diagnostics" => typeof(DiagnosticsPage),
             "settings" => typeof(SettingsPage),
             // 概览就是「互联设备」页：设备面板 + 能力卡片（2026-11-04 合并，导航里不再单列）
             "ihome" => typeof(InterconnectDevicesPage),
@@ -158,6 +159,7 @@ public sealed partial class ShellPage : Page
             nameof(ScenesPage) => "scenes",
             nameof(AutomationPage) => "automation",
             nameof(NotificationsPage) => "notifications",
+            nameof(DiagnosticsPage) => "diagnostics",
             nameof(SettingsPage) => "settings",
             nameof(InterconnectDevicesPage) => "ihome",
             _ => "devices",

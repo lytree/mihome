@@ -122,9 +122,6 @@ public sealed class AppSettings
     /// <summary>是否在左侧导航里显示「场景」入口。</summary>
     public bool ShowScenesEntry { get; set; } = true;
 
-    /// <summary>界面缩放百分比（50–200，叠加在系统缩放之上）。</summary>
-    public int UiScale { get; set; } = 100;
-
     /// <summary>强调色（<c>#RRGGBB</c>）；空表示跟随系统。</summary>
     public string? AccentColor { get; set; }
 

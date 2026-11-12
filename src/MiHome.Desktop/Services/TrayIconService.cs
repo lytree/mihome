@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
 
 namespace MiHome.Desktop.Services;
 
@@ -37,27 +39,59 @@ public sealed record TrayMenuEntry
 }
 
 /// <summary>
-/// 系统托盘图标：用 Win32 <c>Shell_NotifyIcon</c> 挂一个消息窗口，
-/// 左键 / 双击都回主窗口，右键出菜单。WinUI 3 没有现成托盘控件，这里全是原生调用。
+/// 系统托盘图标：<c>Shell_NotifyIcon</c> + 一个专用 STA 线程上的隐藏消息窗口。
 /// </summary>
+/// <remarks>
+/// 三个有意为之的决定：
+/// <list type="number">
+/// <item>
+/// <b>跑在自己的线程上</b>：托盘回调靠 <c>WM_*</c> 消息驱动，把消息窗口挂在 XAML 线程上等于把命脉交给
+/// 框架的消息循环（有没有派发、有没有被 modal 挡住都不由自己控制）。独立线程自带 <c>GetMessage</c> 循环，
+/// 拖动窗口、开对话框、UI 卡住都不会让托盘失灵。
+/// </item>
+/// <item>
+/// <b>窗口过程用函数指针而不是装箱委托</b>：<c>RegisterClassExW</c> 会把指针存进类注册表并在之后回调，
+/// 传 <see cref="Delegate"/> 字段时由封送层临时生成 thunk，离开调用就有悬空风险；这里显式
+/// <see cref="Marshal.GetFunctionPointerForDelegate{TDelegate}"/> 并长期持有委托。
+/// </item>
+/// <item>
+/// <b>用固定 GUID 当图标身份</b>：<c>guidItem</c> 让资源管理器记住这个图标的显示位置 /「固定到托盘」选择，
+/// 换了进程也不会被当成一个全新的、默认折叠进溢出区的新图标。
+/// </item>
+/// </list>
+/// 菜单项构建与动作执行都回投到 UI 线程：菜单项读的是界面状态（窗口是否可见等），
+/// WinRT 对象有线程亲和性，在托盘线程上直接读会抛 <c>RPC_E_WRONG_THREAD</c>。
+/// </remarks>
 public sealed class TrayIconService : IDisposable
 {
+    /// <summary>固定图标身份，见类型注释第三条。</summary>
+    private static readonly Guid IconGuid = new("3f9d0c1a-6b2e-4a76-9a35-2c1d8e5b47f0");
+
     private const int WmApp = 0x8000;
     private const int WmTrayCallback = WmApp + 1;
-    private const int WmLButtonUp = 0x0202;
-    private const int WmLButtonDblClk = 0x0203;
-    private const int WmRButtonUp = 0x0205;
+    private const int WmShowBalloon = WmApp + 2;
     private const int WmNull = 0x0000;
-    private const int WmDestroy = 0x0002;
+    private const int WmClose = 0x0010;
+
+    private const uint NinSelect = 0x0400;
+    private const uint NinKeySelect = 0x0401;
+    private const uint WmLButtonUp = 0x0202;
+    private const uint WmLButtonDblClk = 0x0203;
+    private const uint WmRButtonUp = 0x0205;
+    private const uint WmContextMenu = 0x007B;
 
     private const uint NimAdd = 0;
     private const uint NimModify = 1;
     private const uint NimDelete = 2;
+    private const uint NimSetVersion = 4;
+
+    private const uint NotifyIconVersion4 = 4;
 
     private const uint NifMessage = 0x1;
     private const uint NifIcon = 0x2;
     private const uint NifTip = 0x4;
     private const uint NifInfo = 0x10;
+    private const uint NifShowTip = 0x80;
 
     private const uint NiifInfo = 0x1;
     private const uint NiifError = 0x3;
@@ -74,44 +108,65 @@ public sealed class TrayIconService : IDisposable
 
     private const int IdiApplication = 32512;
 
-    private static TrayIconService? _current;
-    private static WndProc? _wndProcDelegate;
-    private static uint _taskbarCreatedMessage;
+    private const uint ImageIcon = 1;
+    private const uint LrLoadFromFile = 0x00000010;
+
+    /// <summary>SM_CXSMICON：托盘图标按它取尺寸，高 DPI 下才不会糊。</summary>
+    private const int SmCxSmIcon = 49;
+
+    /// <summary>等托盘线程把图标挂上（或明确失败）的上限。</summary>
+    private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>等 UI 线程算完菜单项的上限：超时也要出菜单，不能让右键点了没反应。</summary>
+    private static readonly TimeSpan MenuBuildTimeout = TimeSpan.FromSeconds(3);
 
     private readonly Func<IReadOnlyList<TrayMenuEntry>> _menuBuilder;
     private readonly Action _openMain;
+    private readonly DispatcherQueue? _uiQueue;
+    private readonly Thread _thread;
+    private readonly ManualResetEventSlim _ready = new(false);
+    private readonly WndProc _wndProc;
+    private readonly ConcurrentQueue<BalloonRequest> _balloons = new();
 
+    private string _className = string.Empty;
     private IntPtr _window;
-    private IntPtr _iconLarge;
-    private IntPtr _iconSmall;
+    private IntPtr _icon;
     private bool _ownsIcon;
-    private uint _classAtom;
     private bool _added;
+    private bool _available;
+    private uint _taskbarCreatedMessage;
+    private volatile bool _disposed;
 
     /// <summary>创建托盘图标；失败时 <see cref="IsAvailable"/> 为 <c>false</c>，不影响主窗口。</summary>
     /// <param name="menuBuilder">右键菜单项提供者（弹出前调用，可读实时状态）。</param>
     /// <param name="openMain">左键单击 / 双击的动作。</param>
-    public TrayIconService(Func<IReadOnlyList<TrayMenuEntry>> menuBuilder, Action openMain)
+    /// <param name="uiDispatcher">主窗口的 UI 线程队列：菜单项计算与动作执行都在它上面跑。</param>
+    public TrayIconService(
+        Func<IReadOnlyList<TrayMenuEntry>> menuBuilder,
+        Action openMain,
+        DispatcherQueue? uiDispatcher = null)
     {
         _menuBuilder = menuBuilder;
         _openMain = openMain;
+        _uiQueue = uiDispatcher;
+        _wndProc = OnWndProc;
 
-        try
+        _thread = new Thread(Run)
         {
-            CreateWindow();
-            LoadTrayIcon();
-            AddIcon();
-            IsAvailable = _added;
-        }
-        catch (Exception ex)
+            Name = "MiHome tray",
+            IsBackground = true,
+        };
+        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.Start();
+
+        if (!_ready.Wait(StartupTimeout))
         {
-            AppLog.Error("托盘初始化失败", ex);
-            IsAvailable = false;
+            AppLog.Error("托盘初始化超时", new TimeoutException($"{StartupTimeout.TotalSeconds:0} 秒内没有挂上托盘图标"));
         }
     }
 
-    /// <summary>托盘是否可用。</summary>
-    public bool IsAvailable { get; }
+    /// <summary>托盘是否可用（图标确实挂到了系统通知区域）。</summary>
+    public bool IsAvailable => _available;
 
     /// <summary>
     /// 托盘气泡提示（NIIF_INFO / NIIF_ERROR）：系统通知被管理员权限或通知设置拦住时的兜底提醒。
@@ -119,153 +174,264 @@ public sealed class TrayIconService : IDisposable
     /// <returns>Shell 是否受理。</returns>
     public bool ShowBalloon(string title, string body, bool isError = false)
     {
-        if (!_added || _window == IntPtr.Zero)
+        if (!_available || _window == IntPtr.Zero)
         {
             return false;
         }
 
-        try
-        {
-            var data = CreateData();
-            data.uFlags = NifInfo;
-            data.szInfoTitle = title;
-            data.szInfo = body;
-            data.dwInfoFlags = isError ? NiifError : NiifInfo;
-            return Shell_NotifyIconW(NimModify, ref data);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("托盘气泡提示失败", ex);
-            return false;
-        }
+        _balloons.Enqueue(new BalloonRequest(title, body, isError));
+        return PostMessageW(_window, WmShowBalloon, IntPtr.Zero, IntPtr.Zero);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_window != IntPtr.Zero)
+        if (_disposed)
         {
-            if (_added)
-            {
-                var data = CreateData();
-                Shell_NotifyIconW(NimDelete, ref data);
-                _added = false;
-            }
-
-            DestroyWindow(_window);
-            _window = IntPtr.Zero;
+            return;
         }
 
-        if (_ownsIcon)
+        _disposed = true;
+
+        var window = _window;
+        if (window != IntPtr.Zero)
         {
-            if (_iconLarge != IntPtr.Zero)
-            {
-                DestroyIcon(_iconLarge);
-            }
-
-            if (_iconSmall != IntPtr.Zero && _iconSmall != _iconLarge)
-            {
-                DestroyIcon(_iconSmall);
-            }
-
-            _iconLarge = IntPtr.Zero;
-            _iconSmall = IntPtr.Zero;
-            _ownsIcon = false;
+            PostMessageW(window, WmClose, IntPtr.Zero, IntPtr.Zero);
         }
 
-        if (_classAtom != 0)
+        if (_thread.IsAlive && !_thread.Join(TimeSpan.FromSeconds(2)))
         {
-            UnregisterClassW(ClassName, GetModuleHandleW(null));
-            _classAtom = 0;
+            // 线程还卡在消息循环里（比如菜单正开着）：此时不能 Dispose 等待锁，
+            // 否则它稍后 SignalReady 会撞上已释放对象，后台线程抛异常直接带走整个进程
+            AppLog.Warn("托盘线程未在 2 秒内退出");
+            return;
         }
 
-        if (ReferenceEquals(_current, this))
+        _ready.Dispose();
+    }
+
+    /// <summary>放开构造方的等待；线程可能晚于 Dispose 走到这里，所以吞掉「已释放」。</summary>
+    private void SignalReady()
+    {
+        try
         {
-            _current = null;
+            _ready.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 已经在退出了，没人还在等
         }
     }
 
-    private void CreateWindow()
+    /// <summary>托盘线程主体：注册窗口类 → 建隐藏消息窗口 → 挂图标 → 自带消息循环。</summary>
+    private void Run()
     {
-        _current = this;
-        _wndProcDelegate = OnWndProc;
-        _taskbarCreatedMessage = RegisterWindowMessageW("TaskbarCreated");
-
-        var instance = GetModuleHandleW(null);
-        var windowClass = new WndClassEx
+        try
         {
-            cbSize = (uint)Marshal.SizeOf<WndClassEx>(),
-            style = 0,
-            lpfnWndProc = _wndProcDelegate,
-            hInstance = instance,
-            lpszClassName = ClassName,
-        };
+            // 类名每个实例唯一：同进程内重复 RegisterClassExW 同名类会失败，而失败原因很难在日志里看出来
+            _className = "MiHomeDesktopTray." + Guid.NewGuid().ToString("N");
+            var instance = GetModuleHandleW(null);
+            _taskbarCreatedMessage = RegisterWindowMessageW("TaskbarCreated");
 
-        _classAtom = RegisterClassExW(ref windowClass);
-        if (_classAtom == 0)
-        {
-            throw new InvalidOperationException("注册托盘窗口类失败");
-        }
-
-        // 隐藏的顶层窗口：不显示、不占任务栏，但能收到 TaskbarCreated 广播
-        _window = CreateWindowExW(
-            0,
-            ClassName,
-            "MiHomeTray",
-            0,
-            0, 0, 0, 0,
-            IntPtr.Zero,
-            IntPtr.Zero,
-            instance,
-            IntPtr.Zero);
-
-        if (_window == IntPtr.Zero)
-        {
-            throw new InvalidOperationException("创建托盘消息窗口失败");
-        }
-    }
-
-    /// <summary>优先加载随程序分发的自定义图标，缺失时退回系统默认应用图标。</summary>
-    private void LoadTrayIcon()
-    {
-        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "mihome.ico");
-        if (File.Exists(path) && ExtractIconExW(path, 0, out var large, out var small, 1) > 0)
-        {
-            _iconLarge = large;
-            _iconSmall = small;
-            if (_iconSmall == IntPtr.Zero)
+            var windowClass = new WndClassEx
             {
-                _iconSmall = _iconLarge;
+                cbSize = (uint)Marshal.SizeOf<WndClassEx>(),
+                style = 0,
+                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
+                hInstance = instance,
+                lpszClassName = _className,
+            };
+
+            if (RegisterClassExW(ref windowClass) == 0)
+            {
+                Fail("注册托盘窗口类失败", Marshal.GetLastWin32Error());
+                return;
             }
 
-            if (_iconLarge == IntPtr.Zero)
+            // 隐藏的顶层窗口：不显示、不占任务栏；但必须是顶层（不是 message-only），否则收不到
+            // TaskbarCreated 广播 —— 资源管理器重启后图标就再也回不来了
+            _window = CreateWindowExW(
+                0,
+                _className,
+                "MiHomeTray",
+                0,
+                0, 0, 0, 0,
+                IntPtr.Zero,
+                IntPtr.Zero,
+                instance,
+                IntPtr.Zero);
+
+            if (_window == IntPtr.Zero)
             {
-                _iconLarge = _iconSmall;
+                Fail("创建托盘消息窗口失败", Marshal.GetLastWin32Error());
+                return;
             }
 
-            _ownsIcon = _iconLarge != IntPtr.Zero;
-            if (TrayIconHandle != IntPtr.Zero)
+            LoadIcon();
+            if (!AddIcon())
             {
                 return;
             }
-        }
 
-        _iconSmall = LoadIconW(IntPtr.Zero, new IntPtr(IdiApplication));
+            _available = true;
+            SignalReady();
+            AppLog.Write("系统托盘图标已就绪");
+
+            while (GetMessageW(out var message, IntPtr.Zero, 0, 0) > 0)
+            {
+                DispatchMessageW(ref message);
+            }
+
+            // 收尾必须在窗口所属线程上做：NIM_DELETE / DestroyWindow 都认线程
+            RemoveIcon();
+            if (_window != IntPtr.Zero)
+            {
+                DestroyWindow(_window);
+                _window = IntPtr.Zero;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("托盘线程异常", ex);
+        }
+        finally
+        {
+            ReleaseIcon();
+
+            if (_className.Length > 0)
+            {
+                UnregisterClassW(_className, GetModuleHandleW(null));
+                _className = string.Empty;
+            }
+
+            // 初始化就失败时也要放开等锁，否则构造方要白等满 5 秒
+            SignalReady();
+        }
     }
 
-    private IntPtr TrayIconHandle => _iconSmall != IntPtr.Zero ? _iconSmall : _iconLarge;
+    private void Fail(string context, int error)
+    {
+        AppLog.Error(context, new InvalidOperationException($"Win32 错误码 {error}"));
+    }
 
-    private void AddIcon()
+    /// <summary>优先加载随程序分发的图标；缺失时退回系统默认应用图标（有图标总比没有强）。</summary>
+    private void LoadIcon()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "mihome.ico");
+        if (File.Exists(path))
+        {
+            var size = GetSystemMetrics(SmCxSmIcon);
+            var handle = LoadImageW(IntPtr.Zero, path, ImageIcon, size, size, LrLoadFromFile);
+            if (handle != IntPtr.Zero)
+            {
+                _icon = handle;
+                _ownsIcon = true;
+                return;
+            }
+
+            AppLog.Warn($"托盘图标文件加载失败（{path}，错误码 {Marshal.GetLastWin32Error()}），改用系统默认图标");
+        }
+        else
+        {
+            AppLog.Warn($"托盘图标文件缺失（{path}），改用系统默认图标");
+        }
+
+        _icon = LoadIconW(IntPtr.Zero, new IntPtr(IdiApplication));
+    }
+
+    private bool AddIcon()
     {
         var data = CreateData();
-        data.uFlags = NifMessage | NifIcon | NifTip;
+        data.uFlags = NifMessage | NifIcon | NifTip | NifShowTip;
         data.uCallbackMessage = WmTrayCallback;
-        data.hIcon = TrayIconHandle;
+        data.hIcon = _icon;
         data.szTip = "米家桌面控制台";
-        _added = Shell_NotifyIconW(NimAdd, ref data);
+
+        if (!Shell_NotifyIconW(NimAdd, ref data))
+        {
+            Fail("Shell_NotifyIcon 添加图标失败", Marshal.GetLastWin32Error());
+            return false;
+        }
+
+        _added = true;
+
+        // 版本 4：气泡走系统 toast、右键统一成 WM_CONTEXTMENU，且需要显式开 NIF_SHOWTIP 才显示提示
+        data.uVersion = NotifyIconVersion4;
+        if (!Shell_NotifyIconW(NimSetVersion, ref data))
+        {
+            AppLog.Warn($"托盘图标未切到 NOTIFYICON_VERSION_4（错误码 {Marshal.GetLastWin32Error()}），退化为经典回调");
+        }
+
+        LogIconRect();
+        return true;
+    }
+
+    /// <summary>
+    /// 记一行图标在通知区域的位置：Shell 受理 NIM_ADD 不等于图标真的画出来了，
+    /// 这个坐标是「图标已登记到资源管理器」的直接证据，排「托盘看不见」时先看它。
+    /// </summary>
+    private void LogIconRect()
+    {
+        var identifier = new NotifyIconIdentifier
+        {
+            cbSize = (uint)Marshal.SizeOf<NotifyIconIdentifier>(),
+            hWnd = _window,
+            uID = 1,
+            guidItem = IconGuid,
+        };
+
+        var result = Shell_NotifyIconGetRect(ref identifier, out var rect);
+        if (result == 0)
+        {
+            AppLog.Write($"托盘图标位置：({rect.Left},{rect.Top}) {rect.Right - rect.Left}×{rect.Bottom - rect.Top}");
+        }
+        else
+        {
+            AppLog.Warn($"托盘图标已登记但取不到位置（hr=0x{result:X8}）：多出现在图标被折叠进溢出的情况");
+        }
+    }
+
+    private void RemoveIcon()
+    {
         if (!_added)
         {
-            throw new InvalidOperationException("Shell_NotifyIcon 添加图标失败");
+            return;
+        }
+
+        _added = false;
+        _available = false;
+        var data = CreateData();
+        Shell_NotifyIconW(NimDelete, ref data);
+    }
+
+    private void ReleaseIcon()
+    {
+        if (!_ownsIcon)
+        {
+            _icon = IntPtr.Zero;
+            return;
+        }
+
+        if (_icon != IntPtr.Zero)
+        {
+            DestroyIcon(_icon);
+        }
+
+        _icon = IntPtr.Zero;
+        _ownsIcon = false;
+    }
+
+    /// <summary>Explorer 重启后图标会被清掉：收到广播就重新挂一次。</summary>
+    private void AddIconSafe()
+    {
+        try
+        {
+            _added = false;
+            _available = AddIcon();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("托盘图标恢复失败", ex);
         }
     }
 
@@ -277,50 +443,75 @@ public sealed class TrayIconService : IDisposable
         szTip = string.Empty,
         szInfo = string.Empty,
         szInfoTitle = string.Empty,
+        guidItem = IconGuid,
     };
 
     private IntPtr OnWndProc(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam)
     {
         if (message == WmTrayCallback)
         {
-            switch ((uint)lParam)
+            // 版本 4 下 lParam 低字是事件、高字是图标 id；版本 0 下 lParam 本身就是鼠标消息。
+            // 两边的事件值不重叠，所以同一套 switch 两种语义都能吃。
+            var notification = (uint)(lParam.ToInt64() & 0xFFFF);
+            switch (notification)
             {
+                case NinSelect:
+                case NinKeySelect:
                 case WmLButtonUp:
-                    InvokeSafely(_openMain);
-                    return IntPtr.Zero;
                 case WmLButtonDblClk:
-                    InvokeSafely(_openMain);
+                    InvokeOnUi(_openMain);
                     return IntPtr.Zero;
+
+                case WmContextMenu:
                 case WmRButtonUp:
                     ShowMenu();
                     return IntPtr.Zero;
+
+                default:
+                    return IntPtr.Zero;
             }
         }
-        else if (message == _taskbarCreatedMessage && _taskbarCreatedMessage != 0)
+
+        if (message == WmShowBalloon)
         {
-            // Explorer 重启后图标会被清掉，收到广播就重新添加
+            ShowPendingBalloon();
+            return IntPtr.Zero;
+        }
+
+        if (_taskbarCreatedMessage != 0 && message == _taskbarCreatedMessage)
+        {
             AddIconSafe();
             return IntPtr.Zero;
         }
-        else if (message == WmDestroy)
+
+        if (message == WmClose)
         {
-            _window = IntPtr.Zero;
+            PostQuitMessage(0);
             return IntPtr.Zero;
         }
 
         return DefWindowProcW(hWnd, message, wParam, lParam);
     }
 
-    private void AddIconSafe()
+    private void ShowPendingBalloon()
     {
+        if (!_balloons.TryDequeue(out var request))
+        {
+            return;
+        }
+
         try
         {
-            _added = false;
-            AddIcon();
+            var data = CreateData();
+            data.uFlags = NifInfo;
+            data.szInfoTitle = Clip(request.Title, 63);
+            data.szInfo = Clip(request.Body, 255);
+            data.dwInfoFlags = request.IsError ? NiifError : NiifInfo;
+            Shell_NotifyIconW(NimModify, ref data);
         }
         catch (Exception ex)
         {
-            AppLog.Error("托盘图标恢复失败", ex);
+            AppLog.Error("托盘气泡提示失败", ex);
         }
     }
 
@@ -329,13 +520,14 @@ public sealed class TrayIconService : IDisposable
         var menu = CreatePopupMenu();
         if (menu == IntPtr.Zero)
         {
+            AppLog.Warn("创建托盘菜单失败");
             return;
         }
 
         var actions = new Dictionary<int, Action>();
         try
         {
-            var entries = _menuBuilder();
+            var entries = BuildMenuEntries();
             var id = MenuIdBase;
 
             foreach (var entry in entries)
@@ -381,11 +573,13 @@ public sealed class TrayIconService : IDisposable
                 0,
                 _window,
                 IntPtr.Zero);
+
+            // 菜单收起后给窗口补一条消息：否则菜单会「粘」在屏幕上
             PostMessageW(_window, WmNull, IntPtr.Zero, IntPtr.Zero);
 
             if (actions.TryGetValue(chosen, out var action))
             {
-                InvokeSafely(action);
+                InvokeOnUi(action);
             }
         }
         catch (Exception ex)
@@ -395,6 +589,78 @@ public sealed class TrayIconService : IDisposable
         finally
         {
             DestroyMenu(menu);
+        }
+    }
+
+    /// <summary>
+    /// 菜单项要在 UI 线程上算（读的是窗口可见性等界面状态），托盘线程同步等结果；
+    /// 超时或失败时返回空列表，右键仍然弹得出菜单框架，不会点了没反应。
+    /// </summary>
+    private IReadOnlyList<TrayMenuEntry> BuildMenuEntries()
+    {
+        if (_uiQueue is null)
+        {
+            return _menuBuilder();
+        }
+
+        IReadOnlyList<TrayMenuEntry>? entries = null;
+        Exception? failure = null;
+        using var done = new ManualResetEventSlim(false);
+
+        var queued = _uiQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                entries = _menuBuilder();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+
+        if (!queued)
+        {
+            AppLog.Warn("托盘菜单构建无法投递到 UI 线程");
+            return Array.Empty<TrayMenuEntry>();
+        }
+
+        if (!done.Wait(MenuBuildTimeout))
+        {
+            AppLog.Warn("托盘菜单构建超时");
+            return Array.Empty<TrayMenuEntry>();
+        }
+
+        if (failure is not null)
+        {
+            AppLog.Error("托盘菜单构建失败", failure);
+            return Array.Empty<TrayMenuEntry>();
+        }
+
+        return entries ?? Array.Empty<TrayMenuEntry>();
+    }
+
+    /// <summary>把动作回投到 UI 线程（窗口 / AppWindow 都有线程亲和性，托盘线程不能直接动）。</summary>
+    private void InvokeOnUi(Action action)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_uiQueue is null)
+        {
+            InvokeSafely(action);
+            return;
+        }
+
+        if (!_uiQueue.TryEnqueue(() => InvokeSafely(action)))
+        {
+            AppLog.Warn("托盘动作无法投递到 UI 线程");
         }
     }
 
@@ -410,7 +676,11 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
-    private const string ClassName = "MiHomeDesktopTrayWindow";
+    /// <summary>气泡文本有长度上限（64 / 256 个字符，含终止符），超长会被截断成半个字。</summary>
+    private static string Clip(string text, int max)
+        => text.Length <= max ? text : text[..max];
+
+    private sealed record BalloonRequest(string Title, string Body, bool IsError);
 
     private delegate IntPtr WndProc(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
 
@@ -419,7 +689,7 @@ public sealed class TrayIconService : IDisposable
     {
         public uint cbSize;
         public uint style;
-        [MarshalAs(UnmanagedType.FunctionPtr)] public WndProc lpfnWndProc;
+        public IntPtr lpfnWndProc;
         public int cbClsExtra;
         public int cbWndExtra;
         public IntPtr hInstance;
@@ -458,8 +728,40 @@ public sealed class TrayIconService : IDisposable
         public int Y;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NotifyIconIdentifier
+    {
+        public uint cbSize;
+        public IntPtr hWnd;
+        public uint uID;
+        public Guid guidItem;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Msg
+    {
+        public IntPtr hWnd;
+        public uint Message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint Time;
+        public Point Pt;
+    }
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool Shell_NotifyIconW(uint message, ref NotifyIconData data);
+
+    [DllImport("shell32.dll")]
+    private static extern int Shell_NotifyIconGetRect(ref NotifyIconIdentifier identifier, out Rect rect);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern ushort RegisterClassExW(ref WndClassEx windowClass);
@@ -472,20 +774,32 @@ public sealed class TrayIconService : IDisposable
         uint exStyle, string className, string windowName, uint style,
         int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyWindow(IntPtr hWnd);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadImageW(IntPtr instance, string name, uint type, int cx, int cy, uint load);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr LoadIconW(IntPtr instance, IntPtr iconName);
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint ExtractIconExW(string file, int index, out IntPtr large, out IntPtr small, uint count);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr icon);
 
     [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr icon);
+    private static extern int GetSystemMetrics(int index);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int GetMessageW(out Msg message, IntPtr hWnd, uint min, uint max);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr DispatchMessageW(ref Msg message);
+
+    [DllImport("user32.dll")]
+    private static extern void PostQuitMessage(int exitCode);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandleW(string? moduleName);

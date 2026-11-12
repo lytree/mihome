@@ -334,6 +334,15 @@ public sealed class AccountStatus
 
     public bool TokenAvailable { get; init; }
 
+    /// <summary>
+    /// 当前小米账号 uid（原生回 <c>userId</c>，本机实测是纯数字串 <c>2218394416</c>）。
+    /// <para>
+    /// 用来给 HC 的本地设备历史选账号分组：<c>device-history.json</c> 按 uid 分组，
+    /// 换过账号的机器上混着别人的设备，不按 uid 过滤会列出不相干的手机。
+    /// </para>
+    /// </summary>
+    public string UserId { get; init; } = string.Empty;
+
     public static AccountStatus FromJson(JsonNode? node) => node is not JsonObject obj
         ? new AccountStatus()
         : new AccountStatus
@@ -341,6 +350,8 @@ public sealed class AccountStatus
             LoggedIn = JsonHelpers.Bool(obj["loggedIn"]),
             Source = JsonHelpers.String(obj["source"]) ?? string.Empty,
             TokenAvailable = JsonHelpers.Bool(obj["tokenAvailable"]),
+            // 原生两种形状都见过：字符串 uid，或直接给数字
+            UserId = JsonHelpers.String(obj["userId"]) ?? JsonHelpers.Long(obj["userId"])?.ToString() ?? string.Empty,
         };
 }
 

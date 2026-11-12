@@ -40,6 +40,17 @@ public sealed class DevicesViewModel : ObservableObject
     private bool _hasActiveTransfer;
     private bool _isSending;
 
+    /// <summary>当前账号 uid：HC 的本地设备历史按 uid 分组，合并前要选对分组。</summary>
+    private string _accountUserId = string.Empty;
+
+    /// <summary>互联运行时（XiaoMi Continuity Service）状态，空列表时用来解释「为什么一台都没有」。</summary>
+    private InterconnectRuntimeStatus _runtime = InterconnectRuntimeStatus.Unknown("尚未检测");
+
+    private string _runtimeHint = string.Empty;
+
+    /// <summary>历史合并日志的去重键（账号 + 台数），只在变化时落一行。</summary>
+    private string _historyLoggedKey = string.Empty;
+
     public DevicesViewModel()
     {
         Devices = [];
@@ -54,6 +65,7 @@ public sealed class DevicesViewModel : ObservableObject
         RemoveCommand = TrackAsync(RemoveAsync, () => HasSelectedDevice && !IsBusy, ShowError);
         AddDeviceCommand = TrackAsync(AddDeviceAsync, () => !IsBusy, ShowError);
         CancelAddDeviceCommand = TrackAsync(CancelAddDeviceAsync, () => IsQrActive, ShowError);
+        StartRuntimeCommand = TrackAsync(StartRuntimeAsync, () => CanStartRuntime && !IsBusy, ShowError);
     }
 
     public ObservableCollection<InterconnectDevice> Devices { get; }
@@ -241,6 +253,27 @@ public sealed class DevicesViewModel : ObservableObject
         private set => SetProperty(ref _qrValue, value);
     }
 
+    /// <summary>
+    /// 空列表时的原因说明：运行时没起来、还是运行时正常但同账号下没有设备。
+    /// 没有可说的就不显示（<see cref="ShowRuntimeHint"/> 为 false），避免空喊口号。
+    /// </summary>
+    public string RuntimeHint
+    {
+        get => _runtimeHint;
+        private set
+        {
+            if (SetProperty(ref _runtimeHint, value))
+            {
+                OnPropertyChanged(nameof(ShowRuntimeHint));
+            }
+        }
+    }
+
+    public bool ShowRuntimeHint => RuntimeHint.Length > 0;
+
+    /// <summary>「启动运行时」按钮是否可用：只有服务存在但没在跑才给这个入口。</summary>
+    public bool CanStartRuntime => _runtime.CanStart;
+
     public ICommand RefreshCommand { get; }
 
     public ICommand SwitchCommand { get; }
@@ -250,6 +283,9 @@ public sealed class DevicesViewModel : ObservableObject
     public ICommand AddDeviceCommand { get; }
 
     public ICommand CancelAddDeviceCommand { get; }
+
+    /// <summary>提权启动互联运行时（<c>XiaoMi Continuity Service</c>）。</summary>
+    public ICommand StartRuntimeCommand { get; }
 
     /// <summary>页面卸载时解绑事件（页面每次导航都会新建）。</summary>
     public void Detach()
@@ -280,7 +316,12 @@ public sealed class DevicesViewModel : ObservableObject
     }
 
     private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
-        => AppServices.Post(() => ApplyDevices(devices));
+        => AppServices.Post(() =>
+        {
+            // 事件载荷只有原生列表：同样把历史补回来，否则设备掉线时列表会突然「少一台」
+            ApplyDevices(MergeHistory(devices));
+            RefreshRuntime();
+        });
 
     private void OnAddDeviceQrStatus(AddDeviceQrStatus status)
         => AppServices.Post(() => ApplyQrStatus(status));
@@ -418,7 +459,13 @@ public sealed class DevicesViewModel : ObservableObject
         {
             var previousId = SelectedDevice?.Id;
             var devices = await client.ListDevicesAsync().ConfigureAwait(true);
-            ApplyDevices(devices);
+
+            // 原生只回「此刻发现的设备」：对端离线时是空数组。HC 官方界面会把本地
+            // device-history.json 里的设备补成离线项，这里照同样口径合并，否则同一台手机
+            // 在官方客户端看得见、在我们这里「一台都没有」。
+            _accountUserId = await TryGetAccountUserIdAsync(client).ConfigureAwait(true);
+            ApplyDevices(MergeHistory(devices));
+            RefreshRuntime();
 
             var remembered = AppServices.Settings.RememberedDeviceId;
             SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.Id == previousId))
@@ -427,8 +474,17 @@ public sealed class DevicesViewModel : ObservableObject
                 ?? Devices.FirstOrDefault(d => d.IsOnline)
                 ?? Devices.FirstOrDefault();
 
-            StatusMessage = Devices.Count == 0 ? "暂无设备，可扫码添加" : $"已发现 {Devices.Count} 台设备";
-            AppLog.Write($"HC 设备列表刷新完成：{Devices.Count} 台（选中={SelectedDevice?.DisplayName ?? "无"}）");
+            var online = Devices.Count(device => device.IsOnline);
+            StatusMessage = Devices.Count switch
+            {
+                0 when _runtime.CanStart => "互联运行时未启动：设备发现不可用",
+                0 => "暂无设备，可扫码添加",
+                _ when online == 0 => $"{Devices.Count} 台设备均离线" + (_runtime.CanStart ? "（运行时未启动）" : string.Empty),
+                _ => $"已发现 {Devices.Count} 台设备（在线 {online} 台）",
+            };
+            AppLog.Write(
+                $"HC 设备列表刷新完成：{Devices.Count} 台（在线 {online}，选中={SelectedDevice?.DisplayName ?? "无"}，" +
+                $"运行时={_runtime.Verdict}）");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -611,6 +667,115 @@ public sealed class DevicesViewModel : ObservableObject
         }
 
         RefreshFeatures();
+    }
+
+    /// <summary>
+    /// 原生列表 + HC 本地设备历史。原生是权威（同一 id 保原生那条），历史只补「配对过但此刻没发现」的设备。
+    /// </summary>
+    private IReadOnlyList<InterconnectDevice> MergeHistory(IReadOnlyList<InterconnectDevice> devices)
+        => DeviceListMerge.Merge(devices, LoadHistoryDevices());
+
+    private IReadOnlyList<InterconnectDevice> LoadHistoryDevices()
+    {
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var history = DeviceHistoryArchive.Load(DeviceHistoryArchive.PathFor(localAppData), _accountUserId);
+
+        // 同一账号、同一台数只记一行，别每次刷新刷屏
+        var key = $"{_accountUserId}|{history.Count}";
+        if (history.Count > 0 && key != _historyLoggedKey)
+        {
+            _historyLoggedKey = key;
+            AppLog.Write(
+                $"HC 本地设备历史：补 {history.Count} 台离线设备" +
+                $"（账号={(_accountUserId.Length > 0 ? _accountUserId : "未取到 uid")}）");
+        }
+
+        return history;
+    }
+
+    private static async Task<string> TryGetAccountUserIdAsync(InterconnectClient client)
+    {
+        try
+        {
+            return (await client.GetAccountStatusAsync().ConfigureAwait(true)).UserId;
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            // 拿不到 uid 时不按账号过滤：历史文件只有一个账号时仍能合并（见 DeviceHistoryArchive.Parse）
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// 只读探测互联运行时（<c>XiaoMi Continuity Service</c>）：只在「一台在线设备都没有」时做，
+    /// 用来解释空列表/全离线的原因，并在能修的时候给出「启动运行时」入口。
+    /// </summary>
+    private void RefreshRuntime()
+    {
+        if (Devices.Any(device => device.IsOnline))
+        {
+            _runtime = InterconnectRuntimeStatus.Unknown("已有在线设备，无需诊断");
+            RuntimeHint = string.Empty;
+            OnPropertyChanged(nameof(CanStartRuntime));
+            return;
+        }
+
+        _runtime = InterconnectRuntime.Check();
+
+        RuntimeHint = _runtime.Verdict switch
+        {
+            InterconnectRuntimeVerdict.Stopped =>
+                $"{InterconnectRuntime.DisplayName} 未启动：设备发现与扫码添加都不可用，" +
+                "列表里只剩本地历史设备（离线）。点右侧「启动运行时」修好（需要管理员确认）。",
+            InterconnectRuntimeVerdict.Pending =>
+                $"{InterconnectRuntime.DisplayName} 正在启动，几秒后刷新设备列表。",
+            InterconnectRuntimeVerdict.Missing =>
+                $"系统里没有 {InterconnectRuntime.DisplayName}：HyperConnect 组件缺失，互联能力不可用。",
+            InterconnectRuntimeVerdict.Ready =>
+                "互联运行时正常，但同账号下暂未发现设备：确认手机与电脑在同一局域网、登录同一小米账号；" +
+                "刚启动过运行时的话，重启本应用再试。",
+            _ => string.Empty,
+        };
+
+        OnPropertyChanged(nameof(CanStartRuntime));
+    }
+
+    /// <summary>
+    /// 提权启动运行时，成功后立刻重刷列表（宿主订阅了服务状态变化，Lyra 会重新初始化）。
+    /// </summary>
+    private async Task StartRuntimeAsync()
+    {
+        IsBusy = true;
+        var started = false;
+        try
+        {
+            StatusMessage = $"正在启动 {InterconnectRuntime.DisplayName}…";
+
+            // 提权 + 等状态要几秒，别占 UI 线程（WaitForExit / Sleep 都是阻塞的）
+            var result = await Task.Run(() =>
+            {
+                var ok = InterconnectRuntime.TryStartElevated(out var message, out var canceled);
+                return (ok, message, canceled);
+            }).ConfigureAwait(true);
+
+            StatusMessage = result.message;
+            AppLog.Write($"HC 运行时启动：accepted={result.ok} canceled={result.canceled}（{result.message}）");
+            started = result.ok;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        if (started)
+        {
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        else
+        {
+            // 失败时把状态重新读一遍：可能已被别处（服务管理器 / 官方客户端）拉起
+            RefreshRuntime();
+        }
     }
 
     /// <summary>

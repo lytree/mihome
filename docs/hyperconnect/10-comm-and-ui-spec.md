@@ -140,6 +140,7 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 | 二级 | 妙享桌面 | `iscreen` | `ScreenPage` | 共享桌面 + 投屏画面宿主区 + 最近应用 |
 | 二级 | 跨设备剪贴板 | `ikeyboard` | `CapabilitiesPage` | 剪贴板开关与状态回读 |
 | — | 设置 | `settings` | `SettingsPage` | 账号 / 外观 / 通知；「设备互联」区块：宿主、账号通道、隐私协议、一键体检、检查更新 |
+| — | 诊断 | `diagnostics` | `DiagnosticsPage` | **2026-11-12 新增**：互联运行时（`micont_service`）状态监测 + 软件日志 / 原生运行时日志查看，见 §10.5.8 |
 
 ### 10.5.1 概览（原「互联设备」）`InterconnectDevicesPage`
 
@@ -241,6 +242,21 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 
 > 系统通知与检查更新入口已接入；诊断里只有平台状态可用——私网 / 定位授权两个方法在当前宿主上是 `-32601`，
 > 界面按"宿主未实现"展示，不再当成错误。对应表格见 §10.7.3 与 §10.9。
+
+### 10.5.8 诊断 `DiagnosticsPage`
+
+> **2026-11-12 新增**。起因：设备页只能说「没有设备」，说不出「运行时服务停了 / 宿主没握手 / 账号没登」。
+> 2026-11-10 本机 `XiaoMi Continuity Service` 无声退出后，两台设备全部「消失」，排查要翻三个目录。
+
+| 区块 | 界面格式 | 数据来源 |
+| --- | --- | --- |
+| 运行时状态 | 状态胶囊（运行中 / 已停止 / 其它）+ 明细行：服务状态、服务名、启动类型、PID、可执行文件、原生宿主、互联链路 | SCM 只读查询（`InterconnectRuntime.Check`，`advapi32!QueryServiceStatusEx`）+ 注册表 `HKLM\SYSTEM\CurrentControlSet\Services\micont_service` 的 `ImagePath` / `Start` + `InterconnectSession.StatusText` / `LinkHealth` |
+| 宿主详情 | 宿主版本 / 账号 / 原生发现台数 | `getPlatformStatus`、`getAccountStatus`、`listDevices`——**只在手动刷新时调**，轮询不碰 RPC |
+| 启动运行时 | 强调色按钮，只在「服务存在但已停止」时出现 | `sc start micont_service`（UAC 提权，复用防火墙放行的提权路径） |
+| 日志 | 来源下拉 + 跟随最新 + 打开目录 + 复制 + 清空显示 + 等宽只读文本（尾部 400 行） | 软件日志 `%LOCALAPPDATA%\MiHome.NET\logs\desktop-*.log`；宿主 stdout（从软件日志筛 `[native-host stdout]`）；运行时服务 `%ProgramData%\MI\Lyra\Log\micont_service_micont_*.log`；宿主日志 `<宿主目录>\micont\logs\MiPcContinuity_micont_*.log` |
+
+> 轮询 3 秒一轮、只查 SCM 与日志尾巴；页面卸载即停。日志按块读末尾 512 KB
+> （`LogTail`），运行时日志单文件 5 MB 且滚动很快，全量读会卡 UI。
 
 ---
 

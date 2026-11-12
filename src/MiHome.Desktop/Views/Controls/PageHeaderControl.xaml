@@ -1,23 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
 <UserControl
     x:Class="MiHome.Desktop.Views.Controls.PageHeaderControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <StackPanel Orientation="Horizontal" Spacing="12">
-        <Border Style="{StaticResource ShellIconTileStyle}">
-            <FontIcon
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                FontSize="16"
-                Foreground="{ThemeResource ShellOnAccentBrush}"
-                Glyph="{x:Bind IconGlyph, Mode=OneWay}" />
-        </Border>
-        <StackPanel VerticalAlignment="Center" Spacing="2">
-            <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="{x:Bind Title, Mode=OneWay}" />
-            <TextBlock
-                Style="{StaticResource ShellDescriptionStyle}"
-                Text="{x:Bind Subtitle, Mode=OneWay}"
-                TextWrapping="Wrap" />
-        </StackPanel>
+    <!-- 页头只留文字：页名在导航里已有对应项，再加图标块只会让顶部比内容更抢眼 -->
+    <StackPanel VerticalAlignment="Center" Spacing="2">
+        <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="{x:Bind Title, Mode=OneWay}" />
+        <TextBlock
+            Style="{StaticResource ShellDescriptionStyle}"
+            Text="{x:Bind Subtitle, Mode=OneWay}"
+            TextWrapping="Wrap" />
     </StackPanel>
 </UserControl>

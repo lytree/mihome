@@ -16,7 +16,6 @@
                 </Grid.ColumnDefinitions>
 
                 <controls:PageHeaderControl
-                    IconGlyph="{StaticResource IconNavNotifications}"
                     Subtitle="互传到达 / 完成、设备事件与告警、定时和自动化执行结果都会记录在这里；窗口收进托盘时也会弹系统通知。"
                     Title="通知" />
 

@@ -64,7 +64,7 @@ public partial class App : Application
     /// <summary>系统托盘（初始化失败时为 <c>null</c>）。</summary>
     public TrayIconService? Tray => _tray;
 
-    /// <summary>设置被修改并落盘后触发（导航入口、缩放、强调色等跟着刷新）。</summary>
+    /// <summary>设置被修改并落盘后触发（导航入口、强调色等跟着刷新）。</summary>
     public event EventHandler? SettingsApplied;
 
     /// <summary>米家登录态变化（扫码登录成功 / 退出登录）后触发，标题栏的登录指示跟着变。</summary>
@@ -158,7 +158,9 @@ public partial class App : Application
         _window.Activate();
         AppLog.Write("主窗口已激活");
 
-        _tray = new TrayIconService(BuildTrayMenu, ShowMainWindow);
+        // 托盘跑在自己的 STA 线程上；菜单项与动作都回投到窗口的 DispatcherQueue
+        _tray = new TrayIconService(BuildTrayMenu, ShowMainWindow, _window.DispatcherQueue);
+        AppLog.Write($"托盘可用={_tray.IsAvailable}");
 
         // 系统通知被管理员权限 / 通知设置拦住时，改用托盘气泡提示，提醒仍然落到桌面
         AppServices.Notifications.Fallback = (title, body, isError) => _tray?.ShowBalloon(title, body, isError);
@@ -216,10 +218,9 @@ public partial class App : Application
         SettingsApplied?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>应用界面缩放与强调色。</summary>
+    /// <summary>应用强调色。</summary>
     public void ApplyVisualSettings()
     {
-        _window?.SetUiScale(Settings.UiScale);
         AccentColorService.Apply(Settings.AccentColor);
     }
 

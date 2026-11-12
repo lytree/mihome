@@ -107,7 +107,6 @@ public sealed class SettingsPageViewModel : ObservableObject
     private bool _minimizeToTrayOnMinimize;
     private bool _startMinimizedToTray;
     private bool _checkUpdatesOnStartup;
-    private double _uiScale;
     private int _accentPresetIndex;
     private string _defaultRoomOption = FollowLastRoom;
     private string _status = string.Empty;
@@ -138,7 +137,6 @@ public sealed class SettingsPageViewModel : ObservableObject
         _minimizeToTrayOnMinimize = settings.MinimizeToTrayOnMinimize;
         _startMinimizedToTray = settings.StartMinimizedToTray;
         _checkUpdatesOnStartup = settings.CheckUpdatesOnStartup;
-        _uiScale = settings.UiScale;
         _accentPresetIndex = ResolveAccentIndex(settings.AccentColor);
         _defaultRoomOption = settings.DefaultRoom is { Length: > 0 } room ? room : FollowLastRoom;
 
@@ -209,24 +207,6 @@ public sealed class SettingsPageViewModel : ObservableObject
             Status = _settings.DefaultRoom is null
                 ? "启动后将回到上次停留的房间"
                 : $"启动后默认打开「{_settings.DefaultRoom}」";
-        }
-    }
-
-    /// <summary>界面缩放百分比。</summary>
-    public double UiScale
-    {
-        get => _uiScale;
-        set
-        {
-            var clamped = Math.Clamp(Math.Round(value), 50, 200);
-            if (!SetProperty(ref _uiScale, clamped))
-            {
-                return;
-            }
-
-            _settings.UiScale = (int)clamped;
-            App.Current.ApplySettings();
-            Status = $"界面缩放已设为 {clamped:0}%";
         }
     }
 
