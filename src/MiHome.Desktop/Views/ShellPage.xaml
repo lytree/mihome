@@ -23,7 +23,7 @@
                     Content="概览"
                     Tag="ihome">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE80F;" />
+                        <FontIcon Glyph="{StaticResource IconNavHome}" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
@@ -34,7 +34,7 @@
                     Content="设备"
                     Tag="devices">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8B7;" />
+                        <FontIcon Glyph="{StaticResource IconNavDevices}" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem
@@ -42,12 +42,12 @@
                     Content="场景"
                     Tag="scenes">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE945;" />
+                        <FontIcon Glyph="{StaticResource IconNavScenes}" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="自动化" Tag="automation">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE9D5;" />
+                        <FontIcon Glyph="{StaticResource IconNavAutomation}" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
@@ -59,13 +59,13 @@
                 -->
                 <NavigationViewItem Content="小爱语音" Tag="voice">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE720;" />
+                        <FontIcon Glyph="{StaticResource IconNavVoice}" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <!-- 通知紧贴在设置上方，与窗口类应用「铃铛 + 齿轮」的常见分组一致 -->
                 <NavigationViewItem Content="通知" Tag="notifications">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE7BA;" />
+                        <FontIcon Glyph="{StaticResource IconNavNotifications}" />
                     </NavigationViewItem.Icon>
                     <NavigationViewItem.InfoBadge>
                         <InfoBadge
@@ -76,7 +76,7 @@
                 </NavigationViewItem>
                 <NavigationViewItem Content="设置" Tag="settings">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE713;" />
+                        <FontIcon Glyph="{StaticResource IconNavSettings}" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>

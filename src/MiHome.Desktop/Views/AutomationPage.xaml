@@ -3,7 +3,8 @@
     x:Class="MiHome.Desktop.Views.AutomationPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:vm="using:MiHome.Desktop.ViewModels">
+    xmlns:vm="using:MiHome.Desktop.ViewModels"
+    xmlns:controls="using:MiHome.Desktop.Views.Controls">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Padding="{StaticResource PagePadding}" Spacing="12">
@@ -14,18 +15,19 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Spacing="2">
-                    <TextBlock Style="{StaticResource ShellPageTitleStyle}" Text="自动化" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{x:Bind ViewModel.Hint, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-                </StackPanel>
+                <controls:PageHeaderControl
+                    IconGlyph="{StaticResource IconNavAutomation}"
+                    Subtitle="{x:Bind ViewModel.Hint, Mode=OneWay}"
+                    Title="自动化" />
 
                 <Button
                     Grid.Column="1"
-                    Click="OnNewRuleClick"
-                    Content="新建规则" />
+                    Click="OnNewRuleClick">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="{StaticResource IconActionAdd}" />
+                        <TextBlock Text="新建规则" />
+                    </StackPanel>
+                </Button>
             </Grid>
 
             <ItemsControl ItemsSource="{x:Bind ViewModel.Rules, Mode=OneWay}">
@@ -71,9 +73,24 @@
                                     Orientation="Horizontal"
                                     Spacing="6"
                                     VerticalAlignment="Center">
-                                    <Button Click="OnRunRuleClick" Content="试跑" />
-                                    <Button Click="OnEditRuleClick" Content="编辑" />
-                                    <Button Click="OnDeleteRuleClick" Content="删除" />
+                                    <Button Click="OnRunRuleClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="12" Glyph="{StaticResource IconActionRun}" />
+                                            <TextBlock Text="试跑" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="OnEditRuleClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="12" Glyph="{StaticResource IconActionEdit}" />
+                                            <TextBlock Text="编辑" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="OnDeleteRuleClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="12" Glyph="{StaticResource IconActionDelete}" />
+                                            <TextBlock Text="删除" />
+                                        </StackPanel>
+                                    </Button>
                                 </StackPanel>
                             </Grid>
                         </Border>

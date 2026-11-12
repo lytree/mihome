@@ -67,15 +67,15 @@ public sealed class NotificationEntry : ObservableObject
         }
     }
 
-    /// <summary>分类图标（Segoe Fluent Icons）。</summary>
+    /// <summary>分类图标（Segoe Fluent Icons，与 Themes/Icons.xaml 同一套字形）。</summary>
     [JsonIgnore]
     public string Glyph => Category switch
     {
-        NotificationCategory.Transfer => "\uE8A5",
-        NotificationCategory.Device => "\uE8B7",
-        NotificationCategory.Schedule => "\uE823",
+        NotificationCategory.Transfer => "\uE895",
+        NotificationCategory.Device => "\uE975",
+        NotificationCategory.Schedule => "\uE916",
         NotificationCategory.Automation => "\uE9D5",
-        _ => "\uE7BA",
+        _ => "\uE7E7",
     };
 
     /// <summary>分类文案。</summary>

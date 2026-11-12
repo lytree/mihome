@@ -258,6 +258,7 @@ public sealed class DeviceDetailViewModel : ObservableObject, IControlWriter
     private string _status = string.Empty;
     private string _model = string.Empty;
     private string _room = string.Empty;
+    private string _glyph = DeviceGlyphs.Default;
     private bool _hasSpec;
     private string? _specError;
     private bool _isBusy;
@@ -294,6 +295,13 @@ public sealed class DeviceDetailViewModel : ObservableObject, IControlWriter
     {
         get => _room;
         private set => SetProperty(ref _room, value);
+    }
+
+    /// <summary>页头的品类图标字形（灯 / 插座 / 传感器…）。</summary>
+    public string Glyph
+    {
+        get => _glyph;
+        private set => SetProperty(ref _glyph, value);
     }
 
     /// <summary>是否有规格。</summary>
@@ -345,6 +353,7 @@ public sealed class DeviceDetailViewModel : ObservableObject, IControlWriter
             }
 
             var spec = _hub.FindSpec(did) ?? await _hub.LoadSpecAsync(info);
+            Glyph = DeviceGlyphs.Resolve(info, spec);
 
             Name = _hub.DisplayName(info);
             Model = info.Model ?? "未知型号";

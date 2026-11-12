@@ -21,6 +21,7 @@ public sealed class DeviceTileViewModel : ObservableObject
     private bool _hasToggle;
     private string? _channel;
     private ImageSource? _icon;
+    private string _glyph = DeviceGlyphs.Default;
 
     /// <summary>设备 id。</summary>
     public required string Did { get; init; }
@@ -50,6 +51,13 @@ public sealed class DeviceTileViewModel : ObservableObject
 
     /// <summary>产品图标的可见性。</summary>
     public Visibility IconVisibility => _icon is null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>没拿到产品图时的品类图标字形（灯 / 插座 / 传感器…）。</summary>
+    public string Glyph
+    {
+        get => _glyph;
+        set => SetProperty(ref _glyph, value);
+    }
 
     /// <summary>没拿到图标时显示的占位图形。</summary>
     public Visibility PlaceholderVisibility => _icon is null ? Visibility.Visible : Visibility.Collapsed;
@@ -807,6 +815,7 @@ public sealed class DevicesPageViewModel : ObservableObject
         tile.Name = _hub.DisplayName(info);
         tile.Room = DeviceHub.RoomOf(info);
         tile.Model = info.Model ?? string.Empty;
+        tile.Glyph = DeviceGlyphs.Resolve(info, spec);
         tile.Online = info.IsOnline != false;
         tile.HasSpec = spec is not null;
         tile.HasToggle = power is not null && info.IsOnline != false;

@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vm="using:MiHome.Desktop.ViewModels"
+    xmlns:controls="using:MiHome.Desktop.Views.Controls"
     mc:Ignorable="d">
 
     <Grid Padding="{StaticResource PagePadding}" RowSpacing="10">
@@ -22,17 +23,17 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <TextBlock
+            <controls:PageHeaderControl
                 VerticalAlignment="Center"
-                Style="{StaticResource ShellPageTitleStyle}"
-                Text="场景" />
+                IconGlyph="{StaticResource IconNavScenes}"
+                Title="场景" />
 
             <Button
                 Grid.Column="2"
                 Padding="8"
                 Click="OnRefreshClick"
                 ToolTipService.ToolTip="刷新">
-                <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                <FontIcon FontSize="14" Glyph="{StaticResource IconActionRefresh}" />
             </Button>
         </Grid>
 
@@ -100,8 +101,12 @@
                                         <Button
                                             HorizontalAlignment="Left"
                                             Click="OnRunClick"
-                                            Content="执行"
-                                            Visibility="{x:Bind IdleVisibility, Mode=OneWay}" />
+                                            Visibility="{x:Bind IdleVisibility, Mode=OneWay}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon FontSize="14" Glyph="{StaticResource IconActionRun}" />
+                                                <TextBlock Text="执行" />
+                                            </StackPanel>
+                                        </Button>
                                         <ProgressRing
                                             Width="20"
                                             Height="20"
@@ -123,7 +128,7 @@
                     <FontIcon
                         FontSize="34"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        Glyph="&#xE945;" />
+                        Glyph="{StaticResource IconNavScenes}" />
                     <TextBlock
                         HorizontalAlignment="Center"
                         Style="{StaticResource CaptionStyle}"

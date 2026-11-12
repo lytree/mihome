@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vm="using:MiHome.Desktop.ViewModels"
+    xmlns:controls="using:MiHome.Desktop.Views.Controls"
     mc:Ignorable="d">
 
     <Grid Padding="{StaticResource PagePadding}" RowSpacing="10">
@@ -25,10 +26,10 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <TextBlock
+            <controls:PageHeaderControl
                 VerticalAlignment="Center"
-                Style="{StaticResource ShellPageTitleStyle}"
-                Text="设备" />
+                IconGlyph="{StaticResource IconNavDevices}"
+                Title="设备" />
 
             <!-- 搜索框右对齐贴近刷新按钮，避免与标题之间拉出大片空白 -->
             <AutoSuggestBox
@@ -45,7 +46,7 @@
                 Padding="8"
                 Click="OnRefreshClick"
                 ToolTipService.ToolTip="刷新">
-                <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                <FontIcon FontSize="14" Glyph="{StaticResource IconActionRefresh}" />
             </Button>
         </Grid>
 
@@ -105,25 +106,25 @@
             Spacing="8">
             <Border Style="{StaticResource ShellChipStyle}" Visibility="{x:Bind ViewModel.TemperatureVisibility, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon FontSize="12" Glyph="&#xE9CA;" />
+                    <FontIcon FontSize="12" Glyph="{StaticResource IconStatusTemperature}" />
                     <TextBlock FontSize="12" Text="{x:Bind ViewModel.TemperatureText, Mode=OneWay}" />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource ShellChipStyle}" Visibility="{x:Bind ViewModel.HumidityVisibility, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon FontSize="12" Glyph="&#xE9CA;" />
+                    <FontIcon FontSize="12" Glyph="{StaticResource IconStatusHumidity}" />
                     <TextBlock FontSize="12" Text="{x:Bind ViewModel.HumidityText, Mode=OneWay}" />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource ShellChipStyle}" Visibility="{x:Bind ViewModel.ActiveVisibility, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon FontSize="12" Glyph="&#xE7E7;" />
+                    <FontIcon FontSize="12" Glyph="{StaticResource IconStatusPower}" />
                     <TextBlock FontSize="12" Text="{x:Bind ViewModel.ActiveText, Mode=OneWay}" />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource ShellChipStyle}" Visibility="{x:Bind ViewModel.ConsumableVisibility, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon FontSize="12" Glyph="&#xEA3A;" />
+                    <FontIcon FontSize="12" Glyph="{StaticResource IconStatusConsumable}" />
                     <TextBlock FontSize="12" Text="{x:Bind ViewModel.ConsumableText, Mode=OneWay}" />
                 </StackPanel>
             </Border>
@@ -208,7 +209,7 @@
                                                             <FontIcon
                                                                 FontSize="16"
                                                                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                                Glyph="&#xE7B8;"
+                                                                Glyph="{x:Bind Glyph, Mode=OneWay}"
                                                                 Visibility="{x:Bind PlaceholderVisibility, Mode=OneWay}" />
                                                         </Grid>
 
@@ -259,7 +260,7 @@
                     <FontIcon
                         FontSize="34"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        Glyph="&#xE7B8;" />
+                        Glyph="{StaticResource IconDeviceDefault}" />
                     <TextBlock
                         HorizontalAlignment="Center"
                         Style="{StaticResource CaptionStyle}"
@@ -268,9 +269,13 @@
                     <Button
                         HorizontalAlignment="Center"
                         Click="OnSignInClick"
-                        Content="扫码登录"
                         Style="{ThemeResource AccentButtonStyle}"
-                        Visibility="{x:Bind ViewModel.SignInVisibility, Mode=OneWay}" />
+                        Visibility="{x:Bind ViewModel.SignInVisibility, Mode=OneWay}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="{StaticResource IconActionScan}" />
+                            <TextBlock Text="扫码登录" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

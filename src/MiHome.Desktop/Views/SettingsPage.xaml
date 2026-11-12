@@ -21,10 +21,10 @@
                 HorizontalAlignment="Center"
                 Spacing="4">
 
-                <TextBlock
+                <controls:PageHeaderControl
                     Margin="0,0,0,8"
-                    Style="{StaticResource ShellPageTitleStyle}"
-                    Text="设置" />
+                    IconGlyph="{StaticResource IconNavSettings}"
+                    Title="设置" />
 
                 <controls:AdaptiveColumnsPanel
                     ColumnSpacing="12"
@@ -33,7 +33,16 @@
 
                     <!-- 外观与启动 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="外观与启动" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsAppearance}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="外观与启动" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="10">
                                 <TextBlock Text="主题" />
@@ -110,7 +119,16 @@
 
                     <!-- 设备列表 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="设备列表" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsDevices}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="设备列表" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="12">
                                 <ToggleSwitch
@@ -152,7 +170,16 @@
 
                     <!-- 通道 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="控制通道" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsChannel}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="控制通道" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="12">
                                 <TextBlock
@@ -240,7 +267,16 @@
 
                     <!-- 通知 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="通知" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsNotifications}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="通知" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="12">
                                 <ToggleSwitch
@@ -265,7 +301,12 @@
                                     Text="设备主动上报的事件（门铃、报警等）与故障属性推送；需要账号已授权 OAuth 并开启云 MQTT 推送。"
                                     TextWrapping="Wrap" />
                                 <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <Button Click="OnTestNotificationClick" Content="发送测试通知" />
+                                    <Button Click="OnTestNotificationClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="14" Glyph="{StaticResource IconActionNotification}" />
+                                            <TextBlock Text="发送测试通知" />
+                                        </StackPanel>
+                                    </Button>
                                     <TextBlock
                                         x:Name="NotificationStatusText"
                                         VerticalAlignment="Center"
@@ -281,7 +322,16 @@
 
                     <!-- 定时开关 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="定时开关" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsSchedule}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="定时开关" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="12">
                                 <TextBlock
@@ -391,7 +441,16 @@
 
                     <!-- 历史曲线 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="历史曲线" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsHistory}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="历史曲线" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="10">
                                 <ToggleSwitch
@@ -432,7 +491,16 @@
 
                     <!-- 自定义名称 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="自定义设备名称" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsRename}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="自定义设备名称" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="8">
                                 <TextBlock
@@ -471,13 +539,31 @@
 
                     <!-- 设备互联：原 MiHome.HyperConnect 的设置页，合并后作为独立分区 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="设备互联" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsInterconnect}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="设备互联" />
+                        </StackPanel>
                         <controls:InterconnectSettingsControl />
                     </StackPanel>
 
                     <!-- 跨设备剪贴板：原独立页面已并入设置，只保留原生支持的开关与快捷键 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="跨设备剪贴板" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsClipboard}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="跨设备剪贴板" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel>
                                 <controls:SettingsRow
@@ -524,7 +610,16 @@
 
                     <!-- 账号与数据 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="账号与数据" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsAccount}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="账号与数据" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="8">
                                 <TextBlock Style="{StaticResource CaptionStyle}" Text="登录凭据" />
@@ -545,8 +640,18 @@
                                     Margin="0,8,0,0"
                                     Orientation="Horizontal"
                                     Spacing="8">
-                                    <Button Click="OnOpenDataDirectoryClick" Content="打开数据目录" />
-                                    <Button Click="OnSignInClick" Content="扫码登录" />
+                                    <Button Click="OnOpenDataDirectoryClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="14" Glyph="{StaticResource IconActionFolder}" />
+                                            <TextBlock Text="打开数据目录" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="OnSignInClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="14" Glyph="{StaticResource IconActionScan}" />
+                                            <TextBlock Text="扫码登录" />
+                                        </StackPanel>
+                                    </Button>
                                     <Button Click="OnSignOutClick" Content="退出登录" />
                                 </StackPanel>
                             </StackPanel>
@@ -555,7 +660,16 @@
 
                     <!-- 关于 -->
                     <StackPanel Spacing="4">
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="关于" />
+                        <StackPanel
+                            Margin="2,14,0,6"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{StaticResource IconSettingsAbout}" />
+                            <TextBlock Style="{StaticResource SectionTitleStyle}" Margin="0" Text="关于" />
+                        </StackPanel>
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel Spacing="6">
                                 <TextBlock
@@ -569,9 +683,12 @@
                                 <StackPanel
                                     Orientation="Horizontal"
                                     Spacing="8">
-                                    <Button
-                                        Click="OnCheckUpdatesClick"
-                                        Content="检查更新" />
+                                    <Button Click="OnCheckUpdatesClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="14" Glyph="{StaticResource IconActionSync}" />
+                                            <TextBlock Text="检查更新" />
+                                        </StackPanel>
+                                    </Button>
                                     <TextBlock
                                         VerticalAlignment="Center"
                                         Style="{StaticResource CaptionStyle}"

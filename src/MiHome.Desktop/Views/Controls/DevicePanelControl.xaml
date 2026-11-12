@@ -308,7 +308,7 @@
                                 VerticalAlignment="Center"
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE7F4;" />
+                                Glyph="{StaticResource IconDeviceTv}" />
                             <TextBlock Text="妙享桌面" />
                         </StackPanel>
                     </Button>
@@ -332,7 +332,7 @@
                         <FontIcon
                             VerticalAlignment="Center"
                             FontSize="12"
-                            Glyph="&#xE713;" />
+                            Glyph="{StaticResource IconNavSettings}" />
                         <TextBlock Text="设备互联设置" />
                     </StackPanel>
                 </Button>

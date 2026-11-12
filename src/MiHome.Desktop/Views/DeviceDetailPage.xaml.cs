@@ -82,8 +82,8 @@ public sealed partial class DeviceDetailPage : Page
 
     private void Render()
     {
-        NameText.Text = ViewModel.Name;
-        StatusText.Text = ViewModel.Status;
+        Header.Title = ViewModel.Name;
+        Header.Subtitle = ViewModel.Status;
         BodyHost.Children.Clear();
         _refreshers.Clear();
 
@@ -560,7 +560,7 @@ public sealed partial class DeviceDetailPage : Page
     private async void OnRefreshClick(object sender, RoutedEventArgs e)
     {
         await ViewModel.RefreshValuesAsync();
-        StatusText.Text = ViewModel.Status;
+        Header.Subtitle = ViewModel.Status;
     }
 
     /// <summary>挑卡片副标题上显示哪两项数值。</summary>

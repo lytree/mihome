@@ -22,10 +22,10 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <TextBlock
+            <controls:PageHeaderControl
                 VerticalAlignment="Center"
-                Style="{StaticResource ShellPageTitleStyle}"
-                Text="概览" />
+                IconGlyph="{StaticResource IconNavHome}"
+                Title="概览" />
 
             <TextBlock
                 Grid.Column="1"
@@ -61,7 +61,7 @@
                         VerticalAlignment="Center"
                         FontSize="16"
                         Foreground="{ThemeResource ShellOnAccentBrush}"
-                        Glyph="&#xE8B5;" />
+                        Glyph="{StaticResource IconActionScan}" />
                 </Border>
 
                 <StackPanel Grid.Column="1" Spacing="4">

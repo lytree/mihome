@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+      图标字形唯一来源（Segoe Fluent Icons）。
+      规则：导航项、页头图标块、状态胶囊、空状态、操作按钮都从这里取，页面里不再写裸转义字符。
+      C# 侧同一套字形见 Services/DeviceGlyphs.cs（设备品类）与 Services/NotificationCenter.cs（通知类别）。
+    -->
+
+    <!-- 导航 -->
+    <x:String x:Key="IconNavHome">&#xE80F;</x:String>
+    <x:String x:Key="IconNavDevices">&#xE975;</x:String>
+    <x:String x:Key="IconNavScenes">&#xE945;</x:String>
+    <x:String x:Key="IconNavAutomation">&#xE9D5;</x:String>
+    <x:String x:Key="IconNavVoice">&#xE720;</x:String>
+    <x:String x:Key="IconNavNotifications">&#xE7E7;</x:String>
+    <x:String x:Key="IconNavSettings">&#xE713;</x:String>
+
+    <!-- 操作 -->
+    <x:String x:Key="IconActionRefresh">&#xE72C;</x:String>
+    <x:String x:Key="IconActionBack">&#xE72B;</x:String>
+    <x:String x:Key="IconActionScan">&#xE8FE;</x:String>
+    <x:String x:Key="IconActionAdd">&#xE710;</x:String>
+    <x:String x:Key="IconActionEdit">&#xE70F;</x:String>
+    <x:String x:Key="IconActionRename">&#xE8AC;</x:String>
+    <x:String x:Key="IconActionDelete">&#xE74D;</x:String>
+    <x:String x:Key="IconActionRun">&#xE768;</x:String>
+    <x:String x:Key="IconActionCheck">&#xE73E;</x:String>
+    <x:String x:Key="IconActionClear">&#xE894;</x:String>
+    <x:String x:Key="IconActionChart">&#xE9D2;</x:String>
+    <x:String x:Key="IconActionSync">&#xE895;</x:String>
+    <x:String x:Key="IconActionFolder">&#xE838;</x:String>
+    <x:String x:Key="IconActionNotification">&#xE7E7;</x:String>
+
+    <!-- 设备页状态胶囊 -->
+    <x:String x:Key="IconStatusTemperature">&#xE9CA;</x:String>
+    <x:String x:Key="IconStatusHumidity">&#xEB42;</x:String>
+    <x:String x:Key="IconStatusPower">&#xE7E8;</x:String>
+    <x:String x:Key="IconStatusConsumable">&#xE71C;</x:String>
+
+    <!-- 设备品类回退图标（与 Services/DeviceGlyphs.cs 一一对应） -->
+    <x:String x:Key="IconDeviceDefault">&#xE975;</x:String>
+    <x:String x:Key="IconDeviceLight">&#xE781;</x:String>
+    <x:String x:Key="IconDevicePlug">&#xE945;</x:String>
+    <x:String x:Key="IconDeviceSwitch">&#xE8AB;</x:String>
+    <x:String x:Key="IconDeviceSensor">&#xE957;</x:String>
+    <x:String x:Key="IconDeviceCamera">&#xE722;</x:String>
+    <x:String x:Key="IconDeviceLock">&#xE72E;</x:String>
+    <x:String x:Key="IconDeviceCurtain">&#xE8F1;</x:String>
+    <x:String x:Key="IconDeviceAirConditioner">&#xE9CA;</x:String>
+    <x:String x:Key="IconDeviceFan">&#xEB44;</x:String>
+    <x:String x:Key="IconDevicePurifier">&#xE8BE;</x:String>
+    <x:String x:Key="IconDeviceWater">&#xEB42;</x:String>
+    <x:String x:Key="IconDeviceHeater">&#xE706;</x:String>
+    <x:String x:Key="IconDeviceGateway">&#xE968;</x:String>
+    <x:String x:Key="IconDeviceRouter">&#xE701;</x:String>
+    <x:String x:Key="IconDeviceVacuum">&#xE99A;</x:String>
+    <x:String x:Key="IconDeviceTv">&#xE7F4;</x:String>
+    <x:String x:Key="IconDeviceProjector">&#xE95D;</x:String>
+    <x:String x:Key="IconDeviceSpeaker">&#xE7F5;</x:String>
+    <x:String x:Key="IconDeviceHealth">&#xE95E;</x:String>
+    <x:String x:Key="IconDeviceAppliance">&#xE7B8;</x:String>
+
+    <!-- 设置页分组 -->
+    <x:String x:Key="IconSettingsAppearance">&#xE790;</x:String>
+    <x:String x:Key="IconSettingsDevices">&#xE975;</x:String>
+    <x:String x:Key="IconSettingsChannel">&#xE968;</x:String>
+    <x:String x:Key="IconSettingsNotifications">&#xE7E7;</x:String>
+    <x:String x:Key="IconSettingsSchedule">&#xE916;</x:String>
+    <x:String x:Key="IconSettingsHistory">&#xE9D2;</x:String>
+    <x:String x:Key="IconSettingsRename">&#xE8AC;</x:String>
+    <x:String x:Key="IconSettingsInterconnect">&#xE703;</x:String>
+    <x:String x:Key="IconSettingsClipboard">&#xE77F;</x:String>
+    <x:String x:Key="IconSettingsAccount">&#xE910;</x:String>
+    <x:String x:Key="IconSettingsAbout">&#xE946;</x:String>
+
+</ResourceDictionary>
