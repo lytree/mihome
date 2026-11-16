@@ -4,10 +4,10 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <StackPanel Spacing="8">
-        <!-- HC 原生宿主 -->
+        <!-- 小米电脑管家后端 -->
         <Border Style="{StaticResource CardBorderStyle}">
             <StackPanel Spacing="8">
-                <TextBlock Style="{StaticResource CaptionStyle}" Text="HyperConnect 原生互联服务" />
+                <TextBlock Style="{StaticResource CaptionStyle}" Text="{x:Bind ViewModel.BackendTitle, Mode=OneWay}" />
                 <TextBlock Text="{x:Bind ViewModel.HostStatusText, Mode=OneWay}" TextWrapping="Wrap" />
                 <TextBlock
                     Style="{StaticResource CaptionStyle}"
@@ -18,15 +18,6 @@
                     IsTextSelectionEnabled="True"
                     Text="{x:Bind ViewModel.HostLocationText, Mode=OneWay}"
                     TextWrapping="Wrap" />
-                <TextBlock Style="{StaticResource CaptionStyle}" Text="接收文件（手机 / 平板 → 本机）" />
-                <TextBlock
-                    Style="{StaticResource CaptionStyle}"
-                    Text="{x:Bind ViewModel.ReceiveFirewallText, Mode=OneWay}"
-                    TextWrapping="Wrap" />
-                <Button
-                    Command="{x:Bind ViewModel.AllowReceiveCommand}"
-                    Content="放行接收（需要管理员）"
-                    IsEnabled="{x:Bind ViewModel.CanAllowReceive, Mode=OneWay}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Command="{x:Bind ViewModel.ReconnectCommand}" Content="重新连接" />
                     <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="刷新状态" />
@@ -38,33 +29,10 @@
             </StackPanel>
         </Border>
 
-        <!-- MiService 账号通道 -->
-        <Border Style="{StaticResource CardBorderStyle}">
-            <StackPanel Spacing="6">
-                <TextBlock Style="{StaticResource CaptionStyle}" Text="MiService 账号通道" />
-                <TextBlock Text="{x:Bind ViewModel.MiServiceText, Mode=OneWay}" TextWrapping="Wrap" />
-            </StackPanel>
-        </Border>
-
-        <!-- 隐私与通知 -->
+        <!-- 通知 -->
         <Border Style="{StaticResource CardBorderStyle}">
             <StackPanel Spacing="8">
-                <TextBlock Style="{StaticResource CaptionStyle}" Text="隐私与通知" />
-                <StackPanel Spacing="2">
-                    <TextBlock Text="互联隐私协议" />
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="提交给原生宿主；连同同意状态一起保存在本机，不上报使用数据"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Command="{x:Bind ViewModel.AcceptPrivacyCommand}" Content="同意" />
-                    <Button Click="OnWithdrawPrivacyClick" Content="撤回" />
-                </StackPanel>
-                <TextBlock
-                    Style="{StaticResource CaptionStyle}"
-                    Text="{x:Bind ViewModel.PrivacyText, Mode=OneWay}"
-                    TextWrapping="Wrap" />
+                <TextBlock Style="{StaticResource CaptionStyle}" Text="通知" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Command="{x:Bind ViewModel.TestNotificationCommand}" Content="发送测试通知" />
                     <TextBlock
@@ -75,16 +43,10 @@
             </StackPanel>
         </Border>
 
-        <!-- 功能开关：getFeatureSettings / setFeatureSetting，写后回读确认 -->
+        <!-- 文件目录：宿主真实返回的接收 / 下载目录 -->
         <Border Style="{StaticResource CardBorderStyle}">
             <StackPanel Spacing="8">
-                <TextBlock Style="{StaticResource CaptionStyle}" Text="功能开关" />
-                <ToggleSwitch
-                    Header="妙享桌面自动隐藏控制条"
-                    IsOn="{x:Bind ViewModel.AutoHideControls, Mode=TwoWay}" />
-                <ToggleSwitch
-                    Header="用户体验改进计划"
-                    IsOn="{x:Bind ViewModel.UserExperienceEnabled, Mode=TwoWay}" />
+                <TextBlock Style="{StaticResource CaptionStyle}" Text="文件目录" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock
                         VerticalAlignment="Center"
@@ -119,6 +81,56 @@
             </StackPanel>
         </Border>
 
+        <!-- 妙享桌面 -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel Spacing="8">
+                <TextBlock Style="{StaticResource CaptionStyle}" Text="妙享桌面" />
+                <ToggleSwitch
+                    Header="投屏时在任务栏显示入口"
+                    IsOn="{x:Bind ViewModel.SharedDesktopTaskbarEntryEnabled, Mode=TwoWay}" />
+                <ToggleSwitch
+                    Header="优先局域网互联"
+                    IsOn="{x:Bind ViewModel.SharedDesktopWlanPreferred, Mode=TwoWay}" />
+                <ToggleSwitch
+                    Header="显示投屏窗口标题栏"
+                    IsOn="{x:Bind ViewModel.SharedDesktopTitleVisible, Mode=TwoWay}" />
+                <TextBlock Style="{StaticResource CaptionStyle}" Text="快捷键（返回上级 / 回到桌面 / 最近任务，格式如 Alt+B）" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox
+                        Width="110"
+                        PlaceholderText="Alt+B"
+                        Text="{x:Bind ViewModel.SharedDesktopBackShortcutText, Mode=TwoWay}" />
+                    <TextBox
+                        Width="110"
+                        PlaceholderText="Alt+H"
+                        Text="{x:Bind ViewModel.SharedDesktopHomeShortcutText, Mode=TwoWay}" />
+                    <TextBox
+                        Width="110"
+                        PlaceholderText="Alt+R"
+                        Text="{x:Bind ViewModel.SharedDesktopRecentShortcutText, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Command="{x:Bind ViewModel.SaveSharedDesktopShortcutsCommand}" Content="保存快捷键" />
+                    <Button Command="{x:Bind ViewModel.ResetSharedDesktopShortcutsCommand}" Content="恢复默认" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- 跨设备剪贴板：原生快捷键（宿主注册） -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel Spacing="8">
+                <TextBlock Style="{StaticResource CaptionStyle}" Text="跨设备剪贴板（原生）" />
+                <TextBlock
+                    Style="{StaticResource CaptionStyle}"
+                    Text="「打开剪贴板面板」的原生快捷键；保存前会做冲突校验，被占用时拒绝保存"
+                    TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox Width="140" Text="{x:Bind ViewModel.ClipboardShortcutText, Mode=TwoWay}" />
+                    <Button Command="{x:Bind ViewModel.SaveClipboardShortcutCommand}" Content="保存" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <!-- 诊断信息 -->
         <Border Style="{StaticResource CardBorderStyle}">
             <StackPanel Spacing="8">
@@ -127,15 +139,6 @@
                 <TextBlock
                     IsTextSelectionEnabled="True"
                     Text="{x:Bind ViewModel.LogDirectoryText}"
-                    TextWrapping="Wrap" />
-                <Button Command="{x:Bind ViewModel.RunDiagnosticsCommand}" Content="一键体检" />
-                <TextBlock
-                    IsTextSelectionEnabled="True"
-                    Text="{x:Bind ViewModel.EnvText, Mode=OneWay}"
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    IsTextSelectionEnabled="True"
-                    Text="{x:Bind ViewModel.NetworkText, Mode=OneWay}"
                     TextWrapping="Wrap" />
             </StackPanel>
         </Border>

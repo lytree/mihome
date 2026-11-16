@@ -159,10 +159,12 @@
                                     <Button
                                         Command="{Binding RemoveCommand}"
                                         Content="移除"
+                                        IsEnabled="{Binding CanRemoveDevice}"
                                         Style="{StaticResource ShellGhostButtonStyle}" />
                                     <Button
                                         Command="{Binding AddDeviceCommand}"
                                         Content="扫码添加"
+                                        IsEnabled="{Binding CanAddDeviceQr}"
                                         Style="{StaticResource ShellGhostButtonStyle}" />
                                 </StackPanel>
                             </Border>
@@ -287,6 +289,7 @@
                     <Button
                         Command="{Binding AddDeviceCommand}"
                         Content="扫码添加设备"
+                        IsEnabled="{Binding CanAddDeviceQr}"
                         Style="{ThemeResource AccentButtonStyle}" />
                 </StackPanel>
             </Grid>
@@ -323,6 +326,23 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
+
+                <!-- 响铃查找：宿主实现 deviceRing 且设备能力位允许时才出现 -->
+                <Button
+                    HorizontalAlignment="Center"
+                    Click="OnRingClick"
+                    IsEnabled="{Binding CanRing}"
+                    Style="{StaticResource ShellPillActionButtonStyle}"
+                    Visibility="{Binding CanRing, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="&#xE7ED;" />
+                        <TextBlock Text="{Binding RingActionText}" />
+                    </StackPanel>
+                </Button>
 
                 <Button
                     HorizontalAlignment="Center"

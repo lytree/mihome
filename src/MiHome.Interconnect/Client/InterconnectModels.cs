@@ -144,6 +144,12 @@ public sealed class InterconnectDevice
 
     public long? LastSeenAt { get; init; }
 
+    /// <summary>设备电量（0–100）；列表没带回来时为 <c>null</c>。</summary>
+    public int? BatteryLevel { get; init; }
+
+    /// <summary>是否在充电。</summary>
+    public bool Charging { get; init; }
+
     public InterconnectCapabilities Capabilities { get; init; } = new();
 
     public IReadOnlyList<string> RecentApps { get; init; } = [];
@@ -249,6 +255,7 @@ public sealed class InterconnectDevice
             }
         }
 
+        var batteryLevel = JsonHelpers.Int(obj["batteryLevel"]);
         return new InterconnectDevice
         {
             Id = id,
@@ -270,6 +277,9 @@ public sealed class InterconnectDevice
             ConnectionType = JsonHelpers.String(obj["connectionType"]) ?? string.Empty,
             AvatarUrl = JsonHelpers.String(obj["avatarUrl"]) ?? string.Empty,
             LastSeenAt = JsonHelpers.Long(obj["lastSeenAt"]),
+            BatteryLevel = batteryLevel is >= 0 and <= 100 ? batteryLevel : null,
+            Charging = JsonHelpers.Bool(obj["charging"])
+                || JsonHelpers.Int(obj["powerStatus"]) is > 0,
             Capabilities = InterconnectCapabilities.FromJson(obj["capabilities"]),
             RecentApps = apps,
         };
@@ -720,6 +730,27 @@ public sealed class FeatureSettings
 
     public bool UserExperienceProgramEnabled { get; init; }
 
+    /// <summary>妙享桌面：投屏时是否在任务栏显示入口（XPM <c>desktop.getTaskbarSwitch</c>）。</summary>
+    public bool SharedDesktopTaskbarEntryEnabled { get; init; }
+
+    /// <summary>原生「打开剪贴板」快捷键（XPM <c>relayBox.clipboardSync.getShortcutKey{state:10}</c>）。</summary>
+    public string ClipboardShortcut { get; init; } = string.Empty;
+
+    /// <summary>妙享桌面返回上级快捷键（XPM <c>desktop.getShortcutKey{state:1}</c>）。</summary>
+    public string SharedDesktopBackShortcut { get; init; } = string.Empty;
+
+    /// <summary>妙享桌面回到桌面快捷键（<c>state:2</c>）。</summary>
+    public string SharedDesktopHomeShortcut { get; init; } = string.Empty;
+
+    /// <summary>妙享桌面最近任务快捷键（<c>state:3</c>）。</summary>
+    public string SharedDesktopRecentShortcut { get; init; } = string.Empty;
+
+    /// <summary>妙享桌面：是否优先走局域网互联（XPM <c>desktop.getCanSupportWlan</c>）。</summary>
+    public bool SharedDesktopWlanPreferred { get; init; }
+
+    /// <summary>妙享桌面：投屏窗口是否显示标题栏（XPM <c>desktop.getTitleState</c>）。</summary>
+    public bool SharedDesktopTitleVisible { get; init; } = true;
+
     public static FeatureSettings FromJson(JsonNode? node)
     {
         var settings = node?["settings"] as JsonObject ?? node as JsonObject;
@@ -730,8 +761,78 @@ public sealed class FeatureSettings
             FileTransferSaveDirectory = JsonHelpers.String(settings?["fileTransferSaveDirectory"]) ?? string.Empty,
             SharedDesktopAutoHideControls = JsonHelpers.Bool(settings?["sharedDesktopAutoHideControls"]),
             UserExperienceProgramEnabled = JsonHelpers.Bool(settings?["userExperienceProgramEnabled"]),
+            SharedDesktopTaskbarEntryEnabled = JsonHelpers.Bool(settings?["sharedDesktopTaskbarEntryEnabled"]),
+            ClipboardShortcut = JsonHelpers.String(settings?["clipboardShortcut"]) ?? string.Empty,
+            SharedDesktopBackShortcut = JsonHelpers.String(settings?["sharedDesktopBackShortcut"]) ?? string.Empty,
+            SharedDesktopHomeShortcut = JsonHelpers.String(settings?["sharedDesktopHomeShortcut"]) ?? string.Empty,
+            SharedDesktopRecentShortcut = JsonHelpers.String(settings?["sharedDesktopRecentShortcut"]) ?? string.Empty,
+            SharedDesktopWlanPreferred = JsonHelpers.Bool(settings?["sharedDesktopWlanPreferred"]),
+            SharedDesktopTitleVisible = settings?["sharedDesktopTitleVisible"] is null
+                || JsonHelpers.Bool(settings?["sharedDesktopTitleVisible"]),
         };
     }
+}
+
+/// <summary>设备电量（XPM <c>deviceInfo.getDeviceBatteryLevel</c> / <c>phoneBatteryLevelResult</c>）。</summary>
+public sealed record DeviceBattery
+{
+    public string DeviceId { get; init; } = string.Empty;
+
+    /// <summary>电量百分比；宿主没给或数值非法时为 <c>null</c>。</summary>
+    public int? Level { get; init; }
+
+    public bool Charging { get; init; }
+
+    /// <summary>界面文案：未知电量 / 86% / 86%（充电中）。</summary>
+    public string Text => Level is null
+        ? (Charging ? "充电中" : "电量未知")
+        : Charging ? $"电量 {Level}%（充电中）" : $"电量 {Level}%";
+
+    public static DeviceBattery? FromJson(JsonNode? node)
+    {
+        if (node is not JsonObject obj)
+        {
+            return null;
+        }
+
+        var deviceId = JsonHelpers.String(obj["deviceId"]) ?? JsonHelpers.String(obj["idhash"]);
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return null;
+        }
+
+        var level = JsonHelpers.Int(obj["batteryLevel"]);
+        return new DeviceBattery
+        {
+            DeviceId = deviceId,
+            Level = level is >= 0 and <= 100 ? level : null,
+            Charging = JsonHelpers.Bool(obj["charging"]),
+        };
+    }
+}
+
+/// <summary>
+/// 响铃查找状态（XPM <c>deviceRing.event.updateDeviceRingStatus</c>）。
+/// <para>
+/// <c>status</c>：<c>idle / sendingRing / ringing / sendingStop / failed / unknown</c>。
+/// </para>
+/// </summary>
+public sealed record RingStatus
+{
+    public string DeviceId { get; init; } = string.Empty;
+
+    public string Status { get; init; } = string.Empty;
+
+    public string? Error { get; init; }
+
+    public bool IsRinging => Status is "sendingRing" or "ringing" or "sendingStop";
+
+    public static RingStatus FromJson(JsonNode? node) => new()
+    {
+        DeviceId = JsonHelpers.String(node?["deviceId"]) ?? string.Empty,
+        Status = JsonHelpers.String(node?["status"]) ?? "unknown",
+        Error = JsonHelpers.String(node?["error"]),
+    };
 }
 
 /// <summary>

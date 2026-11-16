@@ -101,10 +101,9 @@ MiHome/
                                                                              │
    ┌──────────────────────────────────────────────────────────────────────────▼──┐
    │ MiHome.Interconnect（互联契约层，net10.0，零第三方依赖，进 sln，跨平台）          │
-   │ Protocol/ 帧编解码   Rpc/ JSON-RPC 服务端+客户端+类型化客户端                    │
+   │ Protocol/ 互联契约与消息模型   Rpc/ 调用抽象 + 类型化客户端                      │
    │ Client/  互传编解码（DeviceIdCodec/FileTransferCodec）、进度归一化、剪贴板策略   │
-   │ Hosting/ 原生宿主定位两级回落（NativeHostLocator）与拉起（NativeInterconnectHost）│
-   │ Transport/ 管道传输                                                              │
+   │ Xpm/     小米电脑管家 Thrift 客户端、方法映射与事件回调 / 轮询                    │
    └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -164,9 +163,9 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 | ⑦ | 原生互联栈 | DLL 直连 | micont_service → micont_rtm → micontinuity_sdk → MiDropTransfer/libmirror/PPCS_API/Lyra（私有协议，经原生宿主复用，不重写） |
 | ⑧ | URL 深链 | `miclaw://` / `hyperConnect://` | 单向入站；transfer/super-xiaoai/focus-window/notification-action/session 路由表 |
 
-重写后**实际在用**的只有 ② interconnect JSON-RPC（C# 作服务端，拉起 `MiPcContinuity.exe` 反向调用）；
-不提供进程内 Mock（找不到原生宿主时保持未连接）。③ MiService 登录通知已由 `MiServicePipeClient` +
-`MiServiceAccountBridge` 接入（账号态单向通知系统侧）。
+重写后**实际在用**的只有小米电脑管家的 SmartShare Thrift 管道（`MiSmartShareHost.exe`，
+`InvokeJson` + 回调 / 轮询事件）；HyperConnect 的 interconnect JSON-RPC 服务端与 MiService 账号桥
+已于 2026-11-16 整栈移除。不提供进程内 Mock（找不到小米电脑管家时保持未连接）。
 
 ---
 
@@ -186,9 +185,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 | 依赖 | 角色 | 探测/回落 |
 | --- | --- | --- |
-| `MiPcContinuity.exe`（HyperConnect） | 互联原生宿主（握手成 `continuity-runtime`） | `NativeHostLocator` 三级：设置显式配置 → App Paths 注册表 → 标准安装目录扫描（2026-11-12 起不再随包，只用系统安装版） |
-| `MiScreenShare.exe` | 投屏画面渲染 | HWND 嵌入（libmirror.dll 只有 C++ 修饰名导出） |
-| `micont_service`（Windows 服务） | 原生栈拉起 | 私有协议，不重写 |
+| `MiSmartShareHost.exe`（小米电脑管家） | 互联宿主：Thrift 管道 `xpm2_mi_smart_share_host_thrift_v1`，方法 `InvokeJson` | 按管家安装目录定位；未安装时保持未连接 |
 
 ### 6.3 运行时与构建依赖
 

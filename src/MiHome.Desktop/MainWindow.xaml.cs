@@ -12,6 +12,7 @@ public sealed partial class MainWindow : Window
     private Services.WindowChrome? _chrome;
     private bool _allowClose;
     private bool _hidingToTray;
+    private bool _closed;
 
     /// <summary>创建窗口。</summary>
     public MainWindow()
@@ -45,6 +46,8 @@ public sealed partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            // 置位后再动事件与 XAML：关闭之后到达的提示条请求必须被直接丢弃
+            _closed = true;
             App.Current.AuthChanged -= OnAuthChanged;
             App.Current.Hub.ProfileChanged -= OnProfileChanged;
             _chrome?.Detach();
@@ -77,9 +80,16 @@ public sealed partial class MainWindow : Window
             }
 
             args.Cancel = true;
-            if (!TryHideToTray())
+            if (TryHideToTray())
             {
-                // 不收托盘时也走统一退出流程：先结束自己拉起的 MiPcContinuity，再真正关窗
+                return;
+            }
+
+            // 不能在 Closing 处理器里直接关窗：重入 Close() 会让系统把 Closing 再派发一遍，
+            // 抛出的异常还会进到未处理通道里。排到下一轮消息循环再走统一退出流程。
+            if (!DispatcherQueue.TryEnqueue(App.Current.ExitApplication))
+            {
+                // 队列已经不收活了（极少见）：退回直接执行，否则窗口关不掉
                 App.Current.ExitApplication();
             }
         };
@@ -245,9 +255,12 @@ public sealed partial class MainWindow : Window
     /// <summary>弹一条提示。</summary>
     public void ShowNotification(string message, bool error)
     {
-        if (!AppWindow.IsVisible)
+        // 窗口关闭后 AppWindow 会变成 null。退出过程中最后一条提示仍可能走到这里，
+        // 上一版直接取 AppWindow.IsVisible 会抛 NRE，并被未处理异常处理器接住，
+        // 再弹一次、再抛一次……一直递归到栈溢出。这里必须容错。
+        if (_closed || AppWindow is not { IsVisible: true })
         {
-            // 窗口在托盘里时不弹提示条，避免用户完全看不到
+            // 窗口已经关掉或收进托盘：都不弹提示条，避免用户完全看不到
             return;
         }
 

@@ -1,11 +1,7 @@
-using System.Text;
 using System.Text.Json.Nodes;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
 using MiHome.Interconnect.Hosting;
-using MiHome.Interconnect.Protocol;
-using MiHome.Interconnect.Rpc;
-using MiHome.Interconnect.Transport;
 using Xunit;
 
 namespace MiHome.Tests;
@@ -233,29 +229,6 @@ public sealed class FileTransferCodecTests
         var files = payload["filePaths"] as JsonArray;
         Assert.NotNull(files);
         Assert.Equal(paths, files!.Select(node => node!.GetValue<string>()).ToArray());
-    }
-
-    [Fact]
-    public async Task BuildSendPayload_ChineseLongFileName_RoundTripsThroughFrame()
-    {
-        const string name =
-            "测试文档-2026年11月04日-超长文件名称用于验证中文编码与长度不会被截断-" +
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.txt";
-        var path = "C:\\temp\\" + name;
-        var payload = FileTransferCodec.BuildSendPayload("10001", [path]);
-
-        var frame = JsonRpcFraming.EncodeRequest(
-            "golden-cn",
-            InterconnectMethods.SendFileTransfer,
-            payload);
-        var (server, client) = InMemoryDuplexStream.CreatePair();
-        await JsonRpcFraming.WriteFrameAsync(client, frame, CancellationToken.None);
-
-        var raw = await JsonRpcFraming.ReadFrameAsync(server, CancellationToken.None);
-        var decoded = JsonRpcFraming.Decode(raw!);
-
-        Assert.Equal("00010001", decoded.Params!["deviceId"]!.GetValue<string>());
-        Assert.Equal(path, decoded.Params!["filePaths"]![0]!.GetValue<string>());
     }
 
     [Fact]

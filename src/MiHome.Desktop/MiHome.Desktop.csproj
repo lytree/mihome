@@ -58,12 +58,6 @@
     <Content Include="Assets\mihome.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!--
-    2026-11-12 起不再随包原生互联运行时（原 runtime/native-interconnect/win32，约 194 MB）。
-    设备互联只使用系统安装的小米互联服务（HyperConnect），定位顺序见 NativeHostLocator：
-    设置里的路径 → 注册表 App Paths → Program Files 等标准目录扫描。
-  -->
-
   <ItemGroup>
     <ProjectReference Include="..\MiHome.Core\MiHome.Core.csproj" />
     <!-- 设备互联契约层（零第三方依赖、跨平台可构建），合并后桌面端同时承载两条产品线 -->

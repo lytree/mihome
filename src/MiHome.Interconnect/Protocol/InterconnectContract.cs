@@ -65,6 +65,12 @@ public static class InterconnectMethods
     public const string GetNetworkStatus = "interconnect.getNetworkStatus";
     public const string GetHotspotAutoConnectEligibility = "interconnect.getHotspotAutoConnectEligibility";
 
+    /// <summary>
+    /// 设备电量（XPM 扩展方法）：宿主用 <c>smartshare.deviceInfo.getDeviceBatteryLevel</c> 异步回
+    /// <c>interconnect.deviceBatteryChanged</c> 事件，HC 原生方法面里没有这一项。
+    /// </summary>
+    public const string GetDeviceBatteryLevel = "interconnect.getDeviceBatteryLevel";
+
     // command
     public const string SyncAccount = "interconnect.syncAccount";
     public const string Login = "interconnect.login";
@@ -83,6 +89,15 @@ public static class InterconnectMethods
     public const string RespondToTransfer = "interconnect.respondToTransfer";
     public const string RespondToHotspotConfirm = "interconnect.respondToHotspotConfirm";
     public const string CancelReceiveTransfer = "interconnect.cancelReceiveTransfer";
+    public const string RingDevice = "interconnect.ringDevice";
+    public const string StopRing = "interconnect.stopRing";
+
+    /// <summary>打开接收文件夹（XPM <c>midrop.downloadFileExplorer</c>，由宿主决定真实目录）。</summary>
+    public const string OpenFileTransferFolder = "interconnect.openFileTransferFolder";
+
+    /// <summary>恢复妙享桌面三个快捷键默认值（XPM <c>desktop.resetShortcuts</c>）。</summary>
+    public const string ResetSharedDesktopShortcuts = "interconnect.resetSharedDesktopShortcuts";
+
     public const string OpenSharedDesktop = "interconnect.openSharedDesktop";
     public const string ActivateSharedDesktop = "interconnect.activateSharedDesktop";
     public const string DisconnectSharedDesktop = "interconnect.disconnectSharedDesktop";
@@ -111,7 +126,7 @@ public static class InterconnectMethods
         Hello, Ping, GetPlatformStatus, GetAccountStatus, ListDevices, GetFileTransferStatus,
         GetSharedDesktopStatus, GetSharedDesktopFocus, CheckEnv, GetLocationAuthorizationStatus,
         GetPrivateNetworkStatus, GetRecentApps, CheckAppIsValid, GetFeatureSettings,
-        GetNetworkStatus, GetHotspotAutoConnectEligibility,
+        GetNetworkStatus, GetHotspotAutoConnectEligibility, GetDeviceBatteryLevel,
     };
 
     private static readonly HashSet<string> TaskMethods = new(StringComparer.Ordinal)
@@ -120,11 +135,12 @@ public static class InterconnectMethods
     };
 
     /// <summary>
-    /// 实测基线：HC 2.0.3.566（宿主 <c>MiPcContinuity</c> 1.0.0.100，2026-11-04）
+    /// 历史方法面基线：HC 2.0.3.566（宿主 <c>MiPcContinuity</c> 1.0.0.100，2026-11-04）
     /// <c>getPlatformStatus.supportedMethods</c> 自报的 31 个方法。
     /// <para>
-    /// 运行时以宿主自报的 <c>supportedMethods</c> 为准；此集合只作兜底（宿主未上报时）与文档对照，
-    /// 不参与判定"能不能调"——判错会把新版本新增的方法挡掉。
+    /// HyperConnect 后端已于 2026-11-16 移除；当前后端（小米电脑管家 6.0.0.39）的真实方法面见
+    /// <c>XpmInterconnectCaller.SupportedMethods</c>。此集合只保留作契约对照，
+    /// 运行时判定一律以宿主自报的 <c>supportedMethods</c> 为准。
     /// </para>
     /// </summary>
     public static readonly IReadOnlySet<string> HostSupportedBaseline = new HashSet<string>(StringComparer.Ordinal)
@@ -199,4 +215,7 @@ public static class InterconnectEvents
     public const string NotifyClose = "interconnect.notify.close";
     public const string DeviceImagesChanged = "deviceImagesChanged";
     public const string RemoteScreenAccessDisabled = "system.remoteScreenAccessDisabled";
+
+    /// <summary>设备电量变化（XPM 扩展事件，载荷 <c>{deviceId,batteryLevel,charging}</c>）。</summary>
+    public const string DeviceBatteryChanged = "interconnect.deviceBatteryChanged";
 }

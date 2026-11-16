@@ -1,6 +1,5 @@
 using MiHome.Desktop.Services;
 using MiHome.Desktop.Views;
-using MiHome.Interconnect.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -14,6 +13,7 @@ public partial class App : Application
     private LoginDialog? _loginDialog;
     private bool _transferDialogOpen;
     private bool _exiting;
+    private int _handlingUnhandled;
 
     /// <summary>退出时等待互联服务回收的上限。</summary>
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
@@ -28,13 +28,39 @@ public partial class App : Application
         UnhandledException += (_, e) =>
         {
             // 后台通道异常不应该让整个窗口消失：记日志、弹提示，继续跑
-            AppLog.Error("未处理异常", e.Exception);
             e.Handled = true;
-            Notify($"后台任务出错：{e.Exception.Message}", error: true);
+
+            // 处理器自己抛出的异常会被 XAML 重新派发回这个事件。上一版在退出时就是
+            // 「弹提示 → 窗口已关闭、取 AppWindow 抛 NRE → 又回到这里」这样无限递归，
+            // 最后连栈都打爆（0xC00000FD / combase.dll）。整段包在 try 里，
+            // 再加上重入计数，任何一层失手都不会再滚成栈溢出。
+            if (Interlocked.Exchange(ref _handlingUnhandled, 1) == 1)
+            {
+                return;
+            }
+
+            try
+            {
+                AppLog.Error("未处理异常", e.Exception);
+
+                // 退出过程中窗口已经销毁，没有地方显示提示条
+                if (!_exiting)
+                {
+                    Notify($"后台任务出错：{e.Exception.Message}", error: true);
+                }
+            }
+            catch (Exception handlerFailure)
+            {
+                AppLog.Error("未处理异常处理器自身失败", handlerFailure);
+            }
+            finally
+            {
+                Volatile.Write(ref _handlingUnhandled, 0);
+            }
         };
 
-        // 窗口直接关闭 / 异常退出时兜底：把自己的 MiPcContinuity 结束掉，避免残留占住单实例槽位。
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => NativeInterconnectHost.KillOwnedHosts();
+        // 日志活到进程真正结束：Exit() 销毁 XAML 时的异常也要能落盘
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => AppLog.Flush();
     }
 
     /// <summary>当前应用实例。</summary>
@@ -143,9 +169,6 @@ public partial class App : Application
         // 手机 / 平板发来的接收请求不依赖当前停在哪个页面：这里统一弹确认对话框
         AppServices.TransferInbox.ArrivalPending += OnTransferArrivalPending;
         _ = StartInterconnectAsync();
-
-        // 账号态统一从这一处进系统 MiService：启动时先按本地凭据同步一次，之后由登录 / 登出驱动
-        SyncAccount(MiAccountSource.Mijia, Hub.HasCredentials);
 
         // 已登录的话头像走本地缓存，命中就不发网络请求
         if (Hub.HasCredentials)
@@ -444,16 +467,14 @@ public partial class App : Application
         try
         {
             // 会话释放内部已 ConfigureAwait(false)，放到线程池等一小会儿即可，避免阻塞 UI 线程
-            Task.Run(AppServices.ShutdownAsync).Wait(ShutdownTimeout);
+            if (!Task.Run(AppServices.ShutdownAsync).Wait(ShutdownTimeout))
+            {
+                AppLog.Warn($"互联会话回收超过 {ShutdownTimeout.TotalSeconds:0} 秒未完成，先退出");
+            }
         }
         catch (Exception ex)
         {
             AppLog.Error("回收互联服务失败", ex);
-        }
-        finally
-        {
-            // 超时或异常时兜底：只结束本进程自己拉起的宿主，不影响电脑管家自带实例。
-            NativeInterconnectHost.KillOwnedHosts();
         }
 
         try
@@ -465,8 +486,8 @@ public partial class App : Application
             AppLog.Warn($"释放设备中枢失败：{ex.Message}");
         }
 
-        AppLog.Write("互联服务与设备中枢已回收，日志落盘后退出");
-        AppLog.Flush();
+        // 日志在 ProcessExit 里才关闭（见构造函数）：Exit() 期间出的异常也要能落盘
+        AppLog.Write("互联服务与设备中枢已回收，退出中");
         Exit();
     }
 
@@ -476,7 +497,7 @@ public partial class App : Application
         try
         {
             await AppServices.StartAsync();
-            AppLog.Write($"互联服务已启动（HC）：{AppServices.Interconnect.StatusText}");
+            AppLog.Write($"互联服务已启动（{AppServices.Interconnect.Backend}）：{AppServices.Interconnect.StatusText}");
         }
         catch (Exception ex)
         {
@@ -531,8 +552,16 @@ public partial class App : Application
         }
     }
 
-    /// <summary>在窗口底部弹一条提示。</summary>
-    public void Notify(string message, bool error = false) => _window?.ShowNotification(message, error);
+    /// <summary>在窗口底部弹一条提示；退出过程中窗口已销毁，直接丢弃。</summary>
+    public void Notify(string message, bool error = false)
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        _window?.ShowNotification(message, error);
+    }
 
     /// <summary>收到设备主动上报的事件 / 故障：写日志并推送一条系统通知。</summary>
     private void OnDeviceEventRaised(object? sender, DeviceEventNotice notice)
@@ -628,7 +657,6 @@ public partial class App : Application
     public void SignOut()
     {
         Hub.Logout();
-        SyncAccount(MiAccountSource.Mijia, false);
         AuthChanged?.Invoke(this, EventArgs.Empty);
 
         if (Shell is { } shell)
@@ -684,7 +712,6 @@ public partial class App : Application
     public void OnLoggedIn()
     {
         AppLog.Write("米家账号登录成功");
-        SyncAccount(MiAccountSource.Mijia, true);
         _ = RefreshProfileAsync();
         AuthChanged?.Invoke(this, EventArgs.Empty);
 
@@ -693,12 +720,6 @@ public partial class App : Application
             shell.RefreshAfterAuthChanged();
         }
     }
-
-    /// <summary>
-    /// 把某一路账号态交给统一门面（它会去重、合并两路来源，再决定是否通知系统 MiService）。
-    /// 失败只记日志：账号管道断了不该影响登录界面。
-    /// </summary>
-    private static void SyncAccount(MiAccountSource source, bool signedIn) => _ = SyncAccountAsync(source, signedIn);
 
     /// <summary>后台拉一次账号头像（命中本地缓存就不联网）。</summary>
     private async Task RefreshProfileAsync()
@@ -711,66 +732,6 @@ public partial class App : Application
         {
             // 头像只是锦上添花，失败回退昵称首字
             AppLog.Error("加载账号头像失败", ex);
-        }
-    }
-
-    /// <summary>
-    /// 系统账号在别处（账号中心 / 商店）登录或登出后，按 MiService 的广播对齐本地：
-    /// 登出直接清凭据；登录时本地若没有凭据（token 不在本机）就提示扫码授权。
-    /// </summary>
-    public void HandleMiServiceAccountBroadcast(MiServiceNotification kind)
-    {
-        if (kind == MiServiceNotification.Logout)
-        {
-            // 外部已经登出，门面记账同步为 false，避免我们再把 logout_req 打回去
-            AppServices.Accounts.AcceptExternalState(MiServiceNotification.Logout);
-            if (Hub.HasCredentials)
-            {
-                Hub.Logout();
-                AppLog.Write("已按 MiService 广播退出米家账号");
-            }
-
-            AuthChanged?.Invoke(this, EventArgs.Empty);
-            if (Shell is { } shell)
-            {
-                shell.RefreshAfterAuthChanged();
-            }
-
-            return;
-        }
-
-        if (kind != MiServiceNotification.Login)
-        {
-            return;
-        }
-
-        if (!Hub.HasCredentials)
-        {
-            // 系统里登录了，但本机没有这条账号的 token：只能扫码补授权
-            Notify("检测到系统账号已登录，请扫码完成本机授权");
-            ShowLogin();
-            return;
-        }
-
-        AppLog.Write("已按 MiService 广播同步账号态");
-        _ = RefreshProfileAsync();
-        _ = Hub.EnsureLoadedAsync(force: true);
-        AuthChanged?.Invoke(this, EventArgs.Empty);
-        if (Shell is { } refreshed)
-        {
-            refreshed.RefreshAfterAuthChanged();
-        }
-    }
-
-    private static async Task SyncAccountAsync(MiAccountSource source, bool signedIn)
-    {
-        try
-        {
-            await AppServices.Accounts.ReportAsync(source, signedIn).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error($"同步账号态到 MiService 失败（{source} / {signedIn}）", ex);
         }
     }
 

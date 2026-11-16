@@ -12,7 +12,6 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -97,60 +96,13 @@
         </Border>
 
         <!--
-          运行时告警：原生设备发现挂在 XiaoMi Continuity Service 上，服务没起来时
-          listDevices 恒为 0、扫码也拿不到二维码。这里把原因说清楚，并在能修时给一键启动。
-        -->
-        <Border
-            Grid.Row="2"
-            Padding="16,12"
-            Style="{StaticResource ShellCardStyle}"
-            Visibility="{Binding ShowRuntimeHint, Converter={StaticResource BoolToVisibility}}">
-            <Grid ColumnSpacing="14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <Border
-                    Width="36"
-                    Height="36"
-                    VerticalAlignment="Top"
-                    Background="{ThemeResource ShellIllustrationFillBrush}"
-                    CornerRadius="8">
-                    <FontIcon
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        FontSize="16"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Glyph="&#xE7BA;" />
-                </Border>
-
-                <TextBlock
-                    Grid.Column="1"
-                    VerticalAlignment="Center"
-                    Style="{StaticResource ShellDescriptionStyle}"
-                    Text="{Binding RuntimeHint}"
-                    TextWrapping="Wrap" />
-
-                <Button
-                    Grid.Column="2"
-                    VerticalAlignment="Center"
-                    Command="{Binding StartRuntimeCommand}"
-                    Content="启动运行时"
-                    Style="{ThemeResource AccentButtonStyle}"
-                    Visibility="{Binding CanStartRuntime, Converter={StaticResource BoolToVisibility}}" />
-            </Grid>
-        </Border>
-
-        <!--
           左设备面板 + 右能力卡片。宽态：左 * / 右按内容区宽度取 30% 并夹在 400–520；
           窄态（ContentGrid 有效宽度 < 840）由 code-behind 切成上下堆叠，
           避免固定宽度把左侧设备面板挤扁或让卡片文字换行、按钮截断。
         -->
         <Grid
             x:Name="ContentGrid"
-            Grid.Row="3"
+            Grid.Row="2"
             ColumnSpacing="16"
             SizeChanged="OnContentGridSizeChanged">
             <Grid.RowDefinitions>

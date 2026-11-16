@@ -11,10 +11,10 @@ namespace MiHome.Desktop.ViewModels;
 /// <summary>
 /// 设备页：设备列表、常用、移除、扫码添加。
 /// <para>
-/// 主口径是 HyperConnect（<see cref="InterconnectClient"/>）：
+/// 契约客户端是 <see cref="InterconnectClient"/>（后端为小米电脑管家）：
 /// 列表 = <c>listDevices</c>、常用 = <c>switchDevice</c>、移除 = <c>removeDevice</c>、
 /// 扫码 = <c>requestAddDeviceQr</c> / <c>cancelAddDeviceQr</c>。
-/// 响铃（<c>ringDevice</c>）在本版本 HC 原生未实现，能力不提供。
+/// 响铃（<c>ringDevice</c>）在该后端未实现，能力不提供。
 /// </para>
 /// </summary>
 public sealed class DevicesViewModel : ObservableObject
@@ -24,7 +24,14 @@ public sealed class DevicesViewModel : ObservableObject
     /// <summary>本机隐藏的设备（扫码重新添加后恢复）。</summary>
     private readonly HashSet<string> _hiddenDeviceIds = new(StringComparer.Ordinal);
 
+    /// <summary>设备电量缓存（idhash → 电量）：设备列表与 <c>deviceBatteryChanged</c> 共用。</summary>
+    private readonly Dictionary<string, DeviceBattery> _batteries = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool _isRinging;
     private InterconnectDevice? _selectedDevice;
+
+    /// <summary>正在重建设备列表（<see cref="ApplyDevices"/>）；期间下拉列表回写的 null 选择要忽略。</summary>
+    private bool _rebuildingDevices;
     private string _statusMessage = "正在加载设备…";
     private bool _isBusy;
     private bool _qrActive;
@@ -40,13 +47,8 @@ public sealed class DevicesViewModel : ObservableObject
     private bool _hasActiveTransfer;
     private bool _isSending;
 
-    /// <summary>当前账号 uid：HC 的本地设备历史按 uid 分组，合并前要选对分组。</summary>
+    /// <summary>当前账号 uid：本地设备历史按 uid 分组，合并前要选对分组。</summary>
     private string _accountUserId = string.Empty;
-
-    /// <summary>互联运行时（XiaoMi Continuity Service）状态，空列表时用来解释「为什么一台都没有」。</summary>
-    private InterconnectRuntimeStatus _runtime = InterconnectRuntimeStatus.Unknown("尚未检测");
-
-    private string _runtimeHint = string.Empty;
 
     /// <summary>历史合并日志的去重键（账号 + 台数），只在变化时落一行。</summary>
     private string _historyLoggedKey = string.Empty;
@@ -59,13 +61,15 @@ public sealed class DevicesViewModel : ObservableObject
         _hc.StateChanged += OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged += OnAddDeviceQrStatus;
         _hc.TransferProgressReceived += OnTransferProgress;
+        _hc.RingStatusChanged += OnRingStatusChanged;
+        _hc.DeviceBatteryChanged += OnDeviceBatteryChanged;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         SwitchCommand = TrackAsync(PinAsync, () => HasSelectedDevice && !IsBusy, ShowError);
         RemoveCommand = TrackAsync(RemoveAsync, () => HasSelectedDevice && !IsBusy, ShowError);
         AddDeviceCommand = TrackAsync(AddDeviceAsync, () => !IsBusy, ShowError);
         CancelAddDeviceCommand = TrackAsync(CancelAddDeviceAsync, () => IsQrActive, ShowError);
-        StartRuntimeCommand = TrackAsync(StartRuntimeAsync, () => CanStartRuntime && !IsBusy, ShowError);
+        RingCommand = TrackAsync(ToggleRingAsync, () => CanRing && !IsBusy, ShowError);
     }
 
     public ObservableCollection<InterconnectDevice> Devices { get; }
@@ -139,6 +143,44 @@ public sealed class DevicesViewModel : ObservableObject
         SelectedDevice is { IsOnline: true } device &&
         device.Capabilities.FileTransfer;
 
+    /// <summary>当前后端是否提供扫码添加（XPM 没有 <c>requestAddDeviceQr</c>）。</summary>
+    public bool CanAddDeviceQr =>
+        _hc.Client?.IsHostImplemented(InterconnectMethods.RequestAddDeviceQr) == true;
+
+    /// <summary>当前后端是否提供移除设备（XPM 没有 <c>removeDevice</c>）。</summary>
+    public bool CanRemoveDevice =>
+        _hc.Client?.IsHostImplemented(InterconnectMethods.RemoveDevice) == true;
+
+    /// <summary>当前设备能否响铃（在线 + 能力位 <c>ring</c> + 宿主实现了 <c>ringDevice</c>）。</summary>
+    public bool CanRing => _hc.IsConnected &&
+        SelectedDevice is { IsOnline: true } device &&
+        device.Capabilities.Ring &&
+        _hc.Client?.IsHostImplemented(InterconnectMethods.RingDevice) == true;
+
+    /// <summary>是否正在响铃（由 <c>ringStatusChanged</c> 收敛，不用请求值猜测）。</summary>
+    public bool IsRinging
+    {
+        get => _isRinging;
+        private set
+        {
+            if (SetProperty(ref _isRinging, value))
+            {
+                OnPropertyChanged(nameof(RingActionText));
+            }
+        }
+    }
+
+    /// <summary>响铃按钮文案：响铃中变成「停止响铃」。</summary>
+    public string RingActionText => IsRinging ? "停止响铃" : "响铃查找";
+
+    /// <summary>当前设备的电量文案（未知时为空串）。</summary>
+    public string BatteryStatusText => SelectedDevice is not null
+        && _batteries.TryGetValue(SelectedDevice.Id, out var battery)
+            ? battery.Text
+            : string.Empty;
+
+    public bool HasBattery => BatteryStatusText.Length > 0;
+
     /// <summary>最近一次发送的状态文案（卡片内联显示）。</summary>
     public string TransferStatusText
     {
@@ -178,8 +220,23 @@ public sealed class DevicesViewModel : ObservableObject
         get => _selectedDevice;
         set
         {
+            // Devices.Clear() 会让下拉列表把 SelectedItem 回写成 null；重建期间挡掉这个回写，
+            // 否则设备列表每次刷新（宿主 event 很频繁）都会把用户刚选中的设备清空，
+            // 表现为「点平板 → 又跳回未连接 / 手机」。重建完成后由 ApplyDevices 按 id 还原。
+            if (_rebuildingDevices && value is null)
+            {
+                return;
+            }
+
+            var previousId = _selectedDevice?.Id;
             if (SetProperty(ref _selectedDevice, value))
             {
+                // 只在真的换了一台设备时记一行：列表刷新会换新实例，不能按引用判断。
+                if (value is not null && !DeviceIdCodec.AreEquivalent(previousId, value.Id))
+                {
+                    AppLog.Write($"切换当前设备：{value.DisplayName}（{value.Id}）");
+                }
+
                 OnPropertyChanged(nameof(SelectedDeviceSummary));
                 OnPropertyChanged(nameof(CurrentDeviceName));
                 OnPropertyChanged(nameof(FileTransferHint));
@@ -191,29 +248,25 @@ public sealed class DevicesViewModel : ObservableObject
                 OnPropertyChanged(nameof(ShowPadHero));
                 OnPropertyChanged(nameof(ShowEmptyState));
                 OnPropertyChanged(nameof(CanSendFiles));
+                OnPropertyChanged(nameof(CanRing));
+                OnPropertyChanged(nameof(BatteryStatusText));
+                OnPropertyChanged(nameof(HasBattery));
+                IsRinging = false;
                 RefreshFeatures();
                 // 传输状态是「按设备」的，换设备后不沿用上一台的结果
                 TransferStatusText = string.Empty;
                 TransferPercent = 0;
                 HasActiveTransfer = false;
 
-                // 概览上的「妙享桌面 / 最近应用」跟着左侧选中的设备走，避免两边各选一台。
-                // 目标设备不具备 sharedDesktop 能力位时不在 Screen.Devices 里，保持原选中不变。
+                // 概览上的「妙享桌面 / 最近应用 / 互传」跟着左侧选中的设备走，避免两边各选一台。
+                // 明确交给子 VM「跟随」而不是只在列表里找一下：目标不支持对应能力时子 VM 会清空选中并说明，
+                // 不会继续停留在上一台设备上（否则界面显示已切换，右侧操作仍打到旧设备）。
+                Screen.FollowPageDevice(value);
+                Transfers.FollowPageDevice(value);
+
                 if (value is not null)
                 {
-                    var shareable = Screen.Devices.FirstOrDefault(
-                        d => string.Equals(d.Id, value.Id, StringComparison.OrdinalIgnoreCase));
-                    if (shareable is not null)
-                    {
-                        Screen.SelectedDevice = shareable;
-                    }
-
-                    var transferable = Transfers.Devices.FirstOrDefault(
-                        d => string.Equals(d.Id, value.Id, StringComparison.OrdinalIgnoreCase));
-                    if (transferable is not null)
-                    {
-                        Transfers.SelectedDevice = transferable;
-                    }
+                    _ = RefreshBatteryAsync(value);
                 }
             }
         }
@@ -221,7 +274,8 @@ public sealed class DevicesViewModel : ObservableObject
 
     public string SelectedDeviceSummary => SelectedDevice is null
         ? "未选择设备"
-        : $"{SelectedDevice.DisplayName} · {DeviceKindText} · {(SelectedDevice.IsOnline ? "在线" : "离线")}";
+        : $"{SelectedDevice.DisplayName} · {DeviceKindText} · {(SelectedDevice.IsOnline ? "在线" : "离线")}"
+            + (HasBattery ? $" · {BatteryStatusText}" : string.Empty);
 
     public string StatusMessage
     {
@@ -253,27 +307,6 @@ public sealed class DevicesViewModel : ObservableObject
         private set => SetProperty(ref _qrValue, value);
     }
 
-    /// <summary>
-    /// 空列表时的原因说明：运行时没起来、还是运行时正常但同账号下没有设备。
-    /// 没有可说的就不显示（<see cref="ShowRuntimeHint"/> 为 false），避免空喊口号。
-    /// </summary>
-    public string RuntimeHint
-    {
-        get => _runtimeHint;
-        private set
-        {
-            if (SetProperty(ref _runtimeHint, value))
-            {
-                OnPropertyChanged(nameof(ShowRuntimeHint));
-            }
-        }
-    }
-
-    public bool ShowRuntimeHint => RuntimeHint.Length > 0;
-
-    /// <summary>「启动运行时」按钮是否可用：只有服务存在但没在跑才给这个入口。</summary>
-    public bool CanStartRuntime => _runtime.CanStart;
-
     public ICommand RefreshCommand { get; }
 
     public ICommand SwitchCommand { get; }
@@ -284,8 +317,8 @@ public sealed class DevicesViewModel : ObservableObject
 
     public ICommand CancelAddDeviceCommand { get; }
 
-    /// <summary>提权启动互联运行时（<c>XiaoMi Continuity Service</c>）。</summary>
-    public ICommand StartRuntimeCommand { get; }
+    /// <summary>响铃 / 停止响铃（XPM <c>deviceRing.*</c>）。</summary>
+    public ICommand RingCommand { get; }
 
     /// <summary>页面卸载时解绑事件（页面每次导航都会新建）。</summary>
     public void Detach()
@@ -294,6 +327,8 @@ public sealed class DevicesViewModel : ObservableObject
         _hc.StateChanged -= OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged -= OnAddDeviceQrStatus;
         _hc.TransferProgressReceived -= OnTransferProgress;
+        _hc.RingStatusChanged -= OnRingStatusChanged;
+        _hc.DeviceBatteryChanged -= OnDeviceBatteryChanged;
     }
 
     private void OnSessionStateChanged()
@@ -301,6 +336,9 @@ public sealed class DevicesViewModel : ObservableObject
         AppServices.Post(() =>
         {
             OnPropertyChanged(nameof(CanSendFiles));
+            OnPropertyChanged(nameof(CanAddDeviceQr));
+            OnPropertyChanged(nameof(CanRemoveDevice));
+            OnPropertyChanged(nameof(CanRing));
 
             if (!_hc.IsConnected)
             {
@@ -320,7 +358,6 @@ public sealed class DevicesViewModel : ObservableObject
         {
             // 事件载荷只有原生列表：同样把历史补回来，否则设备掉线时列表会突然「少一台」
             ApplyDevices(MergeHistory(devices));
-            RefreshRuntime();
         });
 
     private void OnAddDeviceQrStatus(AddDeviceQrStatus status)
@@ -465,7 +502,6 @@ public sealed class DevicesViewModel : ObservableObject
             // 在官方客户端看得见、在我们这里「一台都没有」。
             _accountUserId = await TryGetAccountUserIdAsync(client).ConfigureAwait(true);
             ApplyDevices(MergeHistory(devices));
-            RefreshRuntime();
 
             var remembered = AppServices.Settings.RememberedDeviceId;
             SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.Id == previousId))
@@ -474,17 +510,14 @@ public sealed class DevicesViewModel : ObservableObject
                 ?? Devices.FirstOrDefault(d => d.IsOnline)
                 ?? Devices.FirstOrDefault();
 
-            var online = Devices.Count(device => device.IsOnline);
-            StatusMessage = Devices.Count switch
-            {
-                0 when _runtime.CanStart => "互联运行时未启动：设备发现不可用",
-                0 => "暂无设备，可扫码添加",
-                _ when online == 0 => $"{Devices.Count} 台设备均离线" + (_runtime.CanStart ? "（运行时未启动）" : string.Empty),
-                _ => $"已发现 {Devices.Count} 台设备（在线 {online} 台）",
-            };
+            StatusMessage = Devices.Count == 0
+                ? client.IsHostImplemented(InterconnectMethods.RequestAddDeviceQr)
+                    ? "暂无设备，可扫码添加"
+                    : $"暂无设备，请在{_hc.BackendDisplayName}中登录并开启设备互联"
+                : $"已发现 {Devices.Count} 台设备";
             AppLog.Write(
-                $"HC 设备列表刷新完成：{Devices.Count} 台（在线 {online}，选中={SelectedDevice?.DisplayName ?? "无"}，" +
-                $"运行时={_runtime.Verdict}）");
+                $"设备列表刷新完成：{Devices.Count} 台（后端={_hc.BackendDisplayName}，" +
+                $"选中={SelectedDevice?.DisplayName ?? "无"}）");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -511,10 +544,15 @@ public sealed class DevicesViewModel : ObservableObject
         IsBusy = true;
         try
         {
+            AppLog.Write($"设为常用（switchDevice）请求：{device.DisplayName}（{device.Id}）");
             var receipt = await client.SwitchDeviceAsync(device.Id).ConfigureAwait(true);
             if (!receipt.Accepted)
             {
-                StatusMessage = $"设置常用失败：{receipt.Reason ?? "原生未受理"}";
+                StatusMessage = string.Equals(receipt.Reason, "AccountNotReady", StringComparison.OrdinalIgnoreCase)
+                    ? $"请先在{_hc.BackendDisplayName}里登录小米账号，再设置常用设备"
+                    : $"设置常用失败：{receipt.Reason ?? "原生未受理"}";
+                AppLog.Warn(
+                    $"设为常用被拒绝：device={device.Id} reason={receipt.Reason ?? "原生未受理"}");
                 return;
             }
 
@@ -526,6 +564,7 @@ public sealed class DevicesViewModel : ObservableObject
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             StatusMessage = ex.Message;
+            AppLog.Error("设为常用（switchDevice）失败", ex);
         }
         finally
         {
@@ -540,6 +579,12 @@ public sealed class DevicesViewModel : ObservableObject
         if (client is null || !_hc.IsConnected || device is null)
         {
             StatusMessage = _hc.LastError ?? _hc.StatusText;
+            return;
+        }
+
+        if (!client.IsHostImplemented(InterconnectMethods.RemoveDevice))
+        {
+            StatusMessage = $"{_hc.BackendDisplayName}不提供移除设备，请在{_hc.BackendDisplayName}里管理";
             return;
         }
 
@@ -581,7 +626,13 @@ public sealed class DevicesViewModel : ObservableObject
         var client = _hc.Client;
         if (client is null || !_hc.IsConnected)
         {
-            StatusMessage = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主，无法扫码添加";
+            StatusMessage = _hc.LastError ?? "尚未连接互联服务，无法扫码添加";
+            return;
+        }
+
+        if (!client.IsHostImplemented(InterconnectMethods.RequestAddDeviceQr))
+        {
+            StatusMessage = $"{_hc.BackendDisplayName}不提供扫码添加设备，请在{_hc.BackendDisplayName}里添加";
             return;
         }
 
@@ -650,20 +701,45 @@ public sealed class DevicesViewModel : ObservableObject
 
     private void ApplyDevices(IReadOnlyList<InterconnectDevice> devices)
     {
-        Devices.Clear();
-        foreach (var device in devices)
+        // 必须在清空前记下当前设备 id：Devices.Clear() 会让下拉列表回写 null 选择，
+        // 清空之后再读 SelectedDevice 就拿不到用户选的那台了。
+        var previousId = SelectedDevice?.Id;
+
+        _rebuildingDevices = true;
+        try
         {
-            if (!_hiddenDeviceIds.Contains(device.Id))
+            Devices.Clear();
+            foreach (var device in devices)
             {
-                Devices.Add(device);
+                if (device.BatteryLevel is not null)
+                {
+                    _batteries[device.Id] = new DeviceBattery
+                    {
+                        DeviceId = device.Id,
+                        Level = device.BatteryLevel,
+                        Charging = device.Charging,
+                    };
+                }
+
+                if (!_hiddenDeviceIds.Contains(device.Id))
+                {
+                    Devices.Add(device);
+                }
             }
+        }
+        finally
+        {
+            _rebuildingDevices = false;
         }
 
         OnPropertyChanged(nameof(DeviceCountText));
         OnPropertyChanged(nameof(HasDevices));
-        if (SelectedDevice is not null)
+
+        if (previousId is not null)
         {
-            SelectedDevice = Devices.FirstOrDefault(d => d.Id == SelectedDevice.Id);
+            // 列表刷新会换一批新实例：按 id 还原，大小写差异也要认（宿主 idhash 有时大小写不一致）；
+            // 设备真的不在了（被移除 / 掉线剔除）就清空。
+            SelectedDevice = Devices.FirstOrDefault(d => DeviceIdCodec.AreEquivalent(d.Id, previousId));
         }
 
         RefreshFeatures();
@@ -707,85 +783,16 @@ public sealed class DevicesViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 只读探测互联运行时（<c>XiaoMi Continuity Service</c>）：只在「一台在线设备都没有」时做，
-    /// 用来解释空列表/全离线的原因，并在能修的时候给出「启动运行时」入口。
-    /// </summary>
-    private void RefreshRuntime()
-    {
-        if (Devices.Any(device => device.IsOnline))
-        {
-            _runtime = InterconnectRuntimeStatus.Unknown("已有在线设备，无需诊断");
-            RuntimeHint = string.Empty;
-            OnPropertyChanged(nameof(CanStartRuntime));
-            return;
-        }
-
-        _runtime = InterconnectRuntime.Check();
-
-        RuntimeHint = _runtime.Verdict switch
-        {
-            InterconnectRuntimeVerdict.Stopped =>
-                $"{InterconnectRuntime.DisplayName} 未启动：设备发现与扫码添加都不可用，" +
-                "列表里只剩本地历史设备（离线）。点右侧「启动运行时」修好（需要管理员确认）。",
-            InterconnectRuntimeVerdict.Pending =>
-                $"{InterconnectRuntime.DisplayName} 正在启动，几秒后刷新设备列表。",
-            InterconnectRuntimeVerdict.Missing =>
-                $"系统里没有 {InterconnectRuntime.DisplayName}：HyperConnect 组件缺失，互联能力不可用。",
-            InterconnectRuntimeVerdict.Ready =>
-                "互联运行时正常，但同账号下暂未发现设备：确认手机与电脑在同一局域网、登录同一小米账号；" +
-                "刚启动过运行时的话，重启本应用再试。",
-            _ => string.Empty,
-        };
-
-        OnPropertyChanged(nameof(CanStartRuntime));
-    }
-
-    /// <summary>
-    /// 提权启动运行时，成功后立刻重刷列表（宿主订阅了服务状态变化，Lyra 会重新初始化）。
-    /// </summary>
-    private async Task StartRuntimeAsync()
-    {
-        IsBusy = true;
-        var started = false;
-        try
-        {
-            StatusMessage = $"正在启动 {InterconnectRuntime.DisplayName}…";
-
-            // 提权 + 等状态要几秒，别占 UI 线程（WaitForExit / Sleep 都是阻塞的）
-            var result = await Task.Run(() =>
-            {
-                var ok = InterconnectRuntime.TryStartElevated(out var message, out var canceled);
-                return (ok, message, canceled);
-            }).ConfigureAwait(true);
-
-            StatusMessage = result.message;
-            AppLog.Write($"HC 运行时启动：accepted={result.ok} canceled={result.canceled}（{result.message}）");
-            started = result.ok;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-
-        if (started)
-        {
-            await RefreshAsync().ConfigureAwait(true);
-        }
-        else
-        {
-            // 失败时把状态重新读一遍：可能已被别处（服务管理器 / 官方客户端）拉起
-            RefreshRuntime();
-        }
-    }
-
-    /// <summary>
     /// 重建功能项清单：能力位决定"可用 / 对方未开放"，宿主有没有对应方法决定"原生未实现"。
     /// 换设备、设备列表刷新后都要重算（能力位会随对方开关变化）。
     /// </summary>
     private void RefreshFeatures()
     {
         Features.Clear();
-        foreach (var feature in DeviceFeatureCatalog.Describe(SelectedDevice))
+        var client = _hc.Client;
+        Func<string, bool>? implemented =
+            client is null ? null : method => client.IsHostImplemented(method);
+        foreach (var feature in DeviceFeatureCatalog.Describe(SelectedDevice, implemented))
         {
             Features.Add(feature);
         }
@@ -822,7 +829,7 @@ public sealed class DevicesViewModel : ObservableObject
 
         if (client is null || device is null)
         {
-            TransferStatusText = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
+            TransferStatusText = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
@@ -899,6 +906,96 @@ public sealed class DevicesViewModel : ObservableObject
                 ? $"{progress.TitleText}（{TransferStatusWord(progress.Status)}）"
                 : $"{progress.TitleText}（{TransferStatusWord(progress.Status)}：{reason}）";
         });
+
+    /// <summary>响铃查找：首次点击让设备响铃，响铃中再点击停止。</summary>
+    private async Task ToggleRingAsync()
+    {
+        var client = _hc.Client;
+        var device = SelectedDevice;
+        if (client is null || device is null)
+        {
+            return;
+        }
+
+        var stop = IsRinging;
+        try
+        {
+            var receipt = stop
+                ? await client.StopRingAsync(device.Id).ConfigureAwait(true)
+                : await client.RingDeviceAsync(device.Id).ConfigureAwait(true);
+            if (!receipt.Accepted)
+            {
+                StatusMessage = $"响铃未受理：{DescribeTransferReject(receipt.Reason)}";
+                return;
+            }
+
+            IsRinging = !stop;
+            StatusMessage = stop
+                ? $"已停止响铃：{device.DisplayName}"
+                : $"正在让 {device.DisplayName} 响铃";
+        }
+        catch (Exception ex) when (ex is InterconnectException or TimeoutException)
+        {
+            StatusMessage = $"响铃失败：{ex.Message}";
+            AppLog.Error("响铃请求失败", ex);
+        }
+    }
+
+    private void OnRingStatusChanged(RingStatus status) => AppServices.Post(() =>
+    {
+        var device = SelectedDevice;
+        if (device is null || !DeviceIdCodec.AreEquivalent(status.DeviceId, device.Id))
+        {
+            return;
+        }
+
+        IsRinging = status.IsRinging;
+        if (status.Status == "failed")
+        {
+            StatusMessage = string.IsNullOrWhiteSpace(status.Error)
+                ? $"响铃失败：{device.DisplayName}"
+                : $"响铃失败：{status.Error}";
+        }
+    });
+
+    /// <summary>向宿主要一次电量；宿主没实现该方法时静默跳过（列表里的电量仍然可用）。</summary>
+    private async Task RefreshBatteryAsync(InterconnectDevice device)
+    {
+        var client = _hc.Client;
+        if (client is null || !device.IsOnline)
+        {
+            return;
+        }
+
+        try
+        {
+            var battery = await client.GetDeviceBatteryAsync(device.Id).ConfigureAwait(true);
+            if (battery?.Level is not null)
+            {
+                ApplyBattery(battery);
+            }
+        }
+        catch (Exception ex) when (ex is InterconnectException or TimeoutException)
+        {
+        }
+    }
+
+    private void OnDeviceBatteryChanged(DeviceBattery battery)
+        => AppServices.Post(() => ApplyBattery(battery));
+
+    private void ApplyBattery(DeviceBattery battery)
+    {
+        _batteries[battery.DeviceId] = battery;
+        var device = SelectedDevice;
+        if (device is null || !DeviceIdCodec.AreEquivalent(battery.DeviceId, device.Id))
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(BatteryStatusText));
+        OnPropertyChanged(nameof(HasBattery));
+        OnPropertyChanged(nameof(SelectedDeviceSummary));
+    }
 
     private static string TransferStatusWord(string? status) => status?.ToLowerInvariant() switch
     {

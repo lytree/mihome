@@ -1,5 +1,5 @@
 #!/usr/bin/env dotnet
-#:sdk Cake.Sdk@6.3.0
+#:sdk Cake.Sdk@7.0.0
 
 // 仓库唯一的构建入口（file-based app，单文件、无 csproj）。
 // 本地与 CI 走同一套 target，步骤与 .github/workflows 一一对应：
@@ -68,10 +68,8 @@ string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new
     "- Windows App Runtime 2.6",
     "",
     "设备互联 / 妙享桌面：",
-    "- 依赖系统安装的「小米互联服务 HyperConnect」：应用启动后探测 MiPcContinuity.exe 并握手",
-    "  （设置里的路径 → 注册表 App Paths → Program Files\\MI 等标准目录）；",
-    "- 本运行包不再自带原生运行时（原 native-interconnect/win32 约 194 MB）；",
-    "- 找不到原生宿主时界面保持未连接并显示原因，不回退进程内演示数据。",
+    "- 依赖本机安装的小米电脑管家（MiSmartShareHost.exe）；应用启动后自动连接它的 SmartShare 宿主，",
+    "- 找不到小米电脑管家时界面保持未连接并显示原因，不回退进程内演示数据。",
 });
 
 Task("Info")

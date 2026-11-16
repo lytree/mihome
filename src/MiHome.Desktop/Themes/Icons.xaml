@@ -16,8 +16,8 @@
     <x:String x:Key="IconNavAutomation">&#xE9D5;</x:String>
     <x:String x:Key="IconNavVoice">&#xE720;</x:String>
     <x:String x:Key="IconNavNotifications">&#xE7E7;</x:String>
+    <x:String x:Key="IconNavLogs">&#xE7C3;</x:String>
     <x:String x:Key="IconNavSettings">&#xE713;</x:String>
-    <x:String x:Key="IconNavDiagnostics">&#xE9D9;</x:String>
 
     <!-- 操作 -->
     <x:String x:Key="IconActionRefresh">&#xE72C;</x:String>

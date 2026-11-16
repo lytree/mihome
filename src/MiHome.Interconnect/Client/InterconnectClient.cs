@@ -60,6 +60,12 @@ public sealed class InterconnectClient
     /// <summary>共享桌面状态变化（<c>sharedDesktopStatus</c>）。</summary>
     public event Action<SharedDesktopStatus>? SharedDesktopStatusChanged;
 
+    /// <summary>响铃查找状态变化（<c>ringStatusChanged</c>）。</summary>
+    public event Action<RingStatus>? RingStatusChanged;
+
+    /// <summary>设备电量变化（<c>deviceBatteryChanged</c>，XPM 扩展事件）。</summary>
+    public event Action<DeviceBattery>? DeviceBatteryChanged;
+
     /// <summary>某台设备的最近应用列表变化（<c>recentAppsChanged</c>，载荷 <c>{deviceId, apps[]}</c>）。</summary>
     public event Action<RecentAppsChange>? RecentAppsChanged;
 
@@ -369,6 +375,46 @@ public sealed class InterconnectClient
             new JsonObject { ["operationId"] = operationId, ["confirmed"] = confirmed },
             cancellationToken).ConfigureAwait(false);
 
+    // ---------------------------------------------------------------- 设备能力（响铃 / 电量）
+
+    /// <summary>让手机响铃（XPM <c>deviceRing.startRingingDevice</c>）。</summary>
+    public Task<NativeReceipt> RingDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.RingDevice,
+            DesktopPayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken);
+
+    /// <summary>停止响铃（XPM <c>deviceRing.stopRingingDevice</c>）。</summary>
+    public Task<NativeReceipt> StopRingAsync(string deviceId, CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.StopRing,
+            DesktopPayload(deviceId, requiredReason: "missing_device_id"),
+            cancellationToken);
+
+    /// <summary>
+    /// 请求设备电量：宿主可能同步返回，也可能只经 <c>deviceBatteryChanged</c> 异步回来，
+    /// 两种路径都由 <see cref="DeviceBatteryChanged"/> 收敛。
+    /// </summary>
+    public async Task<DeviceBattery?> GetDeviceBatteryAsync(
+        string deviceId,
+        CancellationToken cancellationToken = default)
+        => DeviceBattery.FromJson(
+            await CallAsync(
+                InterconnectMethods.GetDeviceBatteryLevel,
+                DesktopPayload(deviceId, requiredReason: "missing_device_id"),
+                cancellationToken).ConfigureAwait(false));
+
+    /// <summary>打开接收文件夹（由宿主决定真实目录，XPM <c>midrop.downloadFileExplorer</c>）。</summary>
+    public Task<NativeReceipt> OpenFileTransferFolderAsync(CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.OpenFileTransferFolder, new JsonObject(), cancellationToken);
+
+    /// <summary>恢复妙享桌面三个快捷键默认值（XPM <c>desktop.resetShortcuts</c>）。</summary>
+    public Task<NativeReceipt> ResetSharedDesktopShortcutsAsync(
+        CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.ResetSharedDesktopShortcuts, new JsonObject(), cancellationToken);
+
     // ---------------------------------------------------------------- 妙享桌面 / 屏幕镜像
 
     public async Task<SharedDesktopStatus> GetSharedDesktopStatusAsync(
@@ -650,6 +696,22 @@ public sealed class InterconnectClient
 
             case InterconnectEvents.SharedDesktopStatus:
                 SharedDesktopStatusChanged?.Invoke(SharedDesktopStatus.FromJson(payload));
+                return;
+
+            case InterconnectEvents.RingStatusChanged:
+                RingStatusChanged?.Invoke(RingStatus.FromJson(payload));
+                return;
+
+            case InterconnectEvents.DeviceBatteryChanged:
+                if (DeviceBattery.FromJson(payload) is { } battery)
+                {
+                    DeviceBatteryChanged?.Invoke(battery);
+                }
+                else
+                {
+                    UnhandledEvent?.Invoke(topic, payload);
+                }
+
                 return;
 
             case InterconnectEvents.RecentAppsChanged:
