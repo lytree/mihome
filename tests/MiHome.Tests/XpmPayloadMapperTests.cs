@@ -291,6 +291,8 @@ public sealed class XpmPayloadMapperTests
         Assert.Contains(InterconnectMethods.RingDevice, XpmInterconnectCaller.SupportedMethods);
         Assert.Contains(InterconnectMethods.StopRing, XpmInterconnectCaller.SupportedMethods);
         Assert.Contains(InterconnectMethods.GetDeviceBatteryLevel, XpmInterconnectCaller.SupportedMethods);
+        Assert.Contains(InterconnectMethods.OpenFileTransferFolder, XpmInterconnectCaller.SupportedMethods);
+        Assert.Contains(InterconnectMethods.ResetSharedDesktopShortcuts, XpmInterconnectCaller.SupportedMethods);
         // 宿主没有扫码添加 / 移除设备 / 返回键。
         Assert.DoesNotContain(InterconnectMethods.RequestAddDeviceQr, XpmInterconnectCaller.SupportedMethods);
         Assert.DoesNotContain(InterconnectMethods.RemoveDevice, XpmInterconnectCaller.SupportedMethods);
@@ -386,6 +388,114 @@ public sealed class XpmPayloadMapperTests
 
         var call = Assert.Single(fake.Calls, c => c.Method == "smartshare.desktop.setTaskbarSwitch");
         Assert.False(call.Parameters!["on"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task FeatureSettings_ReadsClipboardAndDesktopShortcuts()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.relayBox.clipboardSync.getSwitch", """{"enabled":true}""")
+            .Map("smartshare.midrop.getDownloadFolder", """{"downloadFolder":"C:\\Receive"}""")
+            .Map("smartshare.relayBox.clipboardSync.getShortcutKey", """{"firstKey":"Alt","secondKey":"V"}""")
+            .Map("smartshare.desktop.getShortcutKey", """{"state":1,"firstKey":"Alt","secondKey":"B"}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var settings = FeatureSettings.FromJson(await caller.CallAsync(
+            InterconnectMethods.GetFeatureSettings, null, null, CancellationToken.None));
+
+        Assert.Equal("Alt+V", settings.ClipboardShortcut);
+        Assert.Equal("Alt+B", settings.SharedDesktopBackShortcut);
+        // 宿主回的 state 与请求不一致（这里只有 state=1）时按默认值。
+        Assert.Equal("Alt+H", settings.SharedDesktopHomeShortcut);
+        Assert.Equal("Alt+R", settings.SharedDesktopRecentShortcut);
+    }
+
+    [Fact]
+    public async Task SetFeatureSetting_ClipboardShortcut_ChecksThenUpdatesState10()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.relayBox.clipboardSync.checkShortcut", """{"available":true}""")
+            .Map("smartshare.relayBox.clipboardSync.updateShortcutKey", """{"accepted":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        await caller.CallAsync(
+            InterconnectMethods.SetFeatureSetting,
+            new JsonObject { ["key"] = "clipboardShortcut", ["value"] = "alt+v" },
+            null,
+            CancellationToken.None);
+
+        var check = Assert.Single(
+            fake.Calls, c => c.Method == "smartshare.relayBox.clipboardSync.checkShortcut");
+        Assert.Equal(10, check.Parameters!["state"]!.GetValue<int>());
+        Assert.Equal("Alt", check.Parameters["firstKey"]!.GetValue<string>());
+        Assert.Equal("V", check.Parameters["secondKey"]!.GetValue<string>());
+        Assert.Equal(string.Empty, check.Parameters["thirdKey"]!.GetValue<string>());
+
+        var update = Assert.Single(
+            fake.Calls, c => c.Method == "smartshare.relayBox.clipboardSync.updateShortcutKey");
+        Assert.Equal(10, update.Parameters!["state"]!.GetValue<int>());
+        Assert.Equal("Alt", update.Parameters["firstKey"]!.GetValue<string>());
+        Assert.Equal("V", update.Parameters["secondKey"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task SetFeatureSetting_ClipboardShortcutConflict_IsRejectedBeforeUpdate()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.relayBox.clipboardSync.checkShortcut", """{"available":false}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var error = await Assert.ThrowsAsync<InterconnectException>(() => caller.CallAsync(
+            InterconnectMethods.SetFeatureSetting,
+            new JsonObject { ["key"] = "clipboardShortcut", ["value"] = "Alt+V" },
+            null,
+            CancellationToken.None));
+
+        Assert.Contains("占用", error.Message);
+        Assert.DoesNotContain(
+            fake.Calls, c => c.Method == "smartshare.relayBox.clipboardSync.updateShortcutKey");
+    }
+
+    [Fact]
+    public async Task SetFeatureSetting_InvalidShortcutFormat_IsRejected()
+    {
+        var caller = new XpmInterconnectCaller(new FakeXpmClient());
+
+        var error = await Assert.ThrowsAsync<InterconnectException>(() => caller.CallAsync(
+            InterconnectMethods.SetFeatureSetting,
+            new JsonObject { ["key"] = "clipboardShortcut", ["value"] = "V" },
+            null,
+            CancellationToken.None));
+
+        Assert.Contains("修饰键", error.Message);
+    }
+
+    [Fact]
+    public async Task OpenFileTransferFolder_CallsHostExplorer()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.midrop.downloadFileExplorer", """{"accepted":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var result = await caller.CallAsync(
+            InterconnectMethods.OpenFileTransferFolder, null, null, CancellationToken.None);
+
+        Assert.True(NativeReceipt.FromJson(result).Accepted);
+        Assert.Contains(fake.Calls, c => c.Method == "smartshare.midrop.downloadFileExplorer");
+    }
+
+    [Fact]
+    public async Task ResetSharedDesktopShortcuts_CallsHostReset()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.desktop.resetShortcuts", """{"ok":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var result = await caller.CallAsync(
+            InterconnectMethods.ResetSharedDesktopShortcuts, null, null, CancellationToken.None);
+
+        Assert.True(NativeReceipt.FromJson(result).Accepted);
+        Assert.Contains(fake.Calls, c => c.Method == "smartshare.desktop.resetShortcuts");
     }
 
     [Fact]

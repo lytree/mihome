@@ -722,6 +722,18 @@ public sealed class FeatureSettings
     /// <summary>妙享桌面：投屏时是否在任务栏显示入口（XPM <c>desktop.getTaskbarSwitch</c>）。</summary>
     public bool SharedDesktopTaskbarEntryEnabled { get; init; }
 
+    /// <summary>原生「打开剪贴板」快捷键（XPM <c>relayBox.clipboardSync.getShortcutKey{state:10}</c>）。</summary>
+    public string ClipboardShortcut { get; init; } = string.Empty;
+
+    /// <summary>妙享桌面返回上级快捷键（XPM <c>desktop.getShortcutKey{state:1}</c>）。</summary>
+    public string SharedDesktopBackShortcut { get; init; } = string.Empty;
+
+    /// <summary>妙享桌面回到桌面快捷键（<c>state:2</c>）。</summary>
+    public string SharedDesktopHomeShortcut { get; init; } = string.Empty;
+
+    /// <summary>妙享桌面最近任务快捷键（<c>state:3</c>）。</summary>
+    public string SharedDesktopRecentShortcut { get; init; } = string.Empty;
+
     public static FeatureSettings FromJson(JsonNode? node)
     {
         var settings = node?["settings"] as JsonObject ?? node as JsonObject;
@@ -733,6 +745,10 @@ public sealed class FeatureSettings
             SharedDesktopAutoHideControls = JsonHelpers.Bool(settings?["sharedDesktopAutoHideControls"]),
             UserExperienceProgramEnabled = JsonHelpers.Bool(settings?["userExperienceProgramEnabled"]),
             SharedDesktopTaskbarEntryEnabled = JsonHelpers.Bool(settings?["sharedDesktopTaskbarEntryEnabled"]),
+            ClipboardShortcut = JsonHelpers.String(settings?["clipboardShortcut"]) ?? string.Empty,
+            SharedDesktopBackShortcut = JsonHelpers.String(settings?["sharedDesktopBackShortcut"]) ?? string.Empty,
+            SharedDesktopHomeShortcut = JsonHelpers.String(settings?["sharedDesktopHomeShortcut"]) ?? string.Empty,
+            SharedDesktopRecentShortcut = JsonHelpers.String(settings?["sharedDesktopRecentShortcut"]) ?? string.Empty,
         };
     }
 }

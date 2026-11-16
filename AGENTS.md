@@ -123,9 +123,11 @@
     （电量也经 `deviceInfo.event.phoneBatteryLevelResult` 异步回来）、
     互传 `midrop.getCachedDeviceList` / `createSendTask` / `cancelTask` / `cancelAllTaskOfAllDevice` /
     `task.status.get` / `task.progress.get` / `receiveTask` / `rejectTask` / `getDeviceDiscoveryStatus` /
-    `switchDeviceDiscoveryStatus` / `get/setDownloadFolder`、
-    妙享桌面 `desktop.open` / `close` / `isDeviceScreenShare` / `setTrackParameter` / `get/setTaskbarSwitch`、
-    跨设备剪贴板 `relayBox.clipboardSync.get/setSwitch` / `get/setTrayIconVisible` / `getShortcutKey`、
+    `switchDeviceDiscoveryStatus` / `get/setDownloadFolder` / `downloadFileExplorer`、
+    妙享桌面 `desktop.open` / `close` / `isDeviceScreenShare` / `setTrackParameter` / `get/setTaskbarSwitch` /
+    `get/updateShortcutKey{state:1/2/3}` / `checkShortcut` / `resetShortcuts`、
+    跨设备剪贴板 `relayBox.clipboardSync.get/setSwitch` / `get/setTrayIconVisible` /
+    `get/updateShortcutKey{state:10}` / `checkShortcut`、
     开关 `appSetting.get/setShowNotification` / `get/setRemoteFileManagement`。
     **未实现**（调用回 `-32601 method not found`）：`midrop.users.list`、`settings.*`（`relayBox.*` 之外的开关）、
     `miracast.*`、`padshare.*`、`desktop.app.open`；扫码添加设备在这条链路上不存在，能力位不要谎报。

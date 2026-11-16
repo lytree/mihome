@@ -404,6 +404,17 @@ public sealed class InterconnectClient
                 DesktopPayload(deviceId, requiredReason: "missing_device_id"),
                 cancellationToken).ConfigureAwait(false));
 
+    /// <summary>打开接收文件夹（由宿主决定真实目录，XPM <c>midrop.downloadFileExplorer</c>）。</summary>
+    public Task<NativeReceipt> OpenFileTransferFolderAsync(CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.OpenFileTransferFolder, new JsonObject(), cancellationToken);
+
+    /// <summary>恢复妙享桌面三个快捷键默认值（XPM <c>desktop.resetShortcuts</c>）。</summary>
+    public Task<NativeReceipt> ResetSharedDesktopShortcutsAsync(
+        CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.ResetSharedDesktopShortcuts, new JsonObject(), cancellationToken);
+
     // ---------------------------------------------------------------- 妙享桌面 / 屏幕镜像
 
     public async Task<SharedDesktopStatus> GetSharedDesktopStatusAsync(

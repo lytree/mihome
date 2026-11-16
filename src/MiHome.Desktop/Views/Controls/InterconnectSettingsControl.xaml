@@ -88,6 +88,29 @@
                 <ToggleSwitch
                     Header="投屏时在任务栏显示入口"
                     IsOn="{x:Bind ViewModel.SharedDesktopTaskbarEntryEnabled, Mode=TwoWay}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock VerticalAlignment="Center" Text="快捷键（返回 / 桌面 / 最近）" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Style="{StaticResource CaptionStyle}"
+                        Text="{x:Bind ViewModel.SharedDesktopShortcutsText, Mode=OneWay}" />
+                    <Button Command="{x:Bind ViewModel.ResetSharedDesktopShortcutsCommand}" Content="恢复默认" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- 跨设备剪贴板：原生快捷键（宿主注册） -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel Spacing="8">
+                <TextBlock Style="{StaticResource CaptionStyle}" Text="跨设备剪贴板（原生）" />
+                <TextBlock
+                    Style="{StaticResource CaptionStyle}"
+                    Text="「打开剪贴板面板」的原生快捷键；保存前会做冲突校验，被占用时拒绝保存"
+                    TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox Width="140" Text="{x:Bind ViewModel.ClipboardShortcutText, Mode=TwoWay}" />
+                    <Button Command="{x:Bind ViewModel.SaveClipboardShortcutCommand}" Content="保存" />
+                </StackPanel>
             </StackPanel>
         </Border>
 

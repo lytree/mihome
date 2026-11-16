@@ -91,6 +91,13 @@ public static class InterconnectMethods
     public const string CancelReceiveTransfer = "interconnect.cancelReceiveTransfer";
     public const string RingDevice = "interconnect.ringDevice";
     public const string StopRing = "interconnect.stopRing";
+
+    /// <summary>打开接收文件夹（XPM <c>midrop.downloadFileExplorer</c>，由宿主决定真实目录）。</summary>
+    public const string OpenFileTransferFolder = "interconnect.openFileTransferFolder";
+
+    /// <summary>恢复妙享桌面三个快捷键默认值（XPM <c>desktop.resetShortcuts</c>）。</summary>
+    public const string ResetSharedDesktopShortcuts = "interconnect.resetSharedDesktopShortcuts";
+
     public const string OpenSharedDesktop = "interconnect.openSharedDesktop";
     public const string ActivateSharedDesktop = "interconnect.activateSharedDesktop";
     public const string DisconnectSharedDesktop = "interconnect.disconnectSharedDesktop";

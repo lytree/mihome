@@ -42,6 +42,15 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     private const string DeviceBatteryLevel = "smartshare.deviceInfo.getDeviceBatteryLevel";
     private const string TaskbarSwitchGet = "smartshare.desktop.getTaskbarSwitch";
     private const string TaskbarSwitchSet = "smartshare.desktop.setTaskbarSwitch";
+    private const string ClipboardShortcutGet = "smartshare.relayBox.clipboardSync.getShortcutKey";
+    private const string ClipboardShortcutSet = "smartshare.relayBox.clipboardSync.updateShortcutKey";
+    private const string ClipboardShortcutCheck = "smartshare.relayBox.clipboardSync.checkShortcut";
+    private const string DesktopShortcutGet = "smartshare.desktop.getShortcutKey";
+    private const string DesktopShortcutsReset = "smartshare.desktop.resetShortcuts";
+    private const string OpenReceiveFolder = "smartshare.midrop.downloadFileExplorer";
+
+    /// <summary>原生「打开剪贴板面板」快捷键的状态槽位（妙享桌面用 1/2/3）。</summary>
+    private const int ClipboardShortcutState = 10;
 
     /// <summary>1 TB：超过这个量级的「总大小」一定是未初始化值，不采信。</summary>
     private const long PlausibleSizeLimit = 1_099_511_627_776L;
@@ -77,6 +86,8 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         InterconnectMethods.RingDevice,
         InterconnectMethods.StopRing,
         InterconnectMethods.GetDeviceBatteryLevel,
+        InterconnectMethods.OpenFileTransferFolder,
+        InterconnectMethods.ResetSharedDesktopShortcuts,
         InterconnectMethods.OpenSharedDesktop,
         InterconnectMethods.GetSharedDesktopStatus,
         InterconnectMethods.DisconnectSharedDesktop,
@@ -116,6 +127,10 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
                 .ConfigureAwait(false),
             InterconnectMethods.GetDeviceBatteryLevel => await DeviceBatteryAsync(parameters, cancellationToken)
                 .ConfigureAwait(false),
+            InterconnectMethods.OpenFileTransferFolder => await OpenFileTransferFolderAsync(cancellationToken)
+                .ConfigureAwait(false),
+            InterconnectMethods.ResetSharedDesktopShortcuts => await ResetSharedDesktopShortcutsAsync(
+                cancellationToken).ConfigureAwait(false),
             InterconnectMethods.OpenSharedDesktop => await OpenSharedDesktopAsync(parameters, cancellationToken)
                 .ConfigureAwait(false),
             InterconnectMethods.GetSharedDesktopStatus => await SharedDesktopStatusAsync(cancellationToken)
@@ -859,6 +874,28 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         {
         }
 
+        // 跨设备剪贴板：原生「打开剪贴板面板」快捷键（state=10）。
+        try
+        {
+            var shortcut = await client.InvokeAsync(
+                ClipboardShortcutGet,
+                new JsonObject { ["state"] = ClipboardShortcutState },
+                null,
+                cancellationToken).ConfigureAwait(false);
+            result["clipboardShortcut"] = JoinShortcut(shortcut, "Alt+V");
+        }
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
+        {
+        }
+
+        // 妙享桌面：返回上级 / 回到桌面 / 最近任务三个快捷键（默认 Alt+B/H/R）。
+        result["sharedDesktopBackShortcut"] =
+            await ReadDesktopShortcutAsync(1, "Alt+B", cancellationToken).ConfigureAwait(false);
+        result["sharedDesktopHomeShortcut"] =
+            await ReadDesktopShortcutAsync(2, "Alt+H", cancellationToken).ConfigureAwait(false);
+        result["sharedDesktopRecentShortcut"] =
+            await ReadDesktopShortcutAsync(3, "Alt+R", cancellationToken).ConfigureAwait(false);
+
         return result;
     }
 
@@ -909,6 +946,39 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
                 await client.InvokeAsync(
                     TaskbarSwitchSet,
                     new JsonObject { ["on"] = Bool(value) },
+                    null,
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            case "clipboardShortcut":
+                var shortcut = SplitShortcut(Text(value))
+                    ?? throw new InterconnectException(
+                        InterconnectErrors.InvalidParams, "快捷键格式应为「修饰键+按键」，例如 Alt+V");
+                var check = await client.InvokeAsync(
+                    ClipboardShortcutCheck,
+                    new JsonObject
+                    {
+                        ["state"] = ClipboardShortcutState,
+                        ["firstKey"] = shortcut.First,
+                        ["secondKey"] = shortcut.Second,
+                        ["thirdKey"] = string.Empty,
+                    },
+                    null,
+                    cancellationToken).ConfigureAwait(false);
+                if (check?["available"] is JsonNode available && !Bool(available))
+                {
+                    throw new InterconnectException(
+                        InterconnectErrors.InvalidParams,
+                        $"{shortcut.First}+{shortcut.Second} 已被其它功能占用");
+                }
+
+                await client.InvokeAsync(
+                    ClipboardShortcutSet,
+                    new JsonObject
+                    {
+                        ["state"] = ClipboardShortcutState,
+                        ["firstKey"] = shortcut.First,
+                        ["secondKey"] = shortcut.Second,
+                    },
                     null,
                     cancellationToken).ConfigureAwait(false);
                 break;
@@ -1180,6 +1250,74 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         }
 
         return sum > 0 ? sum : null;
+    }
+
+    /// <summary>打开接收文件夹：由宿主决定真实目录（<c>midrop.downloadFileExplorer</c>）。</summary>
+    private async Task<JsonNode?> OpenFileTransferFolderAsync(CancellationToken cancellationToken)
+    {
+        await client.InvokeAsync(OpenReceiveFolder, null, null, cancellationToken).ConfigureAwait(false);
+        return Receipt();
+    }
+
+    /// <summary>恢复妙享桌面三个快捷键的默认值（<c>desktop.resetShortcuts</c>）。</summary>
+    private async Task<JsonNode?> ResetSharedDesktopShortcutsAsync(CancellationToken cancellationToken)
+    {
+        await client.InvokeAsync(DesktopShortcutsReset, null, null, cancellationToken).ConfigureAwait(false);
+        return Receipt();
+    }
+
+    /// <summary>读一个妙享桌面快捷键；宿主回的 <c>state</c> 不一致时按默认值（与官方前端一致）。</summary>
+    private async Task<string> ReadDesktopShortcutAsync(
+        int state,
+        string fallback,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var data = await client.InvokeAsync(
+                DesktopShortcutGet,
+                new JsonObject { ["state"] = state },
+                null,
+                cancellationToken).ConfigureAwait(false);
+            return Int(data?["state"]) == state ? JoinShortcut(data, fallback) : fallback;
+        }
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
+        {
+            return fallback;
+        }
+    }
+
+    /// <summary>"Alt+V" → (Alt, V)；只接受「一个修饰键 + 一个按键」。</summary>
+    private static (string First, string Second)? SplitShortcut(string? shortcut)
+    {
+        var parts = (shortcut ?? string.Empty).Split(
+            '+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length != 2)
+        {
+            return null;
+        }
+
+        var modifier = parts[0].ToLowerInvariant() switch
+        {
+            "alt" => "Alt",
+            "ctrl" or "control" => "Ctrl",
+            "shift" => "Shift",
+            "win" or "windows" => "Win",
+            _ => null,
+        };
+        return modifier is null || parts[1].Length == 0
+            ? null
+            : (modifier, parts[1].ToUpperInvariant());
+    }
+
+    /// <summary>宿主的 <c>{firstKey,secondKey}</c> → "Alt+V"；缺失时用默认值。</summary>
+    private static string JoinShortcut(JsonNode? node, string fallback)
+    {
+        var first = Text(node?["firstKey"]);
+        var second = Text(node?["secondKey"]);
+        return string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(second)
+            ? fallback
+            : $"{first}+{second}";
     }
 
     /// <summary>只接受落在合理区间的字节数（过滤原生未初始化的大数）。</summary>

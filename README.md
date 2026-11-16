@@ -391,8 +391,8 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（下拉切换在线/能力位、刷新、移除、扫码添加、设为常用、**响铃查找 / 停止响铃**、**电量（列表或 `deviceInfo.getDeviceBatteryLevel` 回读）**）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转） |
 | **设备互联** | 只读的能力清单（设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板）+ HC 会话状态。~~五个本地开关~~ 已于 2026-11-04 移除：HC 侧没有对应 `setFeatureSetting` 键，拨了不起作用 |
 | **小米互传** | 接收范围、保存位置、目标设备、传输列表与进度（真实 `count/transfers` 形状：文件名/文件数/体积/失败原因）、**发送（文件选择器或窗口拖拽）**、取消传输、收件接受/拒绝/取消接收、到达与完成弹系统通知 |
-| **妙享桌面** | 任务栏入口（`desktop.get/setTaskbarSwitch`，设置页可开关）、自动隐藏标题栏、三个快捷键（`Alt+B/H/R` 可恢复默认）、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口）、**最近应用**（`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
-| **跨设备剪贴板** | 精简单页：剪贴板开关 + `getFeatureSettings` 回读的生效状态、同步开关快捷键、托盘入口状态；状态以原生回读为准，不以请求值为准 |
+| **妙享桌面** | 任务栏入口（`desktop.get/setTaskbarSwitch`，设置页可开关）、**快捷键回读与恢复默认（`desktop.getShortcutKey{state:1/2/3}` / `resetShortcuts`）**、自动隐藏标题栏、三个快捷键（`Alt+B/H/R` 可恢复默认）、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口）、**最近应用**（`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
+| **跨设备剪贴板** | 精简单页：剪贴板开关 + `getFeatureSettings` 回读的生效状态、同步开关快捷键、托盘入口状态、**原生「打开剪贴板」快捷键（`get/updateShortcutKey{state:10}` + `checkShortcut` 冲突校验）**；状态以原生回读为准，不以请求值为准 |
 | **设置** | 账号登录/退出/隐私授权、外观（跟随系统/浅色/深色）、**系统通知（测试通知）**；「设备互联」区块：HC 连接状态与宿主位置 + 重新连接、MiService 账号通道、**互联隐私协议同意 / 撤回（真实提交 `acceptPrivacyConsent` / `withdrawPrivacyConsent`）**、测试通知、**一键体检（`checkEnv` 四项 + `getNetworkStatus`）**、诊断信息（平台 / 日志目录）、检查更新 |
 
 > 投屏接收（Miracast）、耳机、通话协作、分布式相机、NFC、热点、应用接续、远程文件管理，与平板协同、

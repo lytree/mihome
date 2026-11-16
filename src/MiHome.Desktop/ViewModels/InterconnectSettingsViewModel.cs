@@ -24,13 +24,18 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     private string _featureSettingsStatus = "尚未读取功能设置";
     private bool _sharedDesktopTaskbarEntryEnabled;
     private bool _applyingFeatureSettings;
+    private string _clipboardShortcutText = "尚未读取";
+    private string _sharedDesktopShortcutsText = "尚未读取";
 
     public InterconnectSettingsViewModel()
     {
         ReconnectCommand = TrackAsync(ReconnectAsync, () => !IsReconnecting, ShowError);
         TestNotificationCommand = TrackAsync(TestNotificationAsync, () => IsAvailable, ShowError);
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsReconnecting, ShowError);
-        OpenReceiveFolderCommand = new RelayCommand(OpenReceiveFolder);
+        OpenReceiveFolderCommand = TrackAsync(OpenReceiveFolderAsync, () => !IsReconnecting, ShowError);
+        SaveClipboardShortcutCommand = TrackAsync(SaveClipboardShortcutAsync, () => !IsReconnecting, ShowError);
+        ResetSharedDesktopShortcutsCommand = TrackAsync(
+            ResetSharedDesktopShortcutsAsync, () => !IsReconnecting, ShowError);
     }
 
     /// <summary>
@@ -118,6 +123,26 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
     /// <summary>打开接收目录（宿主给的路径，不自己拼）。</summary>
     public ICommand OpenReceiveFolderCommand { get; }
+
+    /// <summary>原生「打开剪贴板面板」快捷键，如 <c>Alt+V</c>（XPM state=10）。</summary>
+    public string ClipboardShortcutText
+    {
+        get => _clipboardShortcutText;
+        set => SetProperty(ref _clipboardShortcutText, value);
+    }
+
+    /// <summary>妙享桌面三个快捷键的回读结果（返回上级 / 回到桌面 / 最近任务）。</summary>
+    public string SharedDesktopShortcutsText
+    {
+        get => _sharedDesktopShortcutsText;
+        private set => SetProperty(ref _sharedDesktopShortcutsText, value);
+    }
+
+    /// <summary>保存剪贴板快捷键（先做冲突校验，再下发）。</summary>
+    public ICommand SaveClipboardShortcutCommand { get; }
+
+    /// <summary>恢复妙享桌面三个快捷键的默认值。</summary>
+    public ICommand ResetSharedDesktopShortcutsCommand { get; }
 
     /// <summary>
     /// 妙享桌面：投屏时是否在任务栏显示入口（XPM <c>desktop.get/setTaskbarSwitch</c>）。
@@ -210,6 +235,13 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
                 ? "宿主未配置"
                 : settings.DownloadPath;
             SharedDesktopTaskbarEntryEnabled = settings.SharedDesktopTaskbarEntryEnabled;
+            ClipboardShortcutText = string.IsNullOrWhiteSpace(settings.ClipboardShortcut)
+                ? "Alt+V"
+                : settings.ClipboardShortcut;
+            SharedDesktopShortcutsText =
+                $"{Fallback(settings.SharedDesktopBackShortcut, "Alt+B")} / "
+                + $"{Fallback(settings.SharedDesktopHomeShortcut, "Alt+H")} / "
+                + $"{Fallback(settings.SharedDesktopRecentShortcut, "Alt+R")}";
         }
         finally
         {
@@ -255,8 +287,27 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         }
     }
 
-    private void OpenReceiveFolder()
+    /// <summary>优先让宿主打开接收目录（目录由宿主配置），失败再回退到本地路径。</summary>
+    private async Task OpenReceiveFolderAsync()
     {
+        var client = AppServices.Interconnect.Client;
+        if (client is not null && AppServices.Interconnect.IsConnected)
+        {
+            try
+            {
+                var receipt = await client.OpenFileTransferFolderAsync().ConfigureAwait(true);
+                if (receipt.Accepted)
+                {
+                    FeatureSettingsStatus = "已请求宿主打开接收目录";
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+            {
+                AppLog.Warn($"宿主打开接收目录失败，回退本地路径：{ex.Message}");
+            }
+        }
+
         var path = _receiveDirectoryText;
         if (string.IsNullOrWhiteSpace(path) || path is "尚未读取" or "宿主未配置" || !Directory.Exists(path))
         {
@@ -268,12 +319,78 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         {
             System.Diagnostics.Process.Start(
                 new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+            FeatureSettingsStatus = "已用资源管理器打开接收目录";
         }
         catch (Exception ex)
         {
             FeatureSettingsStatus = $"打开目录失败：{ex.Message}";
         }
     }
+
+    /// <summary>保存原生剪贴板快捷键：先做冲突校验，再下发 state=10。</summary>
+    private async Task SaveClipboardShortcutAsync()
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected)
+        {
+            FeatureSettingsStatus = "未连接互联服务，快捷键不可修改";
+            return;
+        }
+
+        var shortcut = ClipboardShortcutText.Trim();
+        try
+        {
+            var receipt = await client.SetFeatureSettingAsync(
+                "clipboardShortcut", JsonValue.Create(shortcut)).ConfigureAwait(true);
+            if (!receipt.Accepted)
+            {
+                FeatureSettingsStatus = $"保存失败：{receipt.Reason ?? "原生未受理"}";
+                return;
+            }
+
+            FeatureSettingsStatus = $"剪贴板快捷键已保存：{shortcut}";
+            await RefreshFeatureSettingsAsync().ConfigureAwait(true);
+        }
+        catch (InterconnectException ex)
+        {
+            FeatureSettingsStatus = ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException)
+        {
+            FeatureSettingsStatus = $"保存失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>恢复妙享桌面三个快捷键默认值，再回读一次。</summary>
+    private async Task ResetSharedDesktopShortcutsAsync()
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected)
+        {
+            FeatureSettingsStatus = "未连接互联服务，快捷键不可修改";
+            return;
+        }
+
+        try
+        {
+            var receipt = await client.ResetSharedDesktopShortcutsAsync().ConfigureAwait(true);
+            if (!receipt.Accepted)
+            {
+                FeatureSettingsStatus = $"恢复失败：{receipt.Reason ?? "原生未受理"}";
+                return;
+            }
+
+            FeatureSettingsStatus = "妙享桌面快捷键已恢复默认";
+            await RefreshFeatureSettingsAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            FeatureSettingsStatus = $"恢复失败：{ex.Message}";
+        }
+    }
+
+    private static string Fallback(string value, string fallback)
+        => string.IsNullOrWhiteSpace(value) ? fallback : value;
 
     private async Task ReconnectAsync()
     {
