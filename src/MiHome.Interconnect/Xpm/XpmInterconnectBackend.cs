@@ -46,7 +46,13 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     private const string ClipboardShortcutSet = "smartshare.relayBox.clipboardSync.updateShortcutKey";
     private const string ClipboardShortcutCheck = "smartshare.relayBox.clipboardSync.checkShortcut";
     private const string DesktopShortcutGet = "smartshare.desktop.getShortcutKey";
+    private const string DesktopShortcutSet = "smartshare.desktop.updateShortcutKey";
+    private const string DesktopShortcutCheck = "smartshare.desktop.checkShortcut";
     private const string DesktopShortcutsReset = "smartshare.desktop.resetShortcuts";
+    private const string DesktopWlanGet = "smartshare.desktop.getCanSupportWlan";
+    private const string DesktopWlanSet = "smartshare.desktop.setCanSupportWlan";
+    private const string DesktopTitleGet = "smartshare.desktop.getTitleState";
+    private const string DesktopTitleSet = "smartshare.desktop.setTitleState";
     private const string OpenReceiveFolder = "smartshare.midrop.downloadFileExplorer";
 
     /// <summary>原生「打开剪贴板面板」快捷键的状态槽位（妙享桌面用 1/2/3）。</summary>
@@ -896,6 +902,27 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         result["sharedDesktopRecentShortcut"] =
             await ReadDesktopShortcutAsync(3, "Alt+R", cancellationToken).ConfigureAwait(false);
 
+        // 妙享桌面：优先局域网互联 / 是否显示标题栏。
+        try
+        {
+            var wlan = await client.InvokeAsync(DesktopWlanGet, null, null, cancellationToken)
+                .ConfigureAwait(false);
+            result["sharedDesktopWlanPreferred"] = Bool(wlan?["support"]);
+        }
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
+        {
+        }
+
+        try
+        {
+            var title = await client.InvokeAsync(DesktopTitleGet, null, null, cancellationToken)
+                .ConfigureAwait(false);
+            result["sharedDesktopTitleVisible"] = title?["show"] is null || Bool(title["show"]);
+        }
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
+        {
+        }
+
         return result;
     }
 
@@ -979,6 +1006,29 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
                         ["firstKey"] = shortcut.First,
                         ["secondKey"] = shortcut.Second,
                     },
+                    null,
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            case "sharedDesktopBackShortcut":
+                await SetDesktopShortcutAsync(1, Text(value), cancellationToken).ConfigureAwait(false);
+                break;
+            case "sharedDesktopHomeShortcut":
+                await SetDesktopShortcutAsync(2, Text(value), cancellationToken).ConfigureAwait(false);
+                break;
+            case "sharedDesktopRecentShortcut":
+                await SetDesktopShortcutAsync(3, Text(value), cancellationToken).ConfigureAwait(false);
+                break;
+            case "sharedDesktopWlanPreferred":
+                await client.InvokeAsync(
+                    DesktopWlanSet,
+                    new JsonObject { ["support"] = Bool(value) },
+                    null,
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            case "sharedDesktopTitleVisible":
+                await client.InvokeAsync(
+                    DesktopTitleSet,
+                    new JsonObject { ["show"] = Bool(value) },
                     null,
                     cancellationToken).ConfigureAwait(false);
                 break;
@@ -1285,6 +1335,46 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         {
             return fallback;
         }
+    }
+
+    /// <summary>改一个妙享桌面快捷键：先校验冲突，再下发 <c>updateShortcutKey{state}</c>。</summary>
+    private async Task SetDesktopShortcutAsync(
+        int state,
+        string? shortcutText,
+        CancellationToken cancellationToken)
+    {
+        var shortcut = SplitShortcut(shortcutText)
+            ?? throw new InterconnectException(
+                InterconnectErrors.InvalidParams, "快捷键格式应为「修饰键+按键」，例如 Alt+B");
+
+        var check = await client.InvokeAsync(
+            DesktopShortcutCheck,
+            new JsonObject
+            {
+                ["state"] = state,
+                ["firstKey"] = shortcut.First,
+                ["secondKey"] = shortcut.Second,
+                ["thirdKey"] = string.Empty,
+            },
+            null,
+            cancellationToken).ConfigureAwait(false);
+        if (check?["available"] is JsonNode available && !Bool(available))
+        {
+            throw new InterconnectException(
+                InterconnectErrors.InvalidParams,
+                $"{shortcut.First}+{shortcut.Second} 已被其它功能占用");
+        }
+
+        await client.InvokeAsync(
+            DesktopShortcutSet,
+            new JsonObject
+            {
+                ["state"] = state,
+                ["firstKey"] = shortcut.First,
+                ["secondKey"] = shortcut.Second,
+            },
+            null,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>"Alt+V" → (Alt, V)；只接受「一个修饰键 + 一个按键」。</summary>

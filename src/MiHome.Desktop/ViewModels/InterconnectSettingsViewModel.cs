@@ -25,7 +25,11 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     private bool _sharedDesktopTaskbarEntryEnabled;
     private bool _applyingFeatureSettings;
     private string _clipboardShortcutText = "尚未读取";
-    private string _sharedDesktopShortcutsText = "尚未读取";
+    private string _sharedDesktopBackShortcutText = "Alt+B";
+    private string _sharedDesktopHomeShortcutText = "Alt+H";
+    private string _sharedDesktopRecentShortcutText = "Alt+R";
+    private bool _sharedDesktopWlanPreferred;
+    private bool _sharedDesktopTitleVisible = true;
 
     public InterconnectSettingsViewModel()
     {
@@ -34,6 +38,8 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsReconnecting, ShowError);
         OpenReceiveFolderCommand = TrackAsync(OpenReceiveFolderAsync, () => !IsReconnecting, ShowError);
         SaveClipboardShortcutCommand = TrackAsync(SaveClipboardShortcutAsync, () => !IsReconnecting, ShowError);
+        SaveSharedDesktopShortcutsCommand = TrackAsync(
+            SaveSharedDesktopShortcutsAsync, () => !IsReconnecting, ShowError);
         ResetSharedDesktopShortcutsCommand = TrackAsync(
             ResetSharedDesktopShortcutsAsync, () => !IsReconnecting, ShowError);
     }
@@ -131,11 +137,64 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         set => SetProperty(ref _clipboardShortcutText, value);
     }
 
-    /// <summary>妙享桌面三个快捷键的回读结果（返回上级 / 回到桌面 / 最近任务）。</summary>
-    public string SharedDesktopShortcutsText
+    /// <summary>妙享桌面返回上级快捷键（默认 <c>Alt+B</c>）。</summary>
+    public string SharedDesktopBackShortcutText
     {
-        get => _sharedDesktopShortcutsText;
-        private set => SetProperty(ref _sharedDesktopShortcutsText, value);
+        get => _sharedDesktopBackShortcutText;
+        set => SetProperty(ref _sharedDesktopBackShortcutText, value);
+    }
+
+    /// <summary>妙享桌面回到桌面快捷键（默认 <c>Alt+H</c>）。</summary>
+    public string SharedDesktopHomeShortcutText
+    {
+        get => _sharedDesktopHomeShortcutText;
+        set => SetProperty(ref _sharedDesktopHomeShortcutText, value);
+    }
+
+    /// <summary>妙享桌面最近任务快捷键（默认 <c>Alt+R</c>）。</summary>
+    public string SharedDesktopRecentShortcutText
+    {
+        get => _sharedDesktopRecentShortcutText;
+        set => SetProperty(ref _sharedDesktopRecentShortcutText, value);
+    }
+
+    /// <summary>保存三个妙享桌面快捷键（逐个冲突校验后下发）。</summary>
+    public ICommand SaveSharedDesktopShortcutsCommand { get; }
+
+    /// <summary>妙享桌面是否优先走局域网互联（XPM <c>desktop.get/setCanSupportWlan</c>）。</summary>
+    public bool SharedDesktopWlanPreferred
+    {
+        get => _sharedDesktopWlanPreferred;
+        set
+        {
+            if (!SetProperty(ref _sharedDesktopWlanPreferred, value) || _applyingFeatureSettings)
+            {
+                return;
+            }
+
+            _ = SaveFeatureToggleAsync(
+                "sharedDesktopWlanPreferred",
+                JsonValue.Create(value),
+                value ? "已开启优先局域网互联" : "已关闭优先局域网互联");
+        }
+    }
+
+    /// <summary>妙享桌面投屏窗口是否显示标题栏（XPM <c>desktop.get/setTitleState</c>）。</summary>
+    public bool SharedDesktopTitleVisible
+    {
+        get => _sharedDesktopTitleVisible;
+        set
+        {
+            if (!SetProperty(ref _sharedDesktopTitleVisible, value) || _applyingFeatureSettings)
+            {
+                return;
+            }
+
+            _ = SaveFeatureToggleAsync(
+                "sharedDesktopTitleVisible",
+                JsonValue.Create(value),
+                value ? "妙享桌面标题栏已显示" : "妙享桌面标题栏已隐藏");
+        }
     }
 
     /// <summary>保存剪贴板快捷键（先做冲突校验，再下发）。</summary>
@@ -235,13 +294,14 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
                 ? "宿主未配置"
                 : settings.DownloadPath;
             SharedDesktopTaskbarEntryEnabled = settings.SharedDesktopTaskbarEntryEnabled;
+            SharedDesktopWlanPreferred = settings.SharedDesktopWlanPreferred;
+            SharedDesktopTitleVisible = settings.SharedDesktopTitleVisible;
             ClipboardShortcutText = string.IsNullOrWhiteSpace(settings.ClipboardShortcut)
                 ? "Alt+V"
                 : settings.ClipboardShortcut;
-            SharedDesktopShortcutsText =
-                $"{Fallback(settings.SharedDesktopBackShortcut, "Alt+B")} / "
-                + $"{Fallback(settings.SharedDesktopHomeShortcut, "Alt+H")} / "
-                + $"{Fallback(settings.SharedDesktopRecentShortcut, "Alt+R")}";
+            SharedDesktopBackShortcutText = Fallback(settings.SharedDesktopBackShortcut, "Alt+B");
+            SharedDesktopHomeShortcutText = Fallback(settings.SharedDesktopHomeShortcut, "Alt+H");
+            SharedDesktopRecentShortcutText = Fallback(settings.SharedDesktopRecentShortcut, "Alt+R");
         }
         finally
         {
@@ -354,6 +414,84 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         catch (InterconnectException ex)
         {
             FeatureSettingsStatus = ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException)
+        {
+            FeatureSettingsStatus = $"保存失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>保存单个开关；原生拒绝或冲突时回读一次，把界面拨回真实状态。</summary>
+    private async Task SaveFeatureToggleAsync(string key, JsonNode value, string successText)
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected)
+        {
+            FeatureSettingsStatus = "未连接互联服务，设置不可修改";
+            return;
+        }
+
+        try
+        {
+            var receipt = await client.SetFeatureSettingAsync(key, value).ConfigureAwait(true);
+            if (receipt.Accepted)
+            {
+                FeatureSettingsStatus = successText;
+                return;
+            }
+
+            FeatureSettingsStatus = $"保存失败：{receipt.Reason ?? "原生未受理"}";
+            await RefreshFeatureSettingsAsync().ConfigureAwait(true);
+        }
+        catch (InterconnectException ex)
+        {
+            FeatureSettingsStatus = ex.Message;
+            await RefreshFeatureSettingsAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException)
+        {
+            FeatureSettingsStatus = $"保存失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>逐个保存三个妙享桌面快捷键；任一冲突即停止并回读真实值。</summary>
+    private async Task SaveSharedDesktopShortcutsAsync()
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected)
+        {
+            FeatureSettingsStatus = "未连接互联服务，快捷键不可修改";
+            return;
+        }
+
+        (string Key, string Text)[] entries =
+        [
+            ("sharedDesktopBackShortcut", SharedDesktopBackShortcutText),
+            ("sharedDesktopHomeShortcut", SharedDesktopHomeShortcutText),
+            ("sharedDesktopRecentShortcut", SharedDesktopRecentShortcutText),
+        ];
+
+        try
+        {
+            foreach (var (key, text) in entries)
+            {
+                var receipt = await client.SetFeatureSettingAsync(
+                    key, JsonValue.Create(text.Trim())).ConfigureAwait(true);
+                if (!receipt.Accepted)
+                {
+                    FeatureSettingsStatus = $"保存失败：{receipt.Reason ?? "原生未受理"}";
+                    await RefreshFeatureSettingsAsync().ConfigureAwait(true);
+                    return;
+                }
+            }
+
+            FeatureSettingsStatus = "妙享桌面快捷键已保存";
+            await RefreshFeatureSettingsAsync().ConfigureAwait(true);
+        }
+        catch (InterconnectException ex)
+        {
+            FeatureSettingsStatus = ex.Message;
+            await RefreshFeatureSettingsAsync().ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or TimeoutException)
         {

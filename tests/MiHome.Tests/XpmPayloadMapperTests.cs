@@ -397,7 +397,9 @@ public sealed class XpmPayloadMapperTests
             .Map("smartshare.relayBox.clipboardSync.getSwitch", """{"enabled":true}""")
             .Map("smartshare.midrop.getDownloadFolder", """{"downloadFolder":"C:\\Receive"}""")
             .Map("smartshare.relayBox.clipboardSync.getShortcutKey", """{"firstKey":"Alt","secondKey":"V"}""")
-            .Map("smartshare.desktop.getShortcutKey", """{"state":1,"firstKey":"Alt","secondKey":"B"}""");
+            .Map("smartshare.desktop.getShortcutKey", """{"state":1,"firstKey":"Alt","secondKey":"B"}""")
+            .Map("smartshare.desktop.getCanSupportWlan", """{"support":true}""")
+            .Map("smartshare.desktop.getTitleState", """{"show":false}""");
         var caller = new XpmInterconnectCaller(fake);
 
         var settings = FeatureSettings.FromJson(await caller.CallAsync(
@@ -408,6 +410,74 @@ public sealed class XpmPayloadMapperTests
         // 宿主回的 state 与请求不一致（这里只有 state=1）时按默认值。
         Assert.Equal("Alt+H", settings.SharedDesktopHomeShortcut);
         Assert.Equal("Alt+R", settings.SharedDesktopRecentShortcut);
+        Assert.True(settings.SharedDesktopWlanPreferred);
+        Assert.False(settings.SharedDesktopTitleVisible);
+    }
+
+    [Fact]
+    public async Task SetFeatureSetting_SharedDesktopWlanAndTitle_UseSupportAndShow()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.desktop.setCanSupportWlan", """{"accepted":true}""")
+            .Map("smartshare.desktop.setTitleState", """{"accepted":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        await caller.CallAsync(
+            InterconnectMethods.SetFeatureSetting,
+            new JsonObject { ["key"] = "sharedDesktopWlanPreferred", ["value"] = true },
+            null,
+            CancellationToken.None);
+        await caller.CallAsync(
+            InterconnectMethods.SetFeatureSetting,
+            new JsonObject { ["key"] = "sharedDesktopTitleVisible", ["value"] = false },
+            null,
+            CancellationToken.None);
+
+        var wlan = Assert.Single(
+            fake.Calls, c => c.Method == "smartshare.desktop.setCanSupportWlan");
+        Assert.True(wlan.Parameters!["support"]!.GetValue<bool>());
+        var title = Assert.Single(fake.Calls, c => c.Method == "smartshare.desktop.setTitleState");
+        Assert.False(title.Parameters!["show"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task SetFeatureSetting_SharedDesktopShortcut_ChecksStateThenUpdates()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.desktop.checkShortcut", """{"available":true}""")
+            .Map("smartshare.desktop.updateShortcutKey", """{"accepted":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        await caller.CallAsync(
+            InterconnectMethods.SetFeatureSetting,
+            new JsonObject { ["key"] = "sharedDesktopHomeShortcut", ["value"] = "alt+h" },
+            null,
+            CancellationToken.None);
+
+        var check = Assert.Single(fake.Calls, c => c.Method == "smartshare.desktop.checkShortcut");
+        Assert.Equal(2, check.Parameters!["state"]!.GetValue<int>());
+        Assert.Equal("Alt", check.Parameters["firstKey"]!.GetValue<string>());
+        Assert.Equal("H", check.Parameters["secondKey"]!.GetValue<string>());
+
+        var update = Assert.Single(fake.Calls, c => c.Method == "smartshare.desktop.updateShortcutKey");
+        Assert.Equal(2, update.Parameters!["state"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task SetFeatureSetting_SharedDesktopShortcutConflict_IsRejected()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.desktop.checkShortcut", """{"available":false}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var error = await Assert.ThrowsAsync<InterconnectException>(() => caller.CallAsync(
+            InterconnectMethods.SetFeatureSetting,
+            new JsonObject { ["key"] = "sharedDesktopBackShortcut", ["value"] = "Alt+B" },
+            null,
+            CancellationToken.None));
+
+        Assert.Contains("占用", error.Message);
+        Assert.DoesNotContain(fake.Calls, c => c.Method == "smartshare.desktop.updateShortcutKey");
     }
 
     [Fact]

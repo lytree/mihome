@@ -734,6 +734,12 @@ public sealed class FeatureSettings
     /// <summary>妙享桌面最近任务快捷键（<c>state:3</c>）。</summary>
     public string SharedDesktopRecentShortcut { get; init; } = string.Empty;
 
+    /// <summary>妙享桌面：是否优先走局域网互联（XPM <c>desktop.getCanSupportWlan</c>）。</summary>
+    public bool SharedDesktopWlanPreferred { get; init; }
+
+    /// <summary>妙享桌面：投屏窗口是否显示标题栏（XPM <c>desktop.getTitleState</c>）。</summary>
+    public bool SharedDesktopTitleVisible { get; init; } = true;
+
     public static FeatureSettings FromJson(JsonNode? node)
     {
         var settings = node?["settings"] as JsonObject ?? node as JsonObject;
@@ -749,6 +755,9 @@ public sealed class FeatureSettings
             SharedDesktopBackShortcut = JsonHelpers.String(settings?["sharedDesktopBackShortcut"]) ?? string.Empty,
             SharedDesktopHomeShortcut = JsonHelpers.String(settings?["sharedDesktopHomeShortcut"]) ?? string.Empty,
             SharedDesktopRecentShortcut = JsonHelpers.String(settings?["sharedDesktopRecentShortcut"]) ?? string.Empty,
+            SharedDesktopWlanPreferred = JsonHelpers.Bool(settings?["sharedDesktopWlanPreferred"]),
+            SharedDesktopTitleVisible = settings?["sharedDesktopTitleVisible"] is null
+                || JsonHelpers.Bool(settings?["sharedDesktopTitleVisible"]),
         };
     }
 }

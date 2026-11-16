@@ -125,7 +125,8 @@
     `task.status.get` / `task.progress.get` / `receiveTask` / `rejectTask` / `getDeviceDiscoveryStatus` /
     `switchDeviceDiscoveryStatus` / `get/setDownloadFolder` / `downloadFileExplorer`、
     妙享桌面 `desktop.open` / `close` / `isDeviceScreenShare` / `setTrackParameter` / `get/setTaskbarSwitch` /
-    `get/updateShortcutKey{state:1/2/3}` / `checkShortcut` / `resetShortcuts`、
+    `get/updateShortcutKey{state:1/2/3}` / `checkShortcut` / `resetShortcuts` / `get/setCanSupportWlan` /
+    `get/setTitleState`、
     跨设备剪贴板 `relayBox.clipboardSync.get/setSwitch` / `get/setTrayIconVisible` /
     `get/updateShortcutKey{state:10}` / `checkShortcut`、
     开关 `appSetting.get/setShowNotification` / `get/setRemoteFileManagement`。
