@@ -1,5 +1,5 @@
 #!/usr/bin/env dotnet
-#:sdk Cake.Sdk@6.3.0
+#:sdk Cake.Sdk@7.0.0
 
 // 仓库唯一的构建入口（file-based app，单文件、无 csproj）。
 // 本地与 CI 走同一套 target，步骤与 .github/workflows 一一对应：
