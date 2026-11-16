@@ -55,7 +55,9 @@ HighContrast 一套全部落到 `SystemColor*`（`WindowColor` / `WindowTextColo
 | `ShellBodyStyle` / `ShellSecondaryBodyStyle` | 14 / 常规 | 正文 |
 | `ShellDescriptionStyle` / `ShellCaptionStyle` | 12 / 三级、二级色 | 说明文字 |
 | `ShellCardStyle` | 卡片材质 + 1px 描边 + 圆角 8 | 所有卡片 |
-| `ShellIconTileStyle` | 36×36、圆角 8、强调色底 | 页头图标块 |
+
+> 页头（`PageHeaderControl`）只有「页名 + 状态副标题」两行文字，不再带强调色图标块：
+> 页名在左侧导航里已有对应项，顶部再加一块图标只会比内容更抢眼。
 
 > ⚠️ 自定义资源（`BoolToVisibilityConverter`）必须声明在 `ThemeDictionaries` **之后**：
 > WinUI 的 XamlCompiler 在 `ThemeDictionaries` 之前遇到自定义类型资源时会静默退出（exit 1，无错误明细），

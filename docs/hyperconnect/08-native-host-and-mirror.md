@@ -31,18 +31,19 @@ WinUI3 (MiHome.HyperConnect)
 
 ## 2. 原生宿主定位（`NativeHostLocator`）
 
-四级回落（前两级来自本项目，后两级移植自逆向的 `windows/registryLauncher.ts`），全部输入可注入以便跨平台单测：
+三级回落（第一级来自本项目，后两级移植自逆向的 `windows/registryLauncher.ts`），全部输入可注入以便跨平台单测：
 
 | 顺序 | 来源 | 说明 |
 | --- | --- | --- |
 | 1 | `configured` | 设置里的 `nativeHostPath`：支持 exe、安装目录、`native-interconnect` 目录、版本目录 |
-| 2 | `bundled` | **随包**：产物目录下 `native-interconnect\win32\MiPcContinuity.exe`；开发期从产物目录向上 8 层找 `<repo>/runtime/native-interconnect/win32/` |
-| 3 | `registry:app-paths` | `HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\MiPcContinuity.exe` 默认值 |
-| 4 | `scan` | `%ProgramFiles%\MI`、`%ProgramFiles(x86)%\MI`、`%ProgramW6432%\MI`、`%LOCALAPPDATA%\MI`、`%LOCALAPPDATA%\Programs%\MI` |
+| 2 | `registry:app-paths` | `HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\MiPcContinuity.exe` 默认值 |
+| 3 | `scan` | `%ProgramFiles%\MI`、`%ProgramFiles(x86)%\MI`、`%ProgramW6432%\MI`、`%LOCALAPPDATA%\MI`、`%LOCALAPPDATA%\Programs%\MI` |
 
-> 随包优先于本机安装：同一份产物在任何机器上跑的是同一个宿主版本，不受用户装的 HyperConnect 版本影响。
-> 随包目录由 `MiHome.Desktop.csproj` 从 `runtime/native-interconnect/win32/` 复制（该目录是小米的第三方二进制，
-> 在 `.gitignore` 里，不随仓库分发；`MiScreenShare.exe` 同目录，`MirrorExecutablePath` 直接可用）。
+> **2026-11-12 起不再有 `bundled` 一级**：原随包目录（产物 `native-interconnect\win32\` 与仓库
+> `runtime/native-interconnect/win32/`）整段移除，`MiHome.Desktop.csproj` 不再复制，只使用**系统安装**的
+> HyperConnect。`MiScreenShare.exe` 仍在宿主同目录，`MirrorExecutablePath` 照旧可用。
+> 原因见 [runtime/README.md](../../runtime/README.md)：194 MB 第三方二进制不该进产物，且随包副本会与系统安装版
+> 抢 `MiPcContinuity.exe` 的全局单实例。
 
 - 版本目录按 `Version` 排序取**最高版本**；宿主相对路径 `resources\native-interconnect\win32\MiPcContinuity.exe`
   （实测 win32 下没有 `runtime` 子目录）。
@@ -93,10 +94,14 @@ WinUI3 (MiHome.HyperConnect)
 
 | 场景 | 行为 |
 | --- | --- |
-| 官方客户端在跑（或宿主路径含 `\HyperConnect\`） | 拉起前直接 `NATIVE_HOST_BUSY`，文案让用户退出官方客户端 |
+| 官方客户端在跑（`hyperConnect.exe` 进程） | 拉起前直接 `NATIVE_HOST_BUSY`，文案让用户退出官方客户端 |
 | 上一会话残留的同目录宿主 | 先等 3 s 让它自然退出，仍存活才报 `NATIVE_HOST_BUSY` |
 | 已拉起但秒退（exit 0） | 握手与进程退出赛跑，退出即失败并附冲突原因 |
 | 槽位空着 | 正常握手（实测冷启动约 275 ms） |
+
+> **2026-11-12 修正**：`NativeHostGuard` 原先还用「宿主路径含 `\HyperConnect\`」兜底识别官方那条。
+> 不再随包后，我们要用的宿主本来就在那个路径下，这条规则会把系统安装版误判成「客户端占用」而永远连不上；
+> 现在只认 `hyperConnect.exe` 进程，其余 `MiPcContinuity.exe` 一律按单实例被占处理（文案带上 pid 与路径）。
 
 另外 `InterconnectSession.InitializeAsync` 用信号量串行化：并发初始化会各拉起一条宿主，
 互相把对方挤出单实例槽位，日志上表现为连续多条"已拉起原生宿主"却全部握手超时。

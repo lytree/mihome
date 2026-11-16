@@ -23,7 +23,6 @@
 
                 <controls:PageHeaderControl
                     Margin="0,0,0,8"
-                    IconGlyph="{StaticResource IconNavSettings}"
                     Title="设置" />
 
                 <controls:AdaptiveColumnsPanel
@@ -75,19 +74,6 @@
                                     IsAlphaEnabled="False"
                                     IsAlphaSliderVisible="False"
                                     IsHexInputVisible="True" />
-
-                                <TextBlock Text="界面缩放（50%–200%）" />
-                                <Slider
-                                    Maximum="200"
-                                    Minimum="50"
-                                    SmallChange="5"
-                                    StepFrequency="10"
-                                    TickFrequency="10"
-                                    Value="{x:Bind ViewModel.UiScale, Mode=TwoWay}" />
-                                <TextBlock
-                                    Style="{StaticResource CaptionStyle}"
-                                    Text="叠加在系统缩放之上；整个窗口内容一起缩放，滚动与命中区域同步。"
-                                    TextWrapping="Wrap" />
 
                                 <ToggleSwitch
                                     Header="开机自启动"

@@ -17,6 +17,25 @@
 | 功能项清单（能力位三态） | `listDevices[].capabilities`（9 位：`fileTransfer`/`sharedDesktop`/`screenMirroring`/`recentApps`/`clipboard`/`keyboardMouseShare`/`ring`/`hotspot`/`networkCollaboration`/`distributedCamera`/`padExtension`） | **互联页右栏「功能项」卡**（`DeviceFeatureCatalog`）：能力位为 true → 可用；false → 「对方未开放」；宿主无对应方法（响铃/键鼠/热点/网络协同/相机/平板扩展）→ 「原生未实现」。换设备或列表刷新时重算 |
 | 环境自检（Wi-Fi/蓝牙/账号/互联开关） | `interconnect.checkEnv` + `checkEnv` IPC | **设置页「设备互联」› 诊断 › 一键体检**（真实结果：`accountLoggedIn` / `wifiEnabled` / `bluetoothEnabled` / `interconnectEnabled` / `allReady` / `fixedItems`），同时读 `getNetworkStatus` 显示网络类型、局域网与热点状态 |
 
+> **2026-11-12 补充：设备列表 = 原生发现 + HC 本地历史**
+> 原生 `interconnect.listDevices` 只回「此刻发现到的设备」，对端离线时就是 `{"devices":[]}`；
+> 官方界面另外会把 `%LOCALAPPDATA%\MI\ContinuityApp\interconnect\device-history.json`
+> 里当前账号（按 uid 分组）的设备补成离线项。我们照同样口径合并（`DeviceHistoryArchive` +
+> `DeviceListMerge`，`DevicesViewModel.MergeHistory`）：同一 id 保原生那条，历史只补位、
+> 统一标 `online=false`，按 `lastSeenAt` 倒序最多补 20 台。只读，不写回 HC 的任何文件。
+>
+> **2026-11-12 补充：空列表要先排除「运行时没起来」**
+> 设备发现与账号设备列表都在 `micont_rtm.dll` 里，由 Windows 服务
+> `XiaoMi Continuity Service`（服务名 `micont_service`）承载。服务停了时宿主日志是
+> `[desktop_manager][OnMiContServiceStateChanged] running:0` →
+> `[LyraWrapper] InitBinder ... condition is not met, cannot call initialization`，
+> 之后 `listDevices` 恒为 `count=0`，扫码也拿不到二维码（QR 会话同样走 Lyra）。
+> 本机 2026-11-10 22:45 服务无声退出（恢复策略只有「延迟 5 秒重启一次」，按 0 退出不触发），
+> 之后两台设备全部「消失」，看起来像界面 bug。
+> 因此设备页在「一台在线设备都没有」时读一次服务状态（`InterconnectRuntime.Check`，SCM 只读查询），
+> 把原因写在页头告警条里；服务存在但没在跑时给「启动运行时」（`InterconnectRuntime.TryStartElevated`，
+> `sc start micont_service` 提权，复用防火墙放行那条 UAC 路径）。
+
 ## 5.2 文件互传（MiDrop）
 
 | 能力 | 逆向来源 | 落点 |

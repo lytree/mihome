@@ -132,7 +132,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 | 工作流 | 触发 | 内容 |
 | --- | --- | --- |
-| ci.yml | push main / PR / 手动 | Ubuntu+Windows 双平台 restore→build→test（Linux 侧只守跨平台可构建，不发包）；desktop 单独 Windows 作业（构建 + PublishDesktop / PublishBin 冒烟） |
+| ci.yml | push main / PR / 手动 | Ubuntu+Windows 双平台 restore→build→test（Linux 侧只守跨平台可构建，不发包）；desktop 单独 Windows 作业（构建 + PublishDesktop / PublishWindows 冒烟） |
 | release.yml | push tag `v*` | 全量测试 → win-x64 自包含 CLI + win-x64 桌面端（各自独立打包）→ 归档 + SHA256SUMS → 同一个 GitHub Release；tag 是版本唯一真相。**只发 Windows 产物、不发 nupkg**（2026-11-08） |
 
 ---

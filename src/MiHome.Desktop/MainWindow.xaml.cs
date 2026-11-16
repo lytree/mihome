@@ -62,8 +62,6 @@ public sealed partial class MainWindow : Window
             (int)Math.Clamp(settings.WindowWidth, 900, 3840),
             (int)Math.Clamp(settings.WindowHeight, 620, 2160));
 
-        RootScale.ScaleFactor = Math.Clamp(settings.UiScale, 50, 200) / 100.0;
-
         AppWindow.Closing += (_, args) =>
         {
             // 最大化时记的是整块屏幕尺寸，下次居中打开会顶满工作区，所以只在普通状态下记
@@ -205,12 +203,6 @@ public sealed partial class MainWindow : Window
 
     /// <summary>根导航 Frame（App 启动时用它决定先进登录页还是主界面）。</summary>
     public Frame RootFrameHost => RootFrame;
-
-    /// <summary>按百分比设置界面缩放。</summary>
-    public void SetUiScale(int percent)
-    {
-        RootScale.ScaleFactor = Math.Clamp(percent, 50, 200) / 100.0;
-    }
 
     /// <summary>收进托盘（不退出进程）。</summary>
     public void HideToTray() => AppWindow.Hide();

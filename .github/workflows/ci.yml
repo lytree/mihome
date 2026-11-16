@@ -129,11 +129,11 @@ jobs:
       - name: 发布冒烟
         run: dotnet run build/build.cs -- --target=PublishDesktop --app-version=${{ steps.version.outputs.version }}
 
-      # 唯一运行包布局（根启动器 + bin/）也必须在 CI 上真的产出一遍：
-      # 它多出的三处断言（apphost 内嵌路径改写、根目录条目白名单、根目录不许有脚本）
-      # 只有跑 PublishBin 才会执行，光 publish 桌面端覆盖不到。
-      - name: 运行包（根启动器 + bin/）
-        run: dotnet run build/build.cs -- --target=PublishBin --app-version=${{ steps.version.outputs.version }}
+      # Windows 运行包也必须在 CI 上真的产出一遍：它多出的断言（exe/dll 同级、
+      # 根目录不许有脚本、不许残留 bin/ 或 native-interconnect）只有跑 PublishWindows
+      # 才会执行，光 publish 桌面端覆盖不到。
+      - name: 运行包（平铺目录）
+        run: dotnet run build/build.cs -- --target=PublishWindows --app-version=${{ steps.version.outputs.version }}
 
       # --app-version 漏传时脚本不会报错（只是名字退回 local），这里盯住文件名把这种情况挡住
       - name: 校验运行包版本与布局
@@ -141,7 +141,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          zips=(artifacts/publish/bin/*.zip)
+          zips=(artifacts/publish/windows/*.zip)
           if [[ ${#zips[@]} -ne 1 ]]; then
             echo "::error::预期恰好一个运行包压缩文件，实际 ${#zips[@]} 个"
             exit 1

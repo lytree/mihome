@@ -47,6 +47,12 @@ public sealed class DevicesViewModel : ObservableObject
     private bool _hasActiveTransfer;
     private bool _isSending;
 
+    /// <summary>当前账号 uid：本地设备历史按 uid 分组，合并前要选对分组。</summary>
+    private string _accountUserId = string.Empty;
+
+    /// <summary>历史合并日志的去重键（账号 + 台数），只在变化时落一行。</summary>
+    private string _historyLoggedKey = string.Empty;
+
     public DevicesViewModel()
     {
         Devices = [];
@@ -348,7 +354,11 @@ public sealed class DevicesViewModel : ObservableObject
     }
 
     private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
-        => AppServices.Post(() => ApplyDevices(devices));
+        => AppServices.Post(() =>
+        {
+            // 事件载荷只有原生列表：同样把历史补回来，否则设备掉线时列表会突然「少一台」
+            ApplyDevices(MergeHistory(devices));
+        });
 
     private void OnAddDeviceQrStatus(AddDeviceQrStatus status)
         => AppServices.Post(() => ApplyQrStatus(status));
@@ -486,7 +496,12 @@ public sealed class DevicesViewModel : ObservableObject
         {
             var previousId = SelectedDevice?.Id;
             var devices = await client.ListDevicesAsync().ConfigureAwait(true);
-            ApplyDevices(devices);
+
+            // 原生只回「此刻发现的设备」：对端离线时是空数组。HC 官方界面会把本地
+            // device-history.json 里的设备补成离线项，这里照同样口径合并，否则同一台手机
+            // 在官方客户端看得见、在我们这里「一台都没有」。
+            _accountUserId = await TryGetAccountUserIdAsync(client).ConfigureAwait(true);
+            ApplyDevices(MergeHistory(devices));
 
             var remembered = AppServices.Settings.RememberedDeviceId;
             SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.Id == previousId))
@@ -728,6 +743,43 @@ public sealed class DevicesViewModel : ObservableObject
         }
 
         RefreshFeatures();
+    }
+
+    /// <summary>
+    /// 原生列表 + HC 本地设备历史。原生是权威（同一 id 保原生那条），历史只补「配对过但此刻没发现」的设备。
+    /// </summary>
+    private IReadOnlyList<InterconnectDevice> MergeHistory(IReadOnlyList<InterconnectDevice> devices)
+        => DeviceListMerge.Merge(devices, LoadHistoryDevices());
+
+    private IReadOnlyList<InterconnectDevice> LoadHistoryDevices()
+    {
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var history = DeviceHistoryArchive.Load(DeviceHistoryArchive.PathFor(localAppData), _accountUserId);
+
+        // 同一账号、同一台数只记一行，别每次刷新刷屏
+        var key = $"{_accountUserId}|{history.Count}";
+        if (history.Count > 0 && key != _historyLoggedKey)
+        {
+            _historyLoggedKey = key;
+            AppLog.Write(
+                $"HC 本地设备历史：补 {history.Count} 台离线设备" +
+                $"（账号={(_accountUserId.Length > 0 ? _accountUserId : "未取到 uid")}）");
+        }
+
+        return history;
+    }
+
+    private static async Task<string> TryGetAccountUserIdAsync(InterconnectClient client)
+    {
+        try
+        {
+            return (await client.GetAccountStatusAsync().ConfigureAwait(true)).UserId;
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            // 拿不到 uid 时不按账号过滤：历史文件只有一个账号时仍能合并（见 DeviceHistoryArchive.Parse）
+            return string.Empty;
+        }
     }
 
     /// <summary>

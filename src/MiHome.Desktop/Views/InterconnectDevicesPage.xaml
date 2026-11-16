@@ -24,7 +24,6 @@
 
             <controls:PageHeaderControl
                 VerticalAlignment="Center"
-                IconGlyph="{StaticResource IconNavHome}"
                 Title="概览" />
 
             <TextBlock
@@ -100,7 +99,6 @@
           左设备面板 + 右能力卡片。宽态：左 * / 右按内容区宽度取 30% 并夹在 400–520；
           窄态（ContentGrid 有效宽度 < 840）由 code-behind 切成上下堆叠，
           避免固定宽度把左侧设备面板挤扁或让卡片文字换行、按钮截断。
-          断点基于 ScaleHost 换算后的有效宽度，与界面缩放无关。
         -->
         <Grid
             x:Name="ContentGrid"

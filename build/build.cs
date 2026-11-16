@@ -10,7 +10,7 @@
 //   dotnet run build/build.cs -- --target=Ci        # CI 构建测试作业：构建 + 测试
 //   dotnet run build/build.cs -- --target=BuildDesktop
 //   dotnet run build/build.cs -- --target=PublishDesktop --app-version=1.2.3
-//   dotnet run build/build.cs -- --target=PublishBin --app-version=1.2.3      # 唯一运行包布局：根启动器 + bin/（dnSpy 式）
+//   dotnet run build/build.cs -- --target=PublishWindows --app-version=1.2.3  # Windows 运行包：平铺目录（exe 与 dll 同级）
 //   dotnet run build/build.cs -- --target=PublishCli --runtime=win-x64 --app-version=1.2.3
 //   dotnet run build/build.cs -- --description      # 列出全部 target
 //
@@ -47,18 +47,18 @@ string? VersionArg() => string.IsNullOrWhiteSpace(appVersion) ? null : appVersio
 ProcessArgumentBuilder WithVersion(ProcessArgumentBuilder args)
     => VersionArg() is { } v ? args.Append($"-p:Version={v}") : args;
 
-string BinReadmeText(string version) => string.Join(Environment.NewLine, new[]
+string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new[]
 {
-    $"MiHome.NET Windows 运行包（根启动器 + bin/ 布局）{version}",
+    $"MiHome.NET Windows 运行包（平铺布局）{version}",
     "",
     "目录说明：",
-    "- mihome-desktop.exe      桌面端启动器（WinUI 3）；运行时 dll 全在 bin/ 下，",
-    "                          它的内嵌应用路径已改写成 bin\\mihome-desktop.dll，",
-    "                          所以 bin/ 不能改名、不能只拷 exe。",
+    "- mihome-desktop.exe      桌面端启动器（WinUI 3），双击即可运行。",
+    "- *.dll / deps.json / runtimeconfig.json",
+    "                          运行时。exe 与 dll 同级，apphost 内嵌路径保持原样，",
+    "                          不需要任何改写（2026-11-12 起不再用「根启动器 + bin/」布局）。",
     "- App.xbf / MainWindow.xbf / Views / Controls / Themes / Assets",
     "                          界面资源。WinUI 的 ms-appx:/// 以 exe 所在目录为基准解析，",
-    "                          这些必须和 exe 放在一起，不能挪进 bin/。",
-    "- bin/                    桌面端运行时：dll / deps.json / runtimeconfig.json",
+    "                          与启动器同级即可。",
     "",
     "根目录不提供 .cmd / .ps1 之类的中转启动脚本：双击 mihome-desktop.exe 即可运行。",
     "",
@@ -195,6 +195,14 @@ Task("PublishDesktop")
     .Does(() =>
     {
         var output = $"{artifacts}/publish/desktop";
+
+        // 必须先清空：DotNetPublish 对输出目录是增量覆盖，旧产物（尤其是以前随包的 native-interconnect/）
+        // 会一直留在这里，再被运行包整份拷走。2026-11-12 的平铺回归断言就是被这类残留触发的。
+        if (DirectoryExists(output))
+        {
+            CleanDirectory(output);
+        }
+
         DotNetPublish("src/MiHome.Desktop/MiHome.Desktop.csproj", new DotNetPublishSettings
         {
             Configuration = configuration,
@@ -226,89 +234,15 @@ Task("PublishDesktop")
         Information($"桌面端产物：{output}");
     });
 
-// ------------------------------------------------------------ 根启动器 + bin/ 布局
+// ------------------------------------------------------------ 运行包布局
 //
-// 唯一运行包布局：PublishWindows（desktop/ 整套目录）已于 2026-11-06 移除，
-// 桌面端运行包只出这一种「根启动器 + bin/」，不再维护第二套平铺布局。
+// 2026-11-12 起只出「平铺目录」：mihome-desktop.exe 与 mihome-desktop.dll 同级，
+// apphost 内嵌的就是同目录文件名，不需要任何字节级改写。
+// 原「根启动器 + bin/」布局与 PatchAppHost / AssertAppHostPatched 一并删除：
+// 那套布局的唯一动机是把上百 MB 的随包 native-interconnect 挪进 bin/，
+// 现在不再随包原生运行时（只认系统安装的 HyperConnect），这份复杂度没有存在理由。
 
-// apphost 内嵌的是「与自身同目录的 <name>.dll」；把运行时挪进 bin/ 后必须改写，
-// 否则双击启动会找不到 mihome-desktop.dll（0x80008083）。
-//
-// 改写逻辑原先放在独立脚本 build/AppHostPatcher.cs 里、由 dotnet run 起子进程调用；
-// 2026-11-09 并入本文件：只是一次字节级字符串覆盖，不值得为它多启一个进程（多一次
-// restore + 编译，CI 上还多一条「脚本是否还能跑」的失败路径）。
-void PatchAppHost(string launcherPath, string subDirectory)
-{
-    const int MaxPathBytes = 1024; // apphost 应用路径预留区大小（与 SDK hostmodel 一致）
-
-    if (!System.IO.File.Exists(launcherPath))
-    {
-        throw new CakeException($"找不到 apphost 文件：{launcherPath}");
-    }
-
-    // Windows apphost 带 .exe 后缀，Unix apphost 无后缀。按目标文件自身的后缀决定
-    // 分隔符与 DLL 名，而不是按当前构建主机 OS —— 允许在任意平台为另一平台产物打补丁。
-    var windowsLayout = launcherPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
-    var appDll = windowsLayout
-        ? System.IO.Path.GetFileNameWithoutExtension(launcherPath) + ".dll"
-        : System.IO.Path.GetFileName(launcherPath) + ".dll";
-    var newPath = subDirectory.TrimEnd('/', '\\') + (windowsLayout ? '\\' : '/') + appDll;
-
-    var originalBytes = System.Text.Encoding.UTF8.GetBytes(appDll + "\0");
-    var newBytes = System.Text.Encoding.UTF8.GetBytes(newPath + "\0");
-
-    if (newBytes.Length > MaxPathBytes)
-    {
-        throw new CakeException($"新路径超过 apphost 预留区（> {MaxPathBytes} 字节）：{newPath}");
-    }
-
-    var bytes = System.IO.File.ReadAllBytes(launcherPath);
-    var offset = bytes.AsSpan().IndexOf(originalBytes);
-    if (offset < 0)
-    {
-        throw new CakeException($"未找到内嵌路径 '{appDll}'（不是 .NET apphost，或已改写）：{launcherPath}");
-    }
-
-    // 新路径可能比旧路径更长：越界部分必须仍在 apphost 的零填充预留区内，
-    // 否则会覆盖相邻数据、破坏可执行文件。
-    var end = offset + Math.Max(originalBytes.Length, newBytes.Length);
-    if (end > bytes.Length)
-    {
-        throw new CakeException($"新路径超出文件末尾：{newPath}");
-    }
-
-    for (var i = offset + Math.Min(originalBytes.Length, newBytes.Length); i < end; i++)
-    {
-        if (bytes[i] != 0)
-        {
-            throw new CakeException($"内嵌路径预留空间不足（偏移 {i} 处不是零填充）：{newPath}");
-        }
-    }
-
-    Buffer.BlockCopy(newBytes, 0, bytes, offset, newBytes.Length);
-    // 新路径比旧路径短时清空残留字符
-    for (var i = offset + newBytes.Length; i < end; i++)
-    {
-        bytes[i] = 0;
-    }
-
-    System.IO.File.WriteAllBytes(launcherPath, bytes);
-    Information($"已改写 apphost 内嵌路径：{System.IO.Path.GetFileName(launcherPath)} -> {newPath}");
-}
-
-void AssertAppHostPatched(string launcherPath, string relativeDll)
-{
-    var bytes = System.IO.File.ReadAllBytes(launcherPath);
-    var needle = System.Text.Encoding.UTF8.GetBytes(relativeDll);
-    if (bytes.AsSpan().IndexOf(needle) < 0)
-    {
-        throw new CakeException(
-            $"apphost 内嵌路径未改写成功：{launcherPath} 里找不到 '{relativeDll}'");
-    }
-}
-
-// 删除产物里的空目录（根目录本身保留）：桌面端发布产物可能带空子目录
-// （xbf 被提到根目录后留下的 Views/、随包原生运行时的空子目录等），
+// 删除产物里的空目录（根目录本身保留）：发布产物可能带空子目录（xbf 目录、运行时留下的空目录等），
 // 重复发布时这些目录会一层层残留。自底向上删，父目录下一次递归就能判断为空。
 int PruneEmptyDirectories(string directory)
 {
@@ -326,89 +260,59 @@ int PruneEmptyDirectories(string directory)
     return removed;
 }
 
-Task("PublishBin")
-    .Description("发布 Windows「根启动器 + bin/」布局（dnSpy 式：根目录只留启动器，运行时全在 bin/）")
+Task("PublishWindows")
+    .Description("发布 Windows 桌面端运行包（平铺目录：exe、dll 与 WinUI 资源同级，不做 apphost 改写）")
     .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
     .IsDependentOn("PublishDesktop")
     .Does(() =>
     {
         if (runtime != "win-x64")
         {
-            throw new CakeException($"PublishBin 固定使用 win-x64，当前 --runtime={runtime}");
+            throw new CakeException($"PublishWindows 固定使用 win-x64，当前 --runtime={runtime}");
         }
 
         var displayVersion = string.IsNullOrWhiteSpace(appVersion) ? "local" : appVersion;
-        var packageName = $"mihome-windows-{displayVersion}-x64-bin";
-        var parent = $"{artifacts}/publish/bin";
+        var packageName = $"mihome-windows-{displayVersion}-x64";
+        var parent = $"{artifacts}/publish/windows";
         var output = $"{parent}/{packageName}";
         var archive = $"{parent}/{packageName}.zip";
 
         CleanDirectory(parent);
         CreateDirectory(output);
 
-        // 1) 桌面端整份产物进 bin/
-        var binDir = System.IO.Path.Combine(output, "bin");
-        CopyDirectory($"{artifacts}/publish/desktop", binDir);
+        // 1) 桌面端整份产物拷到包根目录：exe / dll / xbf 全平铺，apphost 内嵌路径保持原样
+        CopyDirectory($"{artifacts}/publish/desktop", output);
 
-        // 2) WinUI 的 XAML 资源必须留在启动器旁边：ms-appx:/// 的解析基准是 exe 所在目录，
-        //    不是 AppContext.BaseDirectory。xbf / Assets 留在根目录，其余（dll、deps.json、
-        //    runtimeconfig.json）都在 bin/ 里由 apphost 改写后的路径加载。
-        foreach (var resource in System.IO.Directory
-                     .GetFiles(binDir, "*.*", SearchOption.AllDirectories)
-                     .Where(f => f.EndsWith(".xbf", StringComparison.OrdinalIgnoreCase) ||
-                                 f.EndsWith(".pri", StringComparison.OrdinalIgnoreCase)))
-        {
-            var relative = System.IO.Path.GetRelativePath(binDir, resource);
-            var target = System.IO.Path.Combine(output, relative);
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-            System.IO.File.Move(resource, target);
-        }
-
-        var assetsInBin = System.IO.Path.Combine(binDir, "Assets");
-        if (System.IO.Directory.Exists(assetsInBin))
-        {
-            System.IO.Directory.Move(assetsInBin, System.IO.Path.Combine(output, "Assets"));
-        }
-
-        // 3) 启动器提到根目录，并把内嵌应用路径改写成 bin\<name>.dll
+        // 2) 启动器与应用 dll 必须同级（PublishDesktop 已校验 exe 与 xbf，这里守布局本身）
         const string launcher = "mihome-desktop.exe";
-        var launcherInBin = System.IO.Path.Combine(binDir, launcher);
-        if (!FileExists(launcherInBin))
+        const string appDll = "mihome-desktop.dll";
+        if (!FileExists(System.IO.Path.Combine(output, launcher)))
         {
-            throw new CakeException($"桌面端发布产物缺少启动器：{launcherInBin}");
+            throw new CakeException($"运行包缺少启动器：{launcher}");
         }
 
-        var launcherPath = System.IO.Path.Combine(output, launcher);
-        System.IO.File.Move(launcherInBin, launcherPath);
-        PatchAppHost(launcherPath, "bin");
-        AssertAppHostPatched(launcherPath, @"bin\mihome-desktop.dll");
+        if (!FileExists(System.IO.Path.Combine(output, appDll)))
+        {
+            throw new CakeException($"运行包缺少应用 dll：{appDll}");
+        }
+
+        // 3) 不许再出现 bin/ 嵌套或随包原生运行时：拦住旧布局 / 旧依赖的回归
+        var stale = new[] { "bin", "native-interconnect" }
+            .Where(name => System.IO.Directory.Exists(System.IO.Path.Combine(output, name)))
+            .ToArray();
+        if (stale.Length > 0)
+        {
+            throw new CakeException($"运行包出现旧布局残留：{string.Join(", ", stale)}");
+        }
 
         // 4) 说明与许可
         CopyFile("LICENSE", System.IO.Path.Combine(output, "LICENSE"));
         System.IO.File.WriteAllText(
             System.IO.Path.Combine(output, "README-WINDOWS.txt"),
-            BinReadmeText(displayVersion));
+            WindowsReadmeText(displayVersion));
 
-        // 5) 根目录只允许启动器 + XAML 资源 + bin/，多一个都说明布局没整理干净
-        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "bin", launcher,
-            "README-WINDOWS.txt", "LICENSE",
-            // WinUI 资源（必须与 exe 同目录）
-            "App.xbf", "MainWindow.xbf", "Views", "Controls", "Themes", "Assets",
-        };
-        var unexpected = System.IO.Directory.GetFileSystemEntries(output)
-            .Select(System.IO.Path.GetFileName)
-            .Where(name => name is not null && !expected.Contains(name))
-            .ToArray();
-        if (unexpected.Length > 0)
-        {
-            throw new CakeException($"根目录出现预期外的条目：{string.Join(", ", unexpected)}");
-        }
-
-        // 6) 根目录不允许出现任何脚本（.cmd / .ps1 / .bat / .sh）：启动器就是 exe 本身，
+        // 5) 根目录不允许出现任何脚本（.cmd / .ps1 / .bat / .sh）：启动器就是 exe 本身，
         //    留一个中转脚本只会多一条失效路径（改目录名、改文件名后脚本还指向旧目标）。
-        //    只查根目录：bin/ 下随包的原生运行时目录归原生宿主自己管（可能带驱动脚本）。
         string[] scriptExtensions = [".cmd", ".bat", ".ps1", ".sh"];
         var leftoverScripts = System.IO.Directory.GetFiles(output, "*.*", SearchOption.TopDirectoryOnly)
             .Where(f => scriptExtensions.Contains(
@@ -420,17 +324,17 @@ Task("PublishBin")
             throw new CakeException($"运行包里不允许遗留脚本：{string.Join(", ", leftoverScripts)}");
         }
 
-        // 7) 发布完成后清理产物里的空文件夹（打包前执行，目录与 zip 都不留空目录）
+        // 6) 打包前清理产物里的空文件夹（目录与 zip 都不留空目录）
         var pruned = PruneEmptyDirectories(output);
         Information($"清理空目录：{pruned} 个");
 
-        Information($"bin 布局运行包目录：{output}");
+        Information($"Windows 运行包目录：{output}");
         System.IO.Compression.ZipFile.CreateFromDirectory(
             output,
             archive,
             System.IO.Compression.CompressionLevel.Fastest,
             includeBaseDirectory: true);
-        Information($"bin 布局运行包压缩文件：{archive}");
+        Information($"Windows 运行包压缩文件：{archive}");
     });
 
 // CI 的「构建与测试」作业：跨平台，不含 WinUI 3（那两个项目在各自作业里编）

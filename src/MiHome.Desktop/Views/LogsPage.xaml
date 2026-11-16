@@ -26,7 +26,6 @@
 
             <controls:PageHeaderControl
                 VerticalAlignment="Center"
-                IconGlyph="{StaticResource IconNavLogs}"
                 Subtitle="运行日志（最近 800 行，最新在前）。排障时先在界面复现一次，再点「刷新」查看对应的请求、回执与失败原因。"
                 Title="日志" />
 

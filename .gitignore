@@ -22,6 +22,10 @@ miot-spec-cache/
 # 逆向分析资料（第三方二进制，勿提交）
 _re/
 
+# 已停用的随包原生运行时（2026-11-12）。构建不再复制它，保留忽略规则只为拦住 194 MB 二进制被误提交；
+# 本地残留可自行删除，详见 runtime/README.md
+runtime/native-interconnect/
+
 # 本地临时产物 / 实验目录
 dist/
 .wb_tmp_pdf/

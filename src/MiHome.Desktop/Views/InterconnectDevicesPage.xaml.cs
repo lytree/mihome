@@ -32,7 +32,6 @@ public sealed partial class InterconnectDevicesPage : Page
     /// 宽态右栏按内容区宽度取比例（30%），并夹在 400–520 之间：
     /// 常规窗口不至于把卡片压窄，超宽窗口也不会让中间的设备画面区显得太空。
     /// 窄态则把右栏能力卡片切到下方堆叠，避免横向溢出或按钮被截断。
-    /// 这里的 ActualWidth 是 ScaleHost 换算后的有效布局宽度，所以断点与界面缩放倍数无关。
     /// </summary>
     private void OnContentGridSizeChanged(object sender, SizeChangedEventArgs e)
     {

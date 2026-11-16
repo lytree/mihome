@@ -46,7 +46,7 @@
 - BLE：MiBeacon 广播解析与 Mi Service GATT 客户端
 - 控制台形态：`MiHome.Cli`、`MiHome.Mcp`、`MiHome.Desktop`
 - 桌面端体验：设备卡片 / 详情、房间分组与排序、场景、定时、趋势曲线、自动化规则与通知、
-  托盘常驻、小爱语音输入、主题 / 强调色 / 界面缩放、更新检测、本地缓存
+  托盘常驻、小爱语音输入、主题 / 强调色、更新检测、本地缓存
 - 支撑上述能力的协议与结构：加密链、MQTT / MIPS 报文、证书、数据表、历史采样、通知通道
 
 ### 不属于两条产品线（不实现）
@@ -74,6 +74,21 @@
 | [docs/hyperconnect/13-micloud-gallery-note.md](docs/hyperconnect/13-micloud-gallery-note.md) | §7 与设备互联的边界 | **云相册 / 云笔记**（2026-11-16 记录）：纯 micloud 云服务（`galleryapi` / `noteapi` + E2EE + 本地 SQLite 镜像），不经 HyperConnect 原生栈，属于「米家设备云 API 之外的新增业务域」，不是互联 4 项、也不服务于米家设备控制，不实现 |
 
 新增「不做」项时，追加到上述清单里一句话原因，而不是只写在提交说明里。
+
+> **2026-11-10 移除「界面缩放」**：`ScaleHost`（按倍数重排子元素 + `RenderTransform`）与
+> `AppSettings.UiScale` / 设置页滑杆一并删除。缩放叠加在系统 DPI 之上会把 WinUI 的命中测试、
+> 滚动与浮层定位带进两套坐标系，收益（系统缩放已能解决）远小于维护成本；需要更大字号走 Windows
+> 自身的显示缩放。`Controls/ScaleHost.cs` 已删，不要再加回来。
+
+> **2026-11-12 移除随包原生运行时 + 运行包回退平铺（`PublishBin` → `PublishWindows`）**：
+> 删除 `runtime/native-interconnect/` 的复制链路（`MiHome.Desktop.csproj` 的 ItemGroup 与 `NativeHostLocator` 的
+> `bundled` 一级），设备互联只使用**系统安装**的 HyperConnect：设置里的路径 → App Paths → 标准目录扫描。
+> 理由：194 MB 第三方二进制不该进产物，随包副本还会和系统安装版各自拉起宿主抢全局单实例。
+> 同时删除 `build.cs` 的 `PatchAppHost` / `AssertAppHostPatched`，运行包回到**平铺目录**（exe 与 dll 同级）——
+> 原「根启动器 + bin/」布局的唯一动机就是把随包运行时塞进 `bin/`，随包没了这套 patch 就没有存在理由。
+> 产物名从 `mihome-windows-<ver>-x64-bin` 变为 `mihome-windows-<ver>-x64`。
+> **配套改动**：`NativeHostGuard` 不能再按「路径含 `\HyperConnect\`」判定官方客户端（现在宿主本来就是那个路径，
+> 否则系统安装版永远连不上），只看 `hyperConnect.exe` 进程是否在跑。
 
 > **2026-11-04 互联口径收敛（6 → 4 项）**：互联侧只保留 4 项（小米互传、妙享桌面、设备互联、跨设备剪贴板）。
 > **屏幕镜像 / 键鼠共享**整项移出：HC 没有独立 RPC，旧 Thrift 门面与随包原生宿主已于 2026-11-04 整栈删除。
@@ -159,7 +174,7 @@ dotnet test --filter <表达式>    # 定向跑某个测试类 / 方法
 dotnet run build/build.cs                       # Clean → Build → Test
 dotnet run build/build.cs -- --target=Ci        # CI 作业：构建 → 前端语法 → 测试
 dotnet run build/build.cs -- --target=BuildDesktop       # 桌面端（仅 Windows）
-dotnet run build/build.cs -- --target=PublishBin          # 桌面端「根启动器 + bin/」运行包（仅 Windows）
+dotnet run build/build.cs -- --target=PublishWindows       # Windows 运行包（平铺目录，仅 Windows）
 dotnet run build/build.cs -- --description      # 列出全部 target
 ```
 

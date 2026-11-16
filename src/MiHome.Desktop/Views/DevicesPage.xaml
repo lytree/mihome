@@ -28,7 +28,6 @@
 
             <controls:PageHeaderControl
                 VerticalAlignment="Center"
-                IconGlyph="{StaticResource IconNavDevices}"
                 Title="设备" />
 
             <!-- 搜索框右对齐贴近刷新按钮，避免与标题之间拉出大片空白 -->

@@ -21,7 +21,7 @@
 - **桌面端**（`MiHome.Desktop`）：**WinUI 3** 原生窗口，扫码登录、按房间浏览设备、卡片直接开关、
   详情面板按 MIoT-Spec 现画控件（开关 / 滑块 / 下拉 / 动作按钮）、趋势曲线与 CSV 导出、场景一键执行、
   本地定时开关与自动化规则（属性/定时触发 + 动作链 + Webhook 通知）、自定义设备名、
-  主题 / 强调色 / 界面缩放，以及系统托盘、小爱语音、更新检测
+  主题 / 强调色，以及系统托盘、小爱语音、更新检测
 - **互联服务重写**（`MiHome.Desktop` 的互联分区 + `MiHome.Interconnect`）：用 .NET 接小米电脑管家
   （XiaomiPCManager）的 SmartShare 宿主 —— Thrift 管道、按方法名映射 `interconnect.*` 契约、
   **按原生 `FileAdapter` 实测形状做文件互传编解码**（deviceId 十六进制规范化、`count/transfers` 状态、
@@ -279,9 +279,9 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 dotnet run build/build.cs -- --target=PublishDesktop
 
 # 桌面端运行包（唯一布局，2026-11-04 起不再随包 CLI）：
-# 根启动器 + bin/，dnSpy 式——根目录只留 mihome-desktop.exe，运行时进 bin/，apphost 内嵌路径已改写
-dotnet run build/build.cs -- --target=PublishBin --app-version=0.3.0
-# 不传 --app-version 时包名会是 mihome-windows-local-x64-bin（本地试手用，别拿去发）；
+# 平铺目录——exe 与 dll 同级，apphost 内嵌路径保持原样，不做任何改写
+dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
+# 不传 --app-version 时包名会是 mihome-windows-local-x64（本地试手用，别拿去发）；
 # CI 会自己初始化版本（见 §5），所以 CI 产出永远带版本号。
 ```
 
@@ -305,7 +305,7 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.3.0
 | **系统托盘** | Win32 `Shell_NotifyIcon` + 隐藏顶层消息窗口；左键 / 双击回主窗口，右键菜单按当前状态现算：打开（或隐藏）主界面、设备、场景、设置、跨设备剪贴板勾选开关、定时规则数、退出；关窗可收进托盘（首次会提示一次「程序仍在运行」），Explorer 重启后自动恢复图标。退出走统一流程：摘托盘 → 停本机定时器 → 关窗口 → 回收互联会话与自拉起的原生宿主 → 落日志退出 |
 | **桌面挂件** | 独立置顶窗口，显示自选设备与场景；可调内容不透明度、可收起为细条；设备清单在挂件内点「选择设备」维护 |
 | **小爱语音** | 导航里的「小爱语音」：选择账号里在线的音箱，发送自然语言指令（`execute-text-directive`）或朗读文本（`play-text`），指令可静默执行 |
-| **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、界面缩放（50%–200%）、托盘与挂件、开机自启动（HKCU Run）、隐藏离线或无规格设备、场景入口开关、默认房间与房间排序、刷新间隔、局域网与云推送开关、局域网 IP/token 手动登记、定时开关规则、历史采样（开关 / 间隔 / 保留天数）、自定义名称管理、检查更新、退出登录、数据目录 |
+| **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、托盘与挂件、开机自启动（HKCU Run）、隐藏离线或无规格设备、场景入口开关、默认房间与房间排序、刷新间隔、局域网与云推送开关、局域网 IP/token 手动登记、定时开关规则、历史采样（开关 / 间隔 / 保留天数）、自定义名称管理、检查更新、退出登录、数据目录 |
 
 **几个实现取舍**
 
@@ -336,10 +336,9 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.3.0
 
 | 功能 | 本实现 |
 | --- | --- |
-| 系统托盘 | `TrayIconService` 用 `Shell_NotifyIcon` + 一个隐藏的顶层窗口收消息；图标来自 `Assets/mihome.ico`（同时作为程序图标），缺失时退回系统默认应用图标；托盘初始化失败时关窗仍是退出，不会把窗口藏到找不回来的地方；菜单项由 `App.BuildTrayMenu` 在弹出前按实时状态生成（窗口可见性、剪贴板勾选、定时规则数），退出统一走 `ExitApplication`，并带 `_exiting` 防重入 |
+| 系统托盘 | `TrayIconService` 用 `Shell_NotifyIcon` + 一个专用 STA 线程上的隐藏顶层窗口收消息（自带 `GetMessage` 循环，不依赖 XAML 线程派发）；窗口过程走 `Marshal.GetFunctionPointerForDelegate` 而不是委托封送，图标按 `SM_CXSMICON` 从 `Assets/mihome.ico` 加载，并以固定 GUID 作为图标身份（记住用户「固定在托盘」的选择）；左键 / 双击 / `NIN_SELECT` 回主窗口，右键在 `WM_CONTEXTMENU` 弹菜单（菜单项回投 UI 线程现算）；托盘初始化失败时关窗仍是退出，不会把窗口藏到找不回来的地方；退出统一走 `ExitApplication`，并带 `_exiting` 防重入 |
 | 桌面挂件 | `BoardWindow` 是独立置顶窗口，透明度和置顶直接改窗口属性；「不透明度」作用于内容层（不是分层透明窗口），效果是控件整体变淡 |
 | 小爱语音 | 走音箱规格里的 `intelligent-speaker.execute-text-directive` / `play-text`，入参按规格里的属性名填（音箱规格用属性 iid 下标声明入参，解析时还原成短名）；只列在线音箱，型号没有语音动作时直接说明，改走音量 / 静音 / 播放控制，不静默失败 |
-| 界面缩放 | `ScaleHost` 自定义面板按倍数重排子元素并同步 `RenderTransform`，滚动与命中区域一起缩放，不是把位图拉大 |
 | 自定义强调色 | 覆盖 `AccentFillColor*` / `AccentButtonBackground` / `ToggleSwitchFillOn` 等主题画刷；「跟随系统」时移除覆盖 |
 | 更新检测 | `UpdateService` 读 GitHub Releases `latest`，比对程序集版本；启动时静默检查，手动检查才把网络错误弹出来 |
 
@@ -356,7 +355,7 @@ dotnet run build/build.cs -- --target=PublishBin --app-version=0.3.0
 
 | 文件 | 内容 |
 | --- | --- |
-| `settings.db` | EF Core + SQLite 设置库（`app_settings` 表单行存 JSON）：主题、强调色、界面缩放、托盘 / 挂件、场景入口、房间顺序与默认房间、过滤开关、刷新间隔、自定义设备名、卡片外显值、定时规则、上次房间、窗口尺寸 |
+| `settings.db` | EF Core + SQLite 设置库（`app_settings` 表单行存 JSON）：主题、强调色、托盘 / 挂件、场景入口、房间顺序与默认房间、过滤开关、刷新间隔、自定义设备名、卡片外显值、定时规则、上次房间、窗口尺寸 |
 | `device-icons.json` / `icons\` | 设备图标：型号 → CDN 地址的映射，以及下载下来的图片（按型号命名，命中缓存就不再打接口） |
 | `logs\desktop-YYYYMMDD.log` | Serilog 运行日志：启动关键路径、互联宿主拉起 / 连接、传输操作与未处理异常（按天滚动，保留 7 天，单文件超过 10 MB 再切） |
 
@@ -683,8 +682,8 @@ dotnet test
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
-| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishBin` 校验运行包布局（apphost 改写 / 根目录白名单 / 根目录不许有脚本），最后把带版本号的运行包 zip 作为附件上传 |
-| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ win-x64 自包含 CLI + Windows 运行包（`PublishBin`，根启动器 + `bin/`）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishWindows` 校验平铺布局（exe/dll 同级 / 根目录不许有脚本 / 不许残留 `bin/` 或 `native-interconnect/`），最后把带版本号的运行包 zip 作为附件上传 |
+| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ win-x64 自包含 CLI + Windows 运行包（`PublishWindows`，平铺目录）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release |
 
 **只发 Windows 产物，也不再发 nupkg**（2026-11-08 收敛）：非 Windows 的 CLI
 （linux-x64 / linux-arm64 / osx-arm64 / osx-x64）与 `MiHome.Core` / `MiHome.Ble` 的 nuget 包整项移出——
@@ -701,17 +700,17 @@ git push origin v0.3.0
 - **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
   `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
 - 产物命名：`mihome-<版本>-win-x64.zip`（CLI，单文件自包含，解压即用）、
-  `mihome-windows-<版本>-x64-bin.zip`（Windows 运行包，根启动器 + `bin/`，框架依赖），
+  `mihome-windows-<版本>-x64.zip`（Windows 运行包，平铺目录，框架依赖），
   以及 `SHA256SUMS.txt`。
 - 桌面端与 CLI 在**同一个 GitHub Release** 发布，但各自独立打包（GitHub 上不合并成完整运行包）；
-  Windows 运行包现在**与本地跑的是同一种布局**（`PublishBin`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**，
-  2026-11-07 起 Release 也改发这一种，不再单独维护平铺目录）：
-  `artifacts/publish/bin/mihome-windows-<版本>-x64-bin/`，根目录只留
-  `mihome-desktop.exe` + WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`）+ `LICENSE`、
-  `README-WINDOWS.txt`，其余 dll 进 `bin/`；启动器内嵌路径由
-  `build/build.cs` 的 `PatchAppHost` 直接改写成 `bin\mihome-desktop.dll`（2026-11-09 起原
-  `build/AppHostPatcher.cs` 已并入 `build.cs`，不再起子进程），构建时会校验改写结果、根目录条目，
-  并拒绝根目录出现任何 `.cmd` / `.ps1` 中转脚本；产物同名 `.zip`，Release 上直接复用这一个 zip。
+  Windows 运行包**与本地跑的是同一种布局**（`PublishWindows`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**）：
+  `artifacts/publish/windows/mihome-windows-<版本>-x64/`，`mihome-desktop.exe` 与
+  `mihome-desktop.dll` 以及其余 dll 同级（**2026-11-12 起从「根启动器 + bin/」回到平铺**），
+  WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`）也在根目录，
+  另带 `LICENSE` 与 `README-WINDOWS.txt`；apphost 内嵌路径保持原样，**不再做任何改写**
+  （原 `PatchAppHost` / `build/AppHostPatcher.cs` 已删）。构建时会校验 exe 与 dll 同级、
+  拒绝根目录出现 `.cmd` / `.ps1` 中转脚本、拒绝残留 `bin/` 与 `native-interconnect/`；
+  产物同名 `.zip`，Release 上直接复用这一个 zip。
 - 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
   互联 / 妙享桌面需要另行安装**小米电脑管家**；缺失时**不回退进程内 Mock**，
   界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。
