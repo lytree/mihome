@@ -33,6 +33,7 @@
 | [09-file-transfer.md](09-file-transfer.md) | **文件互传真实编解码**：`FileAdapter` 1.2.0.34 探针证据、真实请求/响应/事件形状、deviceId 十六进制规则、`accept` 字段、`fileType` 推断、未实现方法与已知缺口 |
 | [10-comm-and-ui-spec.md](10-comm-and-ui-spec.md) | **通讯 × 界面功能格式规范**：在用通道（IPC 原版对照 / interconnect JSON-RPC）的帧与超时、逐页逐控件的方法与载荷矩阵、MiService 登录通知与 Mi Service GATT 两条同名通道、字段与降级约定 |
 | [11-fluent2-ui.md](11-fluent2-ui.md) | **Fluent 2 界面适配**：主题令牌（Light/Dark/HighContrast）、Mica + `NavigationView` 外壳、字体层级与卡片规范、页间映射、构建与运行验证、后续可选项 |
+| [13-micloud-gallery-note.md](13-micloud-gallery-note.md) | **云相册 / 云笔记逆向分析**（2.0.4.577）：micloud REST 调用链、本地 SQLite 镜像、E2EE 与访问状态机、与设备互联的边界（不实现；已列入 AGENTS.md 不做清单） |
 | [generated/ipc-channels.md](generated/ipc-channels.md) | 647 条 IPC 通道全量清单（脚本生成） |
 
 ## 结论速览

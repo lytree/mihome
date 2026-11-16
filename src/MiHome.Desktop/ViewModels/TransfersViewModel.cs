@@ -185,9 +185,9 @@ public sealed class TransferHistoryEntry
 }
 
 /// <summary>
-/// 文件互传页（HC 主口径）：发送（选择器 / 拖拽）、接收确认、取消、进度与传输列表。
+/// 文件互传页：发送（选择器 / 拖拽）、接收确认、取消、进度与传输列表。
 /// <para>
-/// 全部走 HyperConnect：发送 = <c>sendFileTransfer{deviceId,filePaths}</c>、状态 = <c>getFileTransferStatus</c>、
+/// 全部走互联契约方法（后端为小米电脑管家）：发送 = <c>sendFileTransfer{deviceId,filePaths}</c>、状态 = <c>getFileTransferStatus</c>、
 /// 确认 = <c>respondToTransfer{accept}</c>、取消 = <c>cancelFileTransfer</c> / <c>cancelReceiveTransfer</c>。
 /// 进度语义由 <see cref="TransferProgressNormalizer"/> 统一（deviceId / totalSize / operationId 归一化）。
 /// </para>
@@ -306,7 +306,7 @@ public sealed class TransfersViewModel : ObservableObject
         var client = _hc.Client;
         if (client is null)
         {
-            StatusMessage = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主，接收目录只保存在本机设置";
+            StatusMessage = _hc.LastError ?? "尚未连接互联服务，接收目录只保存在本机设置";
             return;
         }
 
@@ -898,7 +898,7 @@ public sealed class TransfersViewModel : ObservableObject
         };
     }
 
-    private static string DescribeFailure(Exception ex)
+    private string DescribeFailure(Exception ex)
     {
         if (ex is TransferRequestException request)
         {
@@ -918,11 +918,11 @@ public sealed class TransfersViewModel : ObservableObject
         {
             return interconnect.Code switch
             {
-                InterconnectErrors.MethodNotFound => $"原生宿主不支持该操作（{interconnect.Code}）",
-                InterconnectErrors.NativeHostNotFound => "未找到 HyperConnect 原生宿主（MiPcContinuity.exe）",
-                InterconnectErrors.NativeHostNotReady => "HyperConnect 原生宿主未连接或已断开",
-                InterconnectErrors.NativeRpcDisconnected => "与 HyperConnect 原生宿主的连接已断开",
-                InterconnectErrors.NativeRpcTimeout => "调用 HyperConnect 原生宿主超时",
+                InterconnectErrors.MethodNotFound => $"{_hc.BackendDisplayName}不支持该操作（{interconnect.Code}）",
+                InterconnectErrors.NativeHostNotFound => $"未找到{_hc.BackendDisplayName}宿主（{_hc.HostExecutableName}）",
+                InterconnectErrors.NativeHostNotReady => $"{_hc.BackendDisplayName}宿主未连接或已断开",
+                InterconnectErrors.NativeRpcDisconnected => $"与{_hc.BackendDisplayName}宿主的连接已断开",
+                InterconnectErrors.NativeRpcTimeout => $"调用{_hc.BackendDisplayName}宿主超时",
                 _ => interconnect.Message,
             };
         }

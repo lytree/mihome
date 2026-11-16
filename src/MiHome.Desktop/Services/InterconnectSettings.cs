@@ -16,20 +16,8 @@ public sealed class InterconnectSettings
     /// <summary>设备上线 / 下线时弹系统通知。</summary>
     public bool NotifyOnDeviceChange { get; set; } = true;
 
-    /// <summary>原生宿主可执行文件路径（留空则使用默认探测结果）。</summary>
-    public string? NativeHostPath { get; set; }
-
-    /// <summary>
-    /// 用户拒绝过入站放行（UAC 点了「否」）的宿主路径。启动阶段只对**别的**路径再自动申请一次，
-    /// 否则每次开机都弹一遍 UAC；手动「放行接收」按钮不受此限制。
-    /// </summary>
-    public string? FirewallDeclinedHostPath { get; set; }
-
     /// <summary>上次选中的互联设备 id（启动时自动选中）。</summary>
     public string? RememberedDeviceId { get; set; }
-
-    /// <summary>本机是否已记录隐私协议同意（纯本地状态，不上报任何使用数据）。</summary>
-    public bool PrivacyConsentAccepted { get; set; }
 
     /// <summary>小米互传接收范围（<c>sameAccount</c> 仅同账号设备）。</summary>
     public string TransferReceiveScope { get; set; } = "sameAccount";

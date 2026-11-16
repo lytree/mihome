@@ -47,6 +47,17 @@ public static class XpmHostLocator
     }
 }
 
+/// <summary>XPM 宿主 RPC 的最小接口：只为让载荷映射与接收链路可以脱离真实管道的单元测试替换实现。</summary>
+public interface IXpmSmartShareClient
+{
+    /// <summary>发一条 JSON-RPC 请求，返回 <c>result.data</c>；业务失败抛 <see cref="InterconnectException"/>。</summary>
+    Task<JsonNode?> InvokeAsync(
+        string method,
+        JsonObject? parameters,
+        int? timeoutMs,
+        CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// 直接以 Thrift 客户端连接 <c>MiSmartShareHost.exe</c>：命名管道
 /// <c>\\.\pipe\xpm2_mi_smart_share_host_thrift_v1</c>，Apache Thrift TBinaryProtocol（strict、无 framing），
@@ -55,7 +66,8 @@ public static class XpmHostLocator
 /// 不依赖 <c>xpmcli.exe</c>：宿主不存在时自己拉起（与 <c>xpmcli</c> 的行为一致，宿主空闲会自行退出）。
 /// </para>
 /// </summary>
-public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = null) : IAsyncDisposable
+public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = null)
+    : IXpmSmartShareClient, IAsyncDisposable
 {
     /// <summary>宿主管道的固定名字（6.0.0.39 实测）。</summary>
     public const string PipeName = "xpm2_mi_smart_share_host_thrift_v1";
@@ -74,6 +86,20 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
 
     /// <summary>发一条 JSON-RPC 请求，返回 <c>result.data</c>；业务失败抛 <see cref="InterconnectException"/>。</summary>
     public async Task<JsonNode?> InvokeAsync(
+        string method,
+        JsonObject? parameters,
+        int? timeoutMs,
+        CancellationToken cancellationToken)
+    {
+        var reply = await InvokeRawAsync(method, parameters, timeoutMs, cancellationToken).ConfigureAwait(false);
+        return ParseReply(method, reply);
+    }
+
+    /// <summary>
+    /// 发一条 JSON-RPC 请求并返回宿主的原始回包文本（不做业务码翻译）。
+    /// 供真机排查 / 方法面探测使用；业务调用请走 <see cref="InvokeAsync"/>。
+    /// </summary>
+    public async Task<string> InvokeRawAsync(
         string method,
         JsonObject? parameters,
         int? timeoutMs,
@@ -99,7 +125,7 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
         }
     }
 
-    private async Task<JsonNode?> InvokeCoreAsync(
+    private async Task<string> InvokeCoreAsync(
         string method,
         string requestJson,
         int? timeoutMs,
@@ -120,7 +146,7 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
                 await pipe.FlushAsync(cts.Token).ConfigureAwait(false);
                 var reply = await ThriftBinary.ReadResultStringAsync(pipe, cts.Token).ConfigureAwait(false);
                 log?.Invoke($"xpm {method} → {Summarize(reply)}");
-                return ParseReply(method, reply);
+                return reply;
             }
             catch (Exception ex) when (ex is IOException or EndOfStreamException && attempt == 0)
             {
@@ -317,6 +343,9 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
     }
 }
 
+/// <summary>一条 Thrift 调用消息（方法名 / 序号 / 1 号字段字符串参数）。</summary>
+internal readonly record struct ThriftCall(string Name, int SeqId, string? Text);
+
 /// <summary>
 /// 只为 <c>InvokeJson</c> 服务的极简 Apache Thrift TBinaryProtocol 编解码：
 /// strict 写、无 framing，参数是 <c>(1: string method, 2: string request)</c>，返回值是 <c>_result</c> 的 0 号字段。
@@ -414,6 +443,78 @@ internal static class ThriftBinary
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 读一条调用消息（回调服务 <c>OnJsonEvent</c>），取 1 号字段的字符串参数；
+    /// 对端关闭管道时返回 <c>null</c>。
+    /// </summary>
+    public static async Task<ThriftCall?> ReadCallStringAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        int head;
+        try
+        {
+            head = await ReadI32Async(stream, cancellationToken).ConfigureAwait(false);
+        }
+        catch (EndOfStreamException)
+        {
+            return null;
+        }
+
+        string name;
+        if (head < 0)
+        {
+            name = await ReadStringAsync(stream, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            name = await ReadRawStringAsync(stream, head, cancellationToken).ConfigureAwait(false);
+            await ReadByteAsync(stream, cancellationToken).ConfigureAwait(false);
+        }
+
+        var seqId = await ReadI32Async(stream, cancellationToken).ConfigureAwait(false);
+
+        string? text = null;
+        while (true)
+        {
+            var type = await ReadByteAsync(stream, cancellationToken).ConfigureAwait(false);
+            if (type == TypeStop)
+            {
+                break;
+            }
+
+            var fieldId = await ReadI16Async(stream, cancellationToken).ConfigureAwait(false);
+            if (type == TypeString && fieldId == 1 && text is null)
+            {
+                text = await ReadStringAsync(stream, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await SkipAsync(stream, type, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return new ThriftCall(name, seqId, text);
+    }
+
+    /// <summary>回一条空 <c>_result</c>（只有 STOP），void 方法用。</summary>
+    public static byte[] EncodeEmptyReply(string method, int seqId)
+    {
+        var body = new List<byte>(64);
+        void WriteI32(int value)
+        {
+            var buffer = new byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(buffer, value);
+            body.AddRange(buffer);
+        }
+
+        WriteI32(Version1 | 2);
+        var name = Encoding.UTF8.GetBytes(method);
+        WriteI32(name.Length);
+        body.AddRange(name);
+        WriteI32(seqId);
+        body.Add(TypeStop);
+        return body.ToArray();
     }
 
     private static async Task<string?> ReadStructStringAsync(Stream stream, CancellationToken cancellationToken)

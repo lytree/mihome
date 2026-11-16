@@ -49,32 +49,11 @@ public sealed class SettingsService
         set => Update(d => d.NotifyOnDeviceChange = value);
     }
 
-    /// <summary>原生宿主可执行文件路径（留空则使用默认探测结果）。</summary>
-    public string? NativeHostPath
-    {
-        get => Data.NativeHostPath;
-        set => Update(d => d.NativeHostPath = value);
-    }
-
-    /// <summary>用户拒绝过入站放行的宿主路径（启动阶段不再为同一路径重复申请提权）。</summary>
-    public string? FirewallDeclinedHostPath
-    {
-        get => Data.FirewallDeclinedHostPath;
-        set => Update(d => d.FirewallDeclinedHostPath = value);
-    }
-
     /// <summary>上次选中的设备 id（启动时自动选中）。</summary>
     public string? RememberedDeviceId
     {
         get => Data.RememberedDeviceId;
         set => Update(d => d.RememberedDeviceId = value);
-    }
-
-    /// <summary>本机是否已记录隐私协议同意。</summary>
-    public bool PrivacyConsentAccepted
-    {
-        get => Data.PrivacyConsentAccepted;
-        set => Update(d => d.PrivacyConsentAccepted = value);
     }
 
     /// <summary>小米互传页：接收范围（<c>sameAccount</c> 仅同账号设备）。</summary>

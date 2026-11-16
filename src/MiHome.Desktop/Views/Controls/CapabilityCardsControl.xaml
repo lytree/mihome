@@ -149,7 +149,7 @@
         </Border>
 
         <!-- 妙享桌面：卡片本身就是入口（打开 / 断开直接下发，不再跳页面）；
-             画面由原生 MiScreenShare.exe 的独立窗口「跨屏协作」渲染（不做 HWND 嵌入）。 -->
+             画面由小米电脑管家自己打开，本端不做 HWND 嵌入。 -->
         <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
             <StackPanel Spacing="10">
                 <Grid ColumnSpacing="12">
@@ -359,7 +359,7 @@
 
                 <TextBlock
                     Style="{StaticResource CaptionStyle}"
-                    Text="「对方未开放」= 设备能力位为 false；「原生未实现」= 本版本 HyperConnect 没有对应方法"
+                    Text="「对方未开放」= 设备能力位为 false；「原生未实现」= 当前互联服务没有对应方法"
                     TextWrapping="Wrap" />
             </StackPanel>
         </Border>

@@ -1,3 +1,5 @@
+using MiHome.Interconnect.Protocol;
+
 namespace MiHome.Interconnect.Client;
 
 /// <summary>一个功能项对当前设备的可用性。</summary>
@@ -101,23 +103,39 @@ public static class DeviceFeatureCatalog
     /// 设备类型决定哪些功能项适用：平板扩展只给平板，投屏/最近应用/相机只给手机与平板，
     /// 互传/剪贴板/热点/网络协同对所有类型适用；类型未知时保持全量展示。
     /// </summary>
-    public static IReadOnlyList<DeviceFeature> Describe(InterconnectDevice? device)
+    /// <param name="device">设备快照。</param>
+    /// <param name="hostImplemented">
+    /// 宿主方法面判定（<see cref="InterconnectClient.IsHostImplemented"/>）；为 <c>null</c> 时按老行为
+    /// 假定互传 / 妙享桌面 / 最近应用 / 剪贴板都实现了。
+    /// </param>
+    public static IReadOnlyList<DeviceFeature> Describe(
+        InterconnectDevice? device,
+        Func<string, bool>? hostImplemented = null)
     {
         if (device is null)
         {
             return [];
         }
 
+        bool Host(string method) => hostImplemented?.Invoke(method) ?? true;
+
         var capabilities = device.Capabilities;
         var kind = Classify(device.Type);
 
         var entries = new (DeviceFeature Feature, DeviceKind[] Kinds)[]
         {
-            (Build("fileTransfer", "小米互传", "发送 / 接收文件", SendGlyph, capabilities.FileTransfer, hostImplemented: true), AllKinds),
-            (Build("sharedDesktop", "妙享桌面", "在电脑上操作手机", ScreenGlyph, capabilities.SharedDesktop, hostImplemented: true), PhoneOrPad),
-            (Build("recentApps", "最近应用", "在电脑上打开手机应用", RecentGlyph, capabilities.RecentApps, hostImplemented: true), PhoneOrPad),
-            (Build("clipboard", "跨设备剪贴板", "复制粘贴跨设备", ClipboardGlyph, capabilities.Clipboard, hostImplemented: true), AllKinds),
-            (Build("screenMirroring", "屏幕镜像", "仅镜像画面", MirrorGlyph, capabilities.ScreenMirroring, hostImplemented: true), PhoneOrPad),
+            (Build("fileTransfer", "小米互传", "发送 / 接收文件", SendGlyph, capabilities.FileTransfer,
+                hostImplemented: Host(InterconnectMethods.SendFileTransfer)), AllKinds),
+            (Build("sharedDesktop", "妙享桌面", "在电脑上操作手机", ScreenGlyph, capabilities.SharedDesktop,
+                hostImplemented: Host(InterconnectMethods.OpenSharedDesktop)), PhoneOrPad),
+            (Build("recentApps", "最近应用", "在电脑上打开手机应用", RecentGlyph, capabilities.RecentApps,
+                hostImplemented: Host(InterconnectMethods.GetRecentApps)
+                    && Host(InterconnectMethods.OpenRecentApp)), PhoneOrPad),
+            (Build("clipboard", "跨设备剪贴板", "复制粘贴跨设备", ClipboardGlyph, capabilities.Clipboard,
+                hostImplemented: Host(InterconnectMethods.SetFeatureSetting)), AllKinds),
+            // 屏幕镜像 / 键鼠共享在两条后端上都没有独立 RPC（AGENTS 已整项移出）。
+            (Build("screenMirroring", "屏幕镜像", "仅镜像画面", MirrorGlyph, capabilities.ScreenMirroring,
+                hostImplemented: false), PhoneOrPad),
             (Build("keyboardMouseShare", "键鼠共享", "一套键鼠控制两台设备", KeyboardGlyph, capabilities.KeyboardMouseShare, hostImplemented: false), PhoneOrPad),
             (Build("ring", "响铃查找", "让手机响铃定位", RingGlyph, capabilities.Ring, hostImplemented: false), PhoneOrPad),
             (Build("hotspot", "热点直连", "无网络时点对点传输", HotspotGlyph, capabilities.Hotspot, hostImplemented: false), AllKinds),

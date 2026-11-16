@@ -159,10 +159,12 @@
                                     <Button
                                         Command="{Binding RemoveCommand}"
                                         Content="移除"
+                                        IsEnabled="{Binding CanRemoveDevice}"
                                         Style="{StaticResource ShellGhostButtonStyle}" />
                                     <Button
                                         Command="{Binding AddDeviceCommand}"
                                         Content="扫码添加"
+                                        IsEnabled="{Binding CanAddDeviceQr}"
                                         Style="{StaticResource ShellGhostButtonStyle}" />
                                 </StackPanel>
                             </Border>
@@ -287,6 +289,7 @@
                     <Button
                         Command="{Binding AddDeviceCommand}"
                         Content="扫码添加设备"
+                        IsEnabled="{Binding CanAddDeviceQr}"
                         Style="{ThemeResource AccentButtonStyle}" />
                 </StackPanel>
             </Grid>

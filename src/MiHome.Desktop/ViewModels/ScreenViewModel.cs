@@ -4,16 +4,17 @@ using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
+using MiHome.Interconnect.Protocol;
 
 namespace MiHome.Desktop.ViewModels;
 
 /// <summary>
 /// 妙享桌面页：共享桌面的打开、激活、断开、返回键与状态。
 /// <para>
-/// 主口径是 HyperConnect：打开 = <c>openSharedDesktop{deviceId}</c>、激活 = <c>activateSharedDesktop{deviceId}</c>、
+/// 契约方法：打开 = <c>openSharedDesktop{deviceId}</c>、激活 = <c>activateSharedDesktop{deviceId}</c>、
 /// 断开 = <c>disconnectSharedDesktop{reason}</c>、返回键 = <c>sendNavigationCommand{command:"back",down}</c>、
-/// 状态 = <c>getSharedDesktopStatus</c> / <c>sharedDesktopStatus</c> 事件。
-/// 画面由原生 <c>MiScreenShare.exe</c> 的独立窗口渲染（不做 HWND 嵌入）。
+/// 状态 = <c>getSharedDesktopStatus</c> / <c>sharedDesktopStatus</c> 事件（后端为小米电脑管家）。
+/// 画面由小米电脑管家自己打开，本端不做 HWND 嵌入。
 /// </para>
 /// </summary>
 public sealed class ScreenViewModel : ObservableObject
@@ -341,7 +342,7 @@ public sealed class ScreenViewModel : ObservableObject
         {
             StatusMessage = _hc.LastError ?? _hc.StatusText;
             ApplyRecentApps([]);
-            RecentAppsStatus = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
+            RecentAppsStatus = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
@@ -514,6 +515,12 @@ public sealed class ScreenViewModel : ObservableObject
             return;
         }
 
+        if (!client.IsHostImplemented(InterconnectMethods.ActivateSharedDesktop))
+        {
+            StatusMessage = $"{_hc.BackendDisplayName}不提供「激活」操作，请直接在共享桌面窗口里操作";
+            return;
+        }
+
         try
         {
             var receipt = await client.ActivateSharedDesktopAsync(device.Id).ConfigureAwait(true);
@@ -536,7 +543,7 @@ public sealed class ScreenViewModel : ObservableObject
         var client = _hc.Client;
         if (client is null)
         {
-            StatusMessage = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
@@ -561,6 +568,7 @@ public sealed class ScreenViewModel : ObservableObject
         var client = _hc.Client;
         if (client is null)
         {
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
             return;
         }
 
@@ -569,11 +577,11 @@ public sealed class ScreenViewModel : ObservableObject
             var sent = await client.SendBackNavigationAsync().ConfigureAwait(true);
             StatusMessage = sent
                 ? "已发送返回键"
-                : "当前原生宿主未实现返回键（sendNavigationCommand 不在 supportedMethods 里）";
+                : $"{_hc.BackendDisplayName}不提供返回键（sendNavigationCommand 不在 supportedMethods 里）";
         }
         catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
         {
-            StatusMessage = "当前原生宿主未实现返回键";
+            StatusMessage = $"{_hc.BackendDisplayName}不提供返回键";
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -605,7 +613,13 @@ public sealed class ScreenViewModel : ObservableObject
 
         if (client is null)
         {
-            RecentAppsStatus = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
+            RecentAppsStatus = _hc.LastError ?? _hc.StatusText;
+            return;
+        }
+
+        if (!client.IsHostImplemented(InterconnectMethods.GetRecentApps))
+        {
+            RecentAppsStatus = $"{_hc.BackendDisplayName}不提供最近应用";
             return;
         }
 

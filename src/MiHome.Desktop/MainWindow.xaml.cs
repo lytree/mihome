@@ -81,7 +81,7 @@ public sealed partial class MainWindow : Window
             args.Cancel = true;
             if (!TryHideToTray())
             {
-                // 不收托盘时也走统一退出流程：先结束自己拉起的 MiPcContinuity，再真正关窗
+                // 不收托盘时也走统一退出流程：先回收互联会话，再真正关窗
                 App.Current.ExitApplication();
             }
         };

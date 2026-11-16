@@ -58,8 +58,7 @@ string BinReadmeText(string version) => string.Join(Environment.NewLine, new[]
     "- App.xbf / MainWindow.xbf / Views / Controls / Themes / Assets",
     "                          界面资源。WinUI 的 ms-appx:/// 以 exe 所在目录为基准解析，",
     "                          这些必须和 exe 放在一起，不能挪进 bin/。",
-    "- bin/                    桌面端运行时：dll / deps.json / runtimeconfig.json /",
-    "                          native-interconnect（互联原生运行时）",
+    "- bin/                    桌面端运行时：dll / deps.json / runtimeconfig.json",
     "",
     "根目录不提供 .cmd / .ps1 之类的中转启动脚本：双击 mihome-desktop.exe 即可运行。",
     "",
@@ -69,9 +68,8 @@ string BinReadmeText(string version) => string.Join(Environment.NewLine, new[]
     "- Windows App Runtime 2.6",
     "",
     "设备互联 / 妙享桌面：",
-    "- 唯一依赖是「小米互联服务 HyperConnect」原生宿主 MiPcContinuity.exe：应用启动后自动探测并握手，",
-    "  随包那份在 bin/native-interconnect/win32/ 下，优先于本机安装的 HyperConnect；",
-    "- 找不到原生宿主时界面保持未连接并显示原因，不回退进程内演示数据。",
+    "- 依赖本机安装的小米电脑管家（MiSmartShareHost.exe）；应用启动后自动连接它的 SmartShare 宿主，",
+    "- 找不到小米电脑管家时界面保持未连接并显示原因，不回退进程内演示数据。",
 });
 
 Task("Info")
@@ -354,7 +352,7 @@ Task("PublishBin")
 
         // 2) WinUI 的 XAML 资源必须留在启动器旁边：ms-appx:/// 的解析基准是 exe 所在目录，
         //    不是 AppContext.BaseDirectory。xbf / Assets 留在根目录，其余（dll、deps.json、
-        //    runtimeconfig.json、native-interconnect）都在 bin/ 里由 apphost 改写后的路径加载。
+        //    runtimeconfig.json）都在 bin/ 里由 apphost 改写后的路径加载。
         foreach (var resource in System.IO.Directory
                      .GetFiles(binDir, "*.*", SearchOption.AllDirectories)
                      .Where(f => f.EndsWith(".xbf", StringComparison.OrdinalIgnoreCase) ||

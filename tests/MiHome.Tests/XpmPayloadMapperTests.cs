@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
 using MiHome.Interconnect.Protocol;
 using MiHome.Interconnect.Xpm;
@@ -7,10 +8,11 @@ using Xunit;
 namespace MiHome.Tests;
 
 /// <summary>
-/// XPM 后端（小米电脑管家 <c>xpmcli</c>）的载荷映射。
+/// XPM 后端（小米电脑管家 <c>MiSmartShareHost</c>）的载荷映射。
 /// <para>
-/// 用例里的 JSON 全部取自 2026-11-16 在 6.0.0.39 上的真实返回，用来钉住字段形状：
-/// 映射一旦写错，上层 <see cref="InterconnectDevice"/> / <see cref="FileTransferStatus"/> 会静默变空。
+/// 用例里的 JSON 全部取自 2026-11-16 在 6.0.0.39 上的真实返回 / 反编译出的字段形状，
+/// 用来钉住字段形状：映射一旦写错，上层 <see cref="InterconnectDevice"/> /
+/// <see cref="FileTransferStatus"/> 会静默变空。
 /// </para>
 /// </summary>
 public sealed class XpmPayloadMapperTests
@@ -21,6 +23,14 @@ public sealed class XpmPayloadMapperTests
 
     private const string TaskStatusPayload = """
         {"statuses":[{"deviceId":3546743164,"event":"taskSucceeded","state":12,"task":{"channel":159,"deviceId":3546743164,"deviceName":"我的Xiaomi Pad 9 Pro Max","deviceType":2,"fileCount":1,"filePath":"","files":[],"filesTotalSize":140732842542240,"nounce":33776,"taskId":43421,"taskType":0,"thumbnailPath":""},"taskId":43421,"type":0}]}
+        """;
+
+    private const string TaskProgressPayload = """
+        {"progresses":[{"deviceId":3546743164,"taskId":43421,"currentProgress":120,"totalProgress":240,"remainedSeconds":2}]}
+        """;
+
+    private const string ReceiveStatusPayload = """
+        {"statuses":[{"deviceId":3546743164,"event":"","state":2,"task":{"channel":159,"deviceId":3546743164,"fileCount":2,"nounce":33776,"taskId":500,"taskType":1},"taskId":500,"type":1}]}
         """;
 
     [Fact]
@@ -38,8 +48,8 @@ public sealed class XpmPayloadMapperTests
         Assert.True(capabilities["fileTransfer"]!.GetValue<bool>());
         Assert.True(capabilities["sharedDesktop"]!.GetValue<bool>());
         Assert.True(capabilities["ring"]!.GetValue<bool>());
-        // xpmcli 没有剪贴板命令，不能谎报能力位。
-        Assert.False(capabilities["clipboard"]!.GetValue<bool>());
+        // 剪贴板是账号级开关（relayBox.clipboardSync），同账号在线设备可用。
+        Assert.True(capabilities["clipboard"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -52,6 +62,7 @@ public sealed class XpmPayloadMapperTests
         Assert.Equal("D367017C", device.Id);
         Assert.True(device.IsOnline);
         Assert.True(device.Capabilities.FileTransfer);
+        Assert.True(device.Capabilities.Clipboard);
     }
 
     [Fact]
@@ -64,6 +75,7 @@ public sealed class XpmPayloadMapperTests
         var item = Assert.Single(status!.Transfers);
         Assert.Equal("43421", item.OperationId);
         Assert.Equal("D367017C", item.DeviceId);
+        Assert.Equal("send", item.Direction);
         Assert.Equal("succeeded", item.Status);
     }
 
@@ -77,13 +89,50 @@ public sealed class XpmPayloadMapperTests
         Assert.Null(transfer!["totalSize"]);
     }
 
+    [Fact]
+    public void MapFileTransferStatus_MergesProgressIntoSize()
+    {
+        var mapped = XpmInterconnectCaller.MapFileTransferStatus(
+            JsonNode.Parse(TaskStatusPayload),
+            JsonNode.Parse(TaskProgressPayload));
+        var transfer = Assert.Single(Assert.IsType<JsonArray>(mapped["transfers"]));
+
+        Assert.Equal(120, transfer!["currentSize"]!.GetValue<long>());
+        Assert.Equal(240, transfer["totalSize"]!.GetValue<long>());
+        Assert.Equal(0.5, transfer["progress"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void MapFileTransferStatus_ReceiveTaskUsesWaitStateAndDirection()
+    {
+        var mapped = XpmInterconnectCaller.MapFileTransferStatus(JsonNode.Parse(ReceiveStatusPayload));
+        var transfer = Assert.Single(Assert.IsType<JsonArray>(mapped["transfers"]));
+
+        Assert.Equal("receive", transfer!["direction"]!.GetValue<string>());
+        Assert.Equal("waiting", transfer["status"]!.GetValue<string>());
+        Assert.Equal(2, transfer["fileCount"]!.GetValue<int>());
+    }
+
     [Theory]
     [InlineData(null, "running")]
     [InlineData("taskSucceeded", "succeeded")]
     [InlineData("taskFailed", "failed")]
     [InlineData("taskCanceled", "canceled")]
+    [InlineData("taskArrived", "waiting")]
     public void MapStatus_TranslatesXpmEventNames(string? eventName, string expected)
         => Assert.Equal(expected, XpmInterconnectCaller.MapStatus(eventName));
+
+    [Theory]
+    [InlineData(0, "waiting")]
+    [InlineData(2, "waiting")]
+    [InlineData(3, "connecting")]
+    [InlineData(5, "running")]
+    [InlineData(6, "failed")]
+    [InlineData(8, "canceled")]
+    [InlineData(11, "canceled")]
+    [InlineData(12, "succeeded")]
+    public void MapTaskState_TranslatesMiDropTaskState(int state, string expected)
+        => Assert.Equal(expected, XpmInterconnectCaller.MapTaskState(state));
 
     [Fact]
     public void UInt32ToHex_MatchesDesktopDeviceId()
@@ -92,12 +141,217 @@ public sealed class XpmPayloadMapperTests
     }
 
     [Fact]
-    public void SupportedMethods_DoesNotClaimClipboardOrReceiving()
+    public void RememberTask_FeedsPendingReceiveParameters()
+    {
+        var caller = new XpmInterconnectCaller(new XpmSmartShareClient("unused.exe"));
+        caller.RememberTask(JsonNode.Parse(
+            """{"taskId":500,"deviceId":3546743164,"fileCount":3,"nounce":33776,"channel":159,"taskType":1}"""));
+
+        var pending = caller.TryGetPending("500");
+        Assert.NotNull(pending);
+        Assert.Equal(500, pending!.TaskId);
+        Assert.Equal("3546743164", pending.DeviceId);
+        Assert.Equal(3, pending.FileCount);
+        Assert.Equal(33776, pending.Nounce);
+        Assert.Equal(159, pending.Channel);
+        Assert.Equal("receive", caller.DirectionOf("500"));
+    }
+
+    [Fact]
+    public void RememberTask_AssumesReceiveWhenTaskTypeMissing()
+    {
+        var caller = new XpmInterconnectCaller(new XpmSmartShareClient("unused.exe"));
+        caller.RememberTask(
+            JsonNode.Parse("""{"taskId":600,"deviceId":"3546743164","fileCount":1,"nounce":7,"channel":9}"""),
+            assumeReceive: true);
+
+        Assert.NotNull(caller.TryGetPending("600"));
+        Assert.Equal("receive", caller.DirectionOf("600"));
+    }
+
+    [Fact]
+    public void TranslateEvent_TaskArrived_EmitsHcArrival()
+    {
+        var translated = XpmCallbackServer.TranslateEvent(
+            "smartshare.midrop.event.taskArrived",
+            JsonNode.Parse(
+                """{"task":{"taskId":500,"deviceId":3546743164,"fileCount":3,"nounce":1,"channel":2,"taskType":1,"files":[{"fileName":"a.jpg"}]},"device":{"deviceId":3546743164}}"""));
+
+        Assert.NotNull(translated);
+        Assert.Equal(InterconnectEvents.TransferArrived, translated!.Value.Topic);
+        var payload = translated.Value.Payload!;
+        Assert.Equal("500", payload["operationId"]!.GetValue<string>());
+        Assert.Equal("D367017C", payload["deviceId"]!.GetValue<string>());
+        Assert.Equal(3, payload["fileCount"]!.GetValue<int>());
+        Assert.Equal("a.jpg", payload["fileName"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void TranslateEvent_UpdateProgress_UsesTrackedDirection()
+    {
+        var translated = XpmCallbackServer.TranslateEvent(
+            "smartshare.midrop.event.updateProgress",
+            JsonNode.Parse(
+                """{"taskId":500,"deviceId":3546743164,"currentProgress":120,"totalProgress":240,"remainedSeconds":1}"""),
+            _ => "receive");
+
+        Assert.NotNull(translated);
+        Assert.Equal(InterconnectEvents.TransferProgress, translated!.Value.Topic);
+        var payload = translated.Value.Payload!;
+        Assert.Equal("receive", payload["direction"]!.GetValue<string>());
+        Assert.Equal("running", payload["status"]!.GetValue<string>());
+        Assert.Equal(0.5, payload["progress"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void TranslateEvent_DesktopOpened_EmitsOpenStatus()
+    {
+        var translated = XpmCallbackServer.TranslateEvent(
+            "smartshare.desktop.event.deviceScreenShareOpened",
+            JsonNode.Parse("""{"deviceId":"D367017C","state":1}"""));
+
+        Assert.NotNull(translated);
+        Assert.Equal(InterconnectEvents.SharedDesktopStatus, translated!.Value.Topic);
+        Assert.Equal("open", translated.Value.Payload!["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void TranslateEvent_UnknownEvent_ReturnsNull()
+    {
+        Assert.Null(XpmCallbackServer.TranslateEvent(
+            "smartshare.connection.event.deviceAdded",
+            JsonNode.Parse("""{"deviceId":"D367017C"}""")));
+    }
+
+    [Fact]
+    public void SupportedMethods_ClaimsOnlyHostImplementedFeatures()
     {
         Assert.Contains(InterconnectMethods.ListDevices, XpmInterconnectCaller.SupportedMethods);
         Assert.Contains(InterconnectMethods.SendFileTransfer, XpmInterconnectCaller.SupportedMethods);
-        Assert.DoesNotContain(InterconnectMethods.RespondToTransfer, XpmInterconnectCaller.SupportedMethods);
-        Assert.DoesNotContain(InterconnectMethods.CancelReceiveTransfer, XpmInterconnectCaller.SupportedMethods);
+        Assert.Contains(InterconnectMethods.RespondToTransfer, XpmInterconnectCaller.SupportedMethods);
+        Assert.Contains(InterconnectMethods.CancelReceiveTransfer, XpmInterconnectCaller.SupportedMethods);
+        Assert.Contains(InterconnectMethods.SwitchDevice, XpmInterconnectCaller.SupportedMethods);
+        // 宿主没有扫码添加 / 移除设备 / 返回键。
         Assert.DoesNotContain(InterconnectMethods.RequestAddDeviceQr, XpmInterconnectCaller.SupportedMethods);
+        Assert.DoesNotContain(InterconnectMethods.RemoveDevice, XpmInterconnectCaller.SupportedMethods);
+        Assert.DoesNotContain(InterconnectMethods.SendNavigationCommand, XpmInterconnectCaller.SupportedMethods);
+    }
+
+    [Fact]
+    public async Task RespondToTransfer_RefreshesTaskStatusWhenEventCacheMisses()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.midrop.task.status.get", ReceiveStatusPayload)
+            .Map("smartshare.midrop.receiveTask", """{"accepted":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var result = await caller.CallAsync(
+            InterconnectMethods.RespondToTransfer,
+            new JsonObject { ["operationId"] = "500", ["accept"] = true },
+            null,
+            CancellationToken.None);
+
+        Assert.True(NativeReceipt.FromJson(result).Accepted);
+        var receive = fake.Calls.Single(call => call.Method == "smartshare.midrop.receiveTask");
+        Assert.Equal(500, receive.Parameters!["taskId"]!.GetValue<int>());
+        Assert.Equal("3546743164", receive.Parameters["deviceId"]!.GetValue<string>());
+        Assert.Equal(2, receive.Parameters["fileCount"]!.GetValue<int>());
+        Assert.Equal(33776, receive.Parameters["nounce"]!.GetValue<int>());
+        Assert.Equal(159, receive.Parameters["channel"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task RespondToTransfer_RejectsWhenReceiveParametersCannotBeRecovered()
+    {
+        var fake = new FakeXpmClient();
+        var caller = new XpmInterconnectCaller(fake);
+
+        var error = await Assert.ThrowsAsync<InterconnectException>(() => caller.CallAsync(
+            InterconnectMethods.RespondToTransfer,
+            new JsonObject { ["operationId"] = "500", ["accept"] = true },
+            null,
+            CancellationToken.None));
+
+        // 拿不到 nounce/channel 时不能拿 0 去调 receiveTask，要明确报错。
+        Assert.Equal(InterconnectErrors.InvalidParams, error.Code);
+        Assert.DoesNotContain(fake.Calls, call => call.Method == "smartshare.midrop.receiveTask");
+    }
+
+    [Fact]
+    public void MapFileTransferStatus_FallsBackToFileSizesWhenProgressMissing()
+    {
+        const string payload = """
+            {"statuses":[{"deviceId":3546743164,"event":"taskSucceeded","state":12,"task":{"deviceId":3546743164,"fileCount":2,"files":[{"fileName":"a.jpg","fileSize":120},{"fileName":"b.jpg","fileSize":120}],"filesTotalSize":140732842542240,"taskId":43422,"taskType":0},"taskId":43422,"type":0}]}
+            """;
+
+        var mapped = XpmInterconnectCaller.MapFileTransferStatus(JsonNode.Parse(payload));
+        var transfer = Assert.Single(Assert.IsType<JsonArray>(mapped["transfers"]));
+
+        // filesTotalSize 是坏值，files[].fileSize 合计可信；成功态按全部字节已传完补齐。
+        Assert.Equal(240, transfer!["totalSize"]!.GetValue<long>());
+        Assert.Equal(240, transfer["currentSize"]!.GetValue<long>());
+        Assert.Equal(1d, transfer["progress"]!.GetValue<double>());
+        Assert.Equal("a.jpg", transfer["fileName"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void MapFileTransferStatus_TrustsPlausibleFilesTotalSize()
+    {
+        const string payload = """
+            {"statuses":[{"deviceId":3546743164,"event":"taskSucceeded","state":12,"task":{"deviceId":3546743164,"fileCount":1,"files":[],"filesTotalSize":1024,"taskId":43423,"taskType":0},"taskId":43423,"type":0}]}
+            """;
+
+        var mapped = XpmInterconnectCaller.MapFileTransferStatus(JsonNode.Parse(payload));
+        var transfer = Assert.Single(Assert.IsType<JsonArray>(mapped["transfers"]));
+
+        Assert.Equal(1024, transfer!["totalSize"]!.GetValue<long>());
+        Assert.Equal(1024, transfer["currentSize"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task FileTransferStatus_DoesNotRepeatUnsupportedProgressCall()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.midrop.task.status.get", TaskStatusPayload);
+        var caller = new XpmInterconnectCaller(fake);
+
+        await caller.CallAsync(InterconnectMethods.GetFileTransferStatus, null, null, CancellationToken.None);
+        await caller.CallAsync(InterconnectMethods.GetFileTransferStatus, null, null, CancellationToken.None);
+
+        // 宿主没有 progress 方法时只探测一次，轮询不会每轮白打一次往返。
+        Assert.Equal(
+            1,
+            fake.Calls.Count(call => call.Method == "smartshare.midrop.task.progress.get"));
+    }
+
+    /// <summary>记录调用并返回预置载荷的 XPM 宿主替身（未预置的方法按 -32601 处理）。</summary>
+    private sealed class FakeXpmClient : IXpmSmartShareClient
+    {
+        private readonly Dictionary<string, JsonNode?> _responses = new(StringComparer.Ordinal);
+
+        public List<(string Method, JsonObject? Parameters)> Calls { get; } = [];
+
+        public FakeXpmClient Map(string method, string json)
+        {
+            _responses[method] = JsonNode.Parse(json);
+            return this;
+        }
+
+        public Task<JsonNode?> InvokeAsync(
+            string method,
+            JsonObject? parameters,
+            int? timeoutMs,
+            CancellationToken cancellationToken)
+        {
+            Calls.Add((method, parameters?.DeepClone() as JsonObject));
+            if (_responses.TryGetValue(method, out var response))
+            {
+                return Task.FromResult(response);
+            }
+
+            throw new InterconnectException(
+                InterconnectErrors.MethodNotFound,
+                $"fake 未实现 {method}");
+        }
     }
 }

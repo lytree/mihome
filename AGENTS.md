@@ -71,6 +71,7 @@
 | 本文件 | §1「不属于两条产品线」表 | 系统工具、埋点与遥测、Agent 平台、原生编解码重写、屏幕扩展、屏幕镜像 / 键鼠共享 |
 | [docs/hyperconnect/05-feature-map.md](docs/hyperconnect/05-feature-map.md) | §5.6 明确不在本次范围 | miclaw Agent、原生编解码；互联 4 项之外的 11 项（2026-11-03 收敛 8 项 + 2026-11-04 移出屏幕扩展、屏幕镜像、键鼠共享） |
 | [docs/hyperconnect/06-winui3-rewrite.md](docs/hyperconnect/06-winui3-rewrite.md) | §1 重写边界 | 逐个 TS 模块的「重写 / 不做 / 不重写」 |
+| [docs/hyperconnect/13-micloud-gallery-note.md](docs/hyperconnect/13-micloud-gallery-note.md) | §7 与设备互联的边界 | **云相册 / 云笔记**（2026-11-16 记录）：纯 micloud 云服务（`galleryapi` / `noteapi` + E2EE + 本地 SQLite 镜像），不经 HyperConnect 原生栈，属于「米家设备云 API 之外的新增业务域」，不是互联 4 项、也不服务于米家设备控制，不实现 |
 
 新增「不做」项时，追加到上述清单里一句话原因，而不是只写在提交说明里。
 
@@ -102,7 +103,11 @@
   拖动区之外，所以新加的按钮放进去就能点、不必再改 `WindowChrome`。
 - **窗口默认居中打开**：落位一律走 `Services/WindowPlacement.cs`（按显示器工作区居中），
   不要依赖系统给的默认位置，也不要再加独立浮层窗口。
-- **设备互联有两个后端：XPM 优先，HyperConnect 兜底**（2026-11-16 按用户决策调整）。
+- **设备互联只有一个后端：小米电脑管家（XPM）**（2026-11-16 按用户决策调整为单后端）。
+  > **2026-11-16 移除 HyperConnect 原生后端**：`MiPcContinuity.exe` 宿主、随包 `runtime/native-interconnect`、
+  > HC JSON-RPC 服务端 / 帧编解码 / 命名管道传输、MiService 账号桥、入站防火墙放行与 HC 专属设置页
+  > 已整栈删除；共享的 `interconnect.*` 方法契约与 `InterconnectClient` 保留（XPM 仍按这套方法名映射）。
+  > 找不到小米电脑管家时不再回落任何其它宿主，会话保持未连接并显示原因。`docs/hyperconnect/` 仅作历史资料保留。
   - XPM 后端：**直接连小米电脑管家 SmartShare 宿主的 Thrift 管道，不经 `xpmcli.exe` 子进程**
     （2026-11-16 按用户决策调整）。宿主是随管家安装的
     `C:\Program Files\MI\XiaomiPCManager\<版本>\MiSmartShare\MiSmartShareHost.exe`，
@@ -110,25 +115,28 @@
     协议是 Apache Thrift TBinaryProtocol（strict、无 framing，只有 BCL 可用的手写编解码，
     见 `src/MiHome.Interconnect/Xpm/XpmSmartShareClient.cs`），服务方法
     `InvokeJson(method: string, request: string)`，返回值是一个 JSON-RPC 2.0 文本。
-    宿主没在跑时由我们拉起（它空闲会自己退出），事件暂用轮询合成。
+    宿主没在跑时由我们拉起（它空闲会自己退出）。
   - XPM 的真实方法面（6.0.0.39 逐条实测，方法名就叫 `smartshare.xxx`）：
-    设备列表 `deviceCenter.getDeviceList`、置顶 `devicepin.get/setDevicePinned`、
-    互传 `midrop.getCachedDeviceList` / `createSendTask` / `cancelTask` / `task.status.get` /
-    `task.progress.get`、妙享桌面 `desktop.open` / `close` / `setTrackParameter`、
+    设备列表 / 连接 `deviceCenter.getDeviceList`、`connection.connect/disconnectDevice{idhash}`、
+    置顶 `devicepin.getDevicePinned/setDevicePinned`、
+    互传 `midrop.getCachedDeviceList` / `createSendTask` / `cancelTask` / `cancelAllTaskOfAllDevice` /
+    `task.status.get` / `task.progress.get` / `receiveTask` / `rejectTask` / `getDeviceDiscoveryStatus` /
+    `switchDeviceDiscoveryStatus` / `get/setDownloadFolder`、
+    妙享桌面 `desktop.open` / `close` / `isDeviceScreenShare` / `setTrackParameter`、
+    跨设备剪贴板 `relayBox.clipboardSync.get/setSwitch` / `get/setTrayIconVisible` / `getShortcutKey`、
     开关 `appSetting.get/setShowNotification` / `get/setRemoteFileManagement`。
-    **未实现**（调用回 `-32601 method not found`）：`midrop.discovery.*`、`midrop.users.list`、
-    `midrop.task.receive/reject`、`settings.*`（含跨设备剪贴板全部）、`miracast.*`、`padshare.*`、
-    `desktop.app.open`。接收文件、跨设备剪贴板、扫码添加在这条链路上都不存在，能力位不要谎报。
-  - HC 后端：`MiPcContinuity.exe`（HC JSON-RPC over 命名管道）。
-    定位顺序：设置里的路径 → **随包** `native-interconnect\win32\`（仓库 `runtime/native-interconnect/win32/`，
-    git 忽略；由 `MiHome.Desktop.csproj` 复制进产物）→ 注册表 App Paths → 标准目录扫描。
-  - 两个后端不要同时启动；XPM 探测失败（未安装 / 命令服务不可用）才回落 HC。不要再引入第三个原生宿主。
-- **接收文件要靠入站防火墙放行**：手机 / 平板发文件给本机时，原生会在本机开 TCP 端口等对端连入
-  （`NotifyChannelServerCreated port=…`），Windows 防火墙按**程序**放行入站；随包宿主路径默认没有规则，
-  表现为「通道建立 → 19 秒后 `channel destroy manually`、`transferArrived` 永远不来、发送方向却正常」。
-  改动宿主定位 / 打包目录时要记得重新放行（启动时会自动检测并提权补规则；手动入口在
-  设置 → 设备互联 → 「放行接收」，实现在 `Services/NativeHostFirewall.cs` + `InterconnectSession.EnsureInboundFirewallAsync`，
-  细节见 [docs/hyperconnect/09-file-transfer.md](docs/hyperconnect/09-file-transfer.md) §4.9）。
+    **未实现**（调用回 `-32601 method not found`）：`midrop.users.list`、`settings.*`（`relayBox.*` 之外的开关）、
+    `miracast.*`、`padshare.*`、`desktop.app.open`；扫码添加设备在这条链路上不存在，能力位不要谎报。
+  - 设备有两套 ID：`deviceCenter` / `connection` / `desktop` 用 8 位十六进制 idhash（`D367017C`），
+    `midrop` 的收发任务用宿主内的 `uint id`（十进制）；发送 / 取消前用 `getCachedDeviceList` 换号
+    （`XpmInterconnectCaller.ResolveMidropDeviceIdAsync`）。
+  - 事件优先走宿主回调（与官方客户端同一套）：`smartshare.callback.register{clientId,protocol:"thrift",
+    endpoint,subscriptions}` 之后宿主连上我们的命名管道调 Thrift 方法 `OnJsonEvent(string)`，
+    实现见 `src/MiHome.Interconnect/Xpm/XpmCallbackServer.cs`（`Raw` 编解码在 `XpmSmartShareClient.cs` 的
+    `ThriftBinary`）。注册失败时保留 `XpmEventPoller` 轮询兜底；两条路径都翻译成 HC 事件名。
+  - 接收确认用 `taskArrived` 里的 `{taskId,deviceId,fileCount,nounce,channel}` 调 `receiveTask`，
+    拒绝走 `rejectTask`；这些参数由 `XpmInterconnectCaller` 从事件 / 状态快照缓存。
+  - 不要再引入第二个原生宿主；接收文件由小米电脑管家自己处理，不需要在本机做入站防火墙放行。
 
 ## 4. 构建与测试
 

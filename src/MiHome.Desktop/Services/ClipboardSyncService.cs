@@ -120,7 +120,7 @@ public sealed class ClipboardSyncService
 
         if (!_session.IsConnected || _session.Client is not { } client)
         {
-            _statusText = "HyperConnect 原生宿主未连接，无法写入剪贴板开关";
+            _statusText = $"{_session.BackendDisplayName}未连接，无法写入剪贴板开关";
             Raise();
             return false;
         }

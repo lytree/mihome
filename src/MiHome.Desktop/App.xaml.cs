@@ -1,6 +1,5 @@
 using MiHome.Desktop.Services;
 using MiHome.Desktop.Views;
-using MiHome.Interconnect.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -32,9 +31,6 @@ public partial class App : Application
             e.Handled = true;
             Notify($"后台任务出错：{e.Exception.Message}", error: true);
         };
-
-        // 窗口直接关闭 / 异常退出时兜底：把自己的 MiPcContinuity 结束掉，避免残留占住单实例槽位。
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => NativeInterconnectHost.KillOwnedHosts();
     }
 
     /// <summary>当前应用实例。</summary>
@@ -143,9 +139,6 @@ public partial class App : Application
         // 手机 / 平板发来的接收请求不依赖当前停在哪个页面：这里统一弹确认对话框
         AppServices.TransferInbox.ArrivalPending += OnTransferArrivalPending;
         _ = StartInterconnectAsync();
-
-        // 账号态统一从这一处进系统 MiService：启动时先按本地凭据同步一次，之后由登录 / 登出驱动
-        SyncAccount(MiAccountSource.Mijia, Hub.HasCredentials);
 
         // 已登录的话头像走本地缓存，命中就不发网络请求
         if (Hub.HasCredentials)
@@ -449,11 +442,6 @@ public partial class App : Application
         {
             AppLog.Error("回收互联服务失败", ex);
         }
-        finally
-        {
-            // 超时或异常时兜底：只结束本进程自己拉起的宿主，不影响电脑管家自带实例。
-            NativeInterconnectHost.KillOwnedHosts();
-        }
 
         try
         {
@@ -627,7 +615,6 @@ public partial class App : Application
     public void SignOut()
     {
         Hub.Logout();
-        SyncAccount(MiAccountSource.Mijia, false);
         AuthChanged?.Invoke(this, EventArgs.Empty);
 
         if (Shell is { } shell)
@@ -683,7 +670,6 @@ public partial class App : Application
     public void OnLoggedIn()
     {
         AppLog.Write("米家账号登录成功");
-        SyncAccount(MiAccountSource.Mijia, true);
         _ = RefreshProfileAsync();
         AuthChanged?.Invoke(this, EventArgs.Empty);
 
@@ -692,12 +678,6 @@ public partial class App : Application
             shell.RefreshAfterAuthChanged();
         }
     }
-
-    /// <summary>
-    /// 把某一路账号态交给统一门面（它会去重、合并两路来源，再决定是否通知系统 MiService）。
-    /// 失败只记日志：账号管道断了不该影响登录界面。
-    /// </summary>
-    private static void SyncAccount(MiAccountSource source, bool signedIn) => _ = SyncAccountAsync(source, signedIn);
 
     /// <summary>后台拉一次账号头像（命中本地缓存就不联网）。</summary>
     private async Task RefreshProfileAsync()
@@ -710,66 +690,6 @@ public partial class App : Application
         {
             // 头像只是锦上添花，失败回退昵称首字
             AppLog.Error("加载账号头像失败", ex);
-        }
-    }
-
-    /// <summary>
-    /// 系统账号在别处（账号中心 / 商店）登录或登出后，按 MiService 的广播对齐本地：
-    /// 登出直接清凭据；登录时本地若没有凭据（token 不在本机）就提示扫码授权。
-    /// </summary>
-    public void HandleMiServiceAccountBroadcast(MiServiceNotification kind)
-    {
-        if (kind == MiServiceNotification.Logout)
-        {
-            // 外部已经登出，门面记账同步为 false，避免我们再把 logout_req 打回去
-            AppServices.Accounts.AcceptExternalState(MiServiceNotification.Logout);
-            if (Hub.HasCredentials)
-            {
-                Hub.Logout();
-                AppLog.Write("已按 MiService 广播退出米家账号");
-            }
-
-            AuthChanged?.Invoke(this, EventArgs.Empty);
-            if (Shell is { } shell)
-            {
-                shell.RefreshAfterAuthChanged();
-            }
-
-            return;
-        }
-
-        if (kind != MiServiceNotification.Login)
-        {
-            return;
-        }
-
-        if (!Hub.HasCredentials)
-        {
-            // 系统里登录了，但本机没有这条账号的 token：只能扫码补授权
-            Notify("检测到系统账号已登录，请扫码完成本机授权");
-            ShowLogin();
-            return;
-        }
-
-        AppLog.Write("已按 MiService 广播同步账号态");
-        _ = RefreshProfileAsync();
-        _ = Hub.EnsureLoadedAsync(force: true);
-        AuthChanged?.Invoke(this, EventArgs.Empty);
-        if (Shell is { } refreshed)
-        {
-            refreshed.RefreshAfterAuthChanged();
-        }
-    }
-
-    private static async Task SyncAccountAsync(MiAccountSource source, bool signedIn)
-    {
-        try
-        {
-            await AppServices.Accounts.ReportAsync(source, signedIn).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error($"同步账号态到 MiService 失败（{source} / {signedIn}）", ex);
         }
     }
 

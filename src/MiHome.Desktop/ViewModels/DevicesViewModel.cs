@@ -11,10 +11,10 @@ namespace MiHome.Desktop.ViewModels;
 /// <summary>
 /// 设备页：设备列表、常用、移除、扫码添加。
 /// <para>
-/// 主口径是 HyperConnect（<see cref="InterconnectClient"/>）：
+/// 契约客户端是 <see cref="InterconnectClient"/>（后端为小米电脑管家）：
 /// 列表 = <c>listDevices</c>、常用 = <c>switchDevice</c>、移除 = <c>removeDevice</c>、
 /// 扫码 = <c>requestAddDeviceQr</c> / <c>cancelAddDeviceQr</c>。
-/// 响铃（<c>ringDevice</c>）在本版本 HC 原生未实现，能力不提供。
+/// 响铃（<c>ringDevice</c>）在该后端未实现，能力不提供。
 /// </para>
 /// </summary>
 public sealed class DevicesViewModel : ObservableObject
@@ -126,6 +126,14 @@ public sealed class DevicesViewModel : ObservableObject
     public bool CanSendFiles => _hc.IsConnected &&
         SelectedDevice is { IsOnline: true } device &&
         device.Capabilities.FileTransfer;
+
+    /// <summary>当前后端是否提供扫码添加（XPM 没有 <c>requestAddDeviceQr</c>）。</summary>
+    public bool CanAddDeviceQr =>
+        _hc.Client?.IsHostImplemented(InterconnectMethods.RequestAddDeviceQr) == true;
+
+    /// <summary>当前后端是否提供移除设备（XPM 没有 <c>removeDevice</c>）。</summary>
+    public bool CanRemoveDevice =>
+        _hc.Client?.IsHostImplemented(InterconnectMethods.RemoveDevice) == true;
 
     /// <summary>最近一次发送的状态文案（卡片内联显示）。</summary>
     public string TransferStatusText
@@ -265,6 +273,8 @@ public sealed class DevicesViewModel : ObservableObject
         AppServices.Post(() =>
         {
             OnPropertyChanged(nameof(CanSendFiles));
+            OnPropertyChanged(nameof(CanAddDeviceQr));
+            OnPropertyChanged(nameof(CanRemoveDevice));
 
             if (!_hc.IsConnected)
             {
@@ -427,8 +437,14 @@ public sealed class DevicesViewModel : ObservableObject
                 ?? Devices.FirstOrDefault(d => d.IsOnline)
                 ?? Devices.FirstOrDefault();
 
-            StatusMessage = Devices.Count == 0 ? "暂无设备，可扫码添加" : $"已发现 {Devices.Count} 台设备";
-            AppLog.Write($"HC 设备列表刷新完成：{Devices.Count} 台（选中={SelectedDevice?.DisplayName ?? "无"}）");
+            StatusMessage = Devices.Count == 0
+                ? client.IsHostImplemented(InterconnectMethods.RequestAddDeviceQr)
+                    ? "暂无设备，可扫码添加"
+                    : $"暂无设备，请在{_hc.BackendDisplayName}中登录并开启设备互联"
+                : $"已发现 {Devices.Count} 台设备";
+            AppLog.Write(
+                $"设备列表刷新完成：{Devices.Count} 台（后端={_hc.BackendDisplayName}，" +
+                $"选中={SelectedDevice?.DisplayName ?? "无"}）");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -458,7 +474,9 @@ public sealed class DevicesViewModel : ObservableObject
             var receipt = await client.SwitchDeviceAsync(device.Id).ConfigureAwait(true);
             if (!receipt.Accepted)
             {
-                StatusMessage = $"设置常用失败：{receipt.Reason ?? "原生未受理"}";
+                StatusMessage = string.Equals(receipt.Reason, "AccountNotReady", StringComparison.OrdinalIgnoreCase)
+                    ? $"请先在{_hc.BackendDisplayName}里登录小米账号，再设置常用设备"
+                    : $"设置常用失败：{receipt.Reason ?? "原生未受理"}";
                 return;
             }
 
@@ -484,6 +502,12 @@ public sealed class DevicesViewModel : ObservableObject
         if (client is null || !_hc.IsConnected || device is null)
         {
             StatusMessage = _hc.LastError ?? _hc.StatusText;
+            return;
+        }
+
+        if (!client.IsHostImplemented(InterconnectMethods.RemoveDevice))
+        {
+            StatusMessage = $"{_hc.BackendDisplayName}不提供移除设备，请在{_hc.BackendDisplayName}里管理";
             return;
         }
 
@@ -525,7 +549,13 @@ public sealed class DevicesViewModel : ObservableObject
         var client = _hc.Client;
         if (client is null || !_hc.IsConnected)
         {
-            StatusMessage = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主，无法扫码添加";
+            StatusMessage = _hc.LastError ?? "尚未连接互联服务，无法扫码添加";
+            return;
+        }
+
+        if (!client.IsHostImplemented(InterconnectMethods.RequestAddDeviceQr))
+        {
+            StatusMessage = $"{_hc.BackendDisplayName}不提供扫码添加设备，请在{_hc.BackendDisplayName}里添加";
             return;
         }
 
@@ -620,7 +650,10 @@ public sealed class DevicesViewModel : ObservableObject
     private void RefreshFeatures()
     {
         Features.Clear();
-        foreach (var feature in DeviceFeatureCatalog.Describe(SelectedDevice))
+        var client = _hc.Client;
+        Func<string, bool>? implemented =
+            client is null ? null : method => client.IsHostImplemented(method);
+        foreach (var feature in DeviceFeatureCatalog.Describe(SelectedDevice, implemented))
         {
             Features.Add(feature);
         }
@@ -657,7 +690,7 @@ public sealed class DevicesViewModel : ObservableObject
 
         if (client is null || device is null)
         {
-            TransferStatusText = _hc.LastError ?? "尚未连接 HyperConnect 原生宿主";
+            TransferStatusText = _hc.LastError ?? _hc.StatusText;
             return;
         }
 

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MiHome.Interconnect.Client;
+using MiHome.Interconnect.Protocol;
 using Xunit;
 
 namespace MiHome.Tests;
@@ -78,6 +79,27 @@ public sealed class DeviceFeatureCatalogTests
         Assert.Equal(DeviceFeatureStatus.HostUnimplemented, Assert.Single(features, f => f.Key == "ring").Status);
         Assert.Equal(DeviceFeatureStatus.HostUnimplemented, Assert.Single(features, f => f.Key == "hotspot").Status);
         Assert.Equal("原生未实现", Assert.Single(features, f => f.Key == "ring").StatusText);
+    }
+
+    [Fact]
+    public void Describe_UsesHostMethodSurfaceWhenProvided()
+    {
+        var capabilities = Phone(("fileTransfer", true), ("recentApps", true), ("clipboard", true));
+
+        var features = DeviceFeatureCatalog.Describe(
+            capabilities,
+            method => method == InterconnectMethods.SendFileTransfer);
+
+        Assert.Equal(
+            DeviceFeatureStatus.Available,
+            Assert.Single(features, f => f.Key == "fileTransfer").Status);
+        // 设备位是 true，但当前后端没有 getRecentApps / setFeatureSetting：必须说「原生未实现」。
+        Assert.Equal(
+            DeviceFeatureStatus.HostUnimplemented,
+            Assert.Single(features, f => f.Key == "recentApps").Status);
+        Assert.Equal(
+            DeviceFeatureStatus.HostUnimplemented,
+            Assert.Single(features, f => f.Key == "clipboard").Status);
     }
 
     [Fact]

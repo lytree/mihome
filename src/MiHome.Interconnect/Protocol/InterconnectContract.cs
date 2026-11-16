@@ -120,11 +120,12 @@ public static class InterconnectMethods
     };
 
     /// <summary>
-    /// 实测基线：HC 2.0.3.566（宿主 <c>MiPcContinuity</c> 1.0.0.100，2026-11-04）
+    /// 历史方法面基线：HC 2.0.3.566（宿主 <c>MiPcContinuity</c> 1.0.0.100，2026-11-04）
     /// <c>getPlatformStatus.supportedMethods</c> 自报的 31 个方法。
     /// <para>
-    /// 运行时以宿主自报的 <c>supportedMethods</c> 为准；此集合只作兜底（宿主未上报时）与文档对照，
-    /// 不参与判定"能不能调"——判错会把新版本新增的方法挡掉。
+    /// HyperConnect 后端已于 2026-11-16 移除；当前后端（小米电脑管家 6.0.0.39）的真实方法面见
+    /// <c>XpmInterconnectCaller.SupportedMethods</c>。此集合只保留作契约对照，
+    /// 运行时判定一律以宿主自报的 <c>supportedMethods</c> 为准。
     /// </para>
     /// </summary>
     public static readonly IReadOnlySet<string> HostSupportedBaseline = new HashSet<string>(StringComparer.Ordinal)
