@@ -1,0 +1,118 @@
+using System.Text.Json.Nodes;
+
+namespace MiHome.Interconnect.Xpm;
+
+/// <summary>
+/// XPM 后端的事件合成器。
+/// <para>
+/// xpmcli 的 <c>event listen</c> 在当前版本不可用（实测零事件、底层 Thrift 管道连接失败），
+/// 所以只能轮询：设备列表 5 秒一次、传输状态 1 秒一次，变化时按 HC 的事件名抛出去，
+/// 这样上层的 <c>InterconnectClient.OnNotification</c> 与界面逻辑完全不用改。
+/// </para>
+/// </summary>
+public sealed class XpmEventPoller(Func<CancellationToken, Task<JsonNode?>> listDevices, Func<CancellationToken, Task<JsonNode?>> fileTransferStatus, Action<string>? log = null)
+{
+    private readonly Func<CancellationToken, Task<JsonNode?>> _listDevices = listDevices;
+    private readonly Func<CancellationToken, Task<JsonNode?>> _fileTransferStatus = fileTransferStatus;
+
+    private CancellationTokenSource? _cts;
+    private string? _lastDeviceSignature;
+    private readonly Dictionary<string, string> _lastTransferState = new(StringComparer.Ordinal);
+
+    public event Action<string, JsonNode?>? Notification;
+
+    public bool IsRunning => _cts is not null;
+
+    public void Start()
+    {
+        if (_cts is not null)
+        {
+            return;
+        }
+
+        _cts = new CancellationTokenSource();
+        _ = Task.Run(() => LoopAsync(_cts.Token));
+    }
+
+    public async ValueTask StopAsync()
+    {
+        if (_cts is null)
+        {
+            return;
+        }
+
+        await _cts.CancelAsync().ConfigureAwait(false);
+        _cts.Dispose();
+        _cts = null;
+    }
+
+    private async Task LoopAsync(CancellationToken cancellationToken)
+    {
+        var tick = 0;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await PollTransfersAsync(cancellationToken).ConfigureAwait(false);
+                if (tick++ % 5 == 0)
+                {
+                    await PollDevicesAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // 轮询失败不打断循环：主客户端重启、命令临时不可用都会走到这里。
+                log?.Invoke($"XPM 轮询失败：{ex.Message}");
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private async Task PollDevicesAsync(CancellationToken cancellationToken)
+    {
+        var devices = await _listDevices(cancellationToken).ConfigureAwait(false);
+        var signature = devices?.ToJsonString() ?? "null";
+        if (signature == _lastDeviceSignature)
+        {
+            return;
+        }
+
+        _lastDeviceSignature = signature;
+        Notification?.Invoke("interconnect.deviceListChanged", devices);
+    }
+
+    private async Task PollTransfersAsync(CancellationToken cancellationToken)
+    {
+        var statuses = await _fileTransferStatus(cancellationToken).ConfigureAwait(false);
+        if (statuses?["transfers"] is not JsonArray transfers)
+        {
+            return;
+        }
+
+        foreach (var item in transfers)
+        {
+            var taskId = item?["taskId"]?.GetValue<string>();
+            if (string.IsNullOrEmpty(taskId))
+            {
+                continue;
+            }
+
+            var state = item!.ToJsonString();
+            if (_lastTransferState.TryGetValue(taskId, out var previous) && previous == state)
+            {
+                continue;
+            }
+
+            _lastTransferState[taskId] = state;
+            Notification?.Invoke("interconnect.transferProgress", item.DeepClone());
+        }
+    }
+}

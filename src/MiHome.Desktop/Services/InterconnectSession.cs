@@ -2,6 +2,7 @@ using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
 using MiHome.Interconnect.Hosting;
 using MiHome.Interconnect.Protocol;
+using MiHome.Interconnect.Xpm;
 
 namespace MiHome.Desktop.Services;
 
@@ -18,6 +19,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     private readonly SemaphoreSlim _initGate = new(1, 1);
     private NativeInterconnectHost? _host;
     private InterconnectHeartbeat? _heartbeat;
+    private XpmEventPoller? _xpmPoller;
     private bool _disposed;
     private bool _startupFirewallChecked;
 
@@ -26,10 +28,13 @@ public sealed class InterconnectSession : IAsyncDisposable
         _settings = settings;
     }
 
+    /// <summary>当前互联后端；未连接时为 null。</summary>
+    public InterconnectBackend Backend { get; private set; } = InterconnectBackend.None;
+
     /// <summary>HC 客户端；未连接时为 null。</summary>
     public InterconnectClient? Client { get; private set; }
 
-    public bool IsConnected => Client is not null && _host?.IsConnected == true;
+    public bool IsConnected => Client is not null && (Backend == InterconnectBackend.Xpm || _host?.IsConnected == true);
 
     public NativeHostLocation? Location => _host?.Location;
 
@@ -100,8 +105,15 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     private async Task InitializeCoreAsync(CancellationToken cancellationToken)
     {
-        AppLog.Write("HC 互联会话初始化开始（拉起 MiPcContinuity.exe → 等 system.handshake）");
+        AppLog.Write("互联会话初始化开始（XPM 优先，失败回落 HyperConnect）");
         await DisposeHostAsync().ConfigureAwait(false);
+
+        if (await TryStartXpmAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        AppLog.Write("HC 互联会话初始化开始（拉起 MiPcContinuity.exe → 等 system.handshake）");
 
         // 放行必须发生在**宿主开始监听之前**：接收方向的 TCP 端口是宿主拉起后才开的，
         // 规则后补只对之后的连接生效，第一次从手机 / 平板发过来的文件仍会被丢。
@@ -143,6 +155,7 @@ public sealed class InterconnectSession : IAsyncDisposable
 
         _host = host;
         Client = client;
+        Backend = InterconnectBackend.HyperConnect;
 
         // 以宿主实际实现为基准：握手后拉一次平台状态，把 supportedMethods 记成能力基线
         // （后续对未实现方法一律走宽容路径，不再靠 -32601 试探）。
@@ -196,6 +209,89 @@ public sealed class InterconnectSession : IAsyncDisposable
         {
             AppLog.Write($"HC 原生宿主入站防火墙：{InboundFirewall.Detail}");
         }
+    }
+
+    /// <summary>
+    /// 优先尝试 XPM 后端：直接用随小米电脑管家安装的 <c>xpmcli.exe</c>。
+    /// <para>
+    /// 没有安装、命令服务不可用或平台状态取不到时返回 <c>false</c>，由调用方回落 HyperConnect。
+    /// </para>
+    /// </summary>
+    private async Task<bool> TryStartXpmAsync(CancellationToken cancellationToken)
+    {
+        var location = XpmCliLocator.Locate();
+        if (location is null)
+        {
+            AppLog.Write("XPM 后端：未找到 xpmcli.exe（未安装小米电脑管家），回落 HyperConnect");
+            return false;
+        }
+
+        var runner = new XpmCliRunner(location.Path, AppLog.Write);
+        var caller = new XpmInterconnectCaller(runner);
+        var client = new InterconnectClient(caller);
+        AttachClient(client);
+
+        var devices = 0;
+        try
+        {
+            // 平台状态是本端合成的（不产生 CLI 调用），必须再用一次真实只读命令确认命令服务可用。
+            // 启动瞬间主客户端的命令服务可能还没注册（CLIENT_COMMAND_SERVER_UNAVAILABLE），
+            // 这种「还没准备好」只重试、不回落——回落 HC 只会让界面彻底没数据。
+            for (var attempt = 1; attempt <= 4; attempt++)
+            {
+                try
+                {
+                    devices = (await client.ListDevicesAsync(cancellationToken).ConfigureAwait(false)).Count;
+                    break;
+                }
+                catch (InterconnectException ex) when (
+                    ex.Code == InterconnectErrors.NativeHostNotReady && attempt < 4)
+                {
+                    AppLog.Write($"XPM 命令服务尚未就绪（第 {attempt} 次），1 秒后重试");
+                    await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            AppLog.Write(
+                $"XPM 后端就绪：{location.Path}（{location.Source}），可用方法 {XpmInterconnectCaller.SupportedMethods.Count} 个，" +
+                $"设备 {devices} 台");
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException
+            or OperationCanceledException or InvalidOperationException)
+        {
+            AppLog.Warn($"XPM 后端不可用（{ex.Message}），回落 HyperConnect");
+            return false;
+        }
+
+        // xpmcli 的事件订阅不可用，用轮询合成 HC 事件名，上层解码逻辑保持不变。
+        var poller = new XpmEventPoller(
+            token => caller.CallAsync(InterconnectMethods.ListDevices, null, null, token),
+            token => caller.CallAsync(InterconnectMethods.GetFileTransferStatus, null, null, token),
+            AppLog.Write);
+        poller.Notification += (topic, payload) => client.OnNotification(topic, payload);
+        poller.Start();
+
+        _xpmPoller = poller;
+        Client = client;
+        Backend = InterconnectBackend.Xpm;
+        LastError = null;
+
+        // 实测：主客户端不在时命令回 code:0 但没有任何效果，必须显式告诉用户。
+        var clientRunning = XpmCliRunner.IsClientRunning();
+        StatusText = clientRunning
+            ? "已连接小米电脑管家（XPM 后端）"
+            : "已连接小米电脑管家命令服务，但主程序未运行：妙享桌面 / 互传不会生效";
+        if (!clientRunning)
+        {
+            LastError = "需要启动小米电脑管家主程序";
+            AppLog.Warn("XPM 后端：XiaomiPCManager.exe 未运行，妙享桌面与互传请求会被受理但不产生效果");
+        }
+
+        // XPM 后端不需要 HC 的入站防火墙放行，接收方向由管家自己处理。
+        InboundFirewall = InboundFirewallStatus.Unknown("XPM 后端由小米电脑管家处理接收");
+        StartHeartbeat(client);
+        StateChanged?.Invoke();
+        return true;
     }
 
     /// <summary>强制重连（设置页「重新连接」）。</summary>
@@ -314,6 +410,12 @@ public sealed class InterconnectSession : IAsyncDisposable
             StateChanged?.Invoke();
         };
 
+        AttachClient(client);
+    }
+
+    /// <summary>客户端事件 → 会话事件（HC 与 XPM 两个后端共用同一份解码逻辑）。</summary>
+    private void AttachClient(InterconnectClient client)
+    {
         client.DevicesChanged += devices => DevicesChanged?.Invoke(devices);
         client.FileTransferDevicesChanged += devices => FileTransferDevicesChanged?.Invoke(devices);
         client.TransferProgressReceived += progress =>
@@ -355,6 +457,13 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     private async Task DisposeHostAsync()
     {
+        var poller = _xpmPoller;
+        _xpmPoller = null;
+        if (poller is not null)
+        {
+            await poller.StopAsync().ConfigureAwait(false);
+        }
+
         var heartbeat = _heartbeat;
         _heartbeat = null;
         if (heartbeat is not null)
@@ -365,11 +474,20 @@ public sealed class InterconnectSession : IAsyncDisposable
         var host = _host;
         _host = null;
         Client = null;
+        Backend = InterconnectBackend.None;
         if (host is not null)
         {
             await host.DisposeAsync().ConfigureAwait(false);
         }
     }
+
+    /// <summary>日志里用的后端简称。</summary>
+    private string BackendName() => Backend switch
+    {
+        InterconnectBackend.Xpm => "XPM",
+        InterconnectBackend.HyperConnect => "HC",
+        _ => "互联",
+    };
 
     /// <summary>
     /// 握手后开心跳：15s 一次 ping，连续 3 次失败判「链路无响应」。
@@ -388,11 +506,11 @@ public sealed class InterconnectSession : IAsyncDisposable
             {
                 StatusText = $"互联链路无响应：{snapshot.LastError ?? "心跳超时"}";
                 LastError = StatusText;
-                AppLog.Warn($"HC 心跳连续失败 {snapshot.ConsecutiveFailures} 次：{snapshot.LastError}");
+                AppLog.Warn($"{BackendName()} 心跳连续失败 {snapshot.ConsecutiveFailures} 次：{snapshot.LastError}");
             }
             else if (snapshot.IsHealthy)
             {
-                AppLog.Write("HC 心跳恢复正常");
+                AppLog.Write($"{BackendName()} 心跳恢复正常");
             }
 
             LinkHealthChanged?.Invoke(snapshot);

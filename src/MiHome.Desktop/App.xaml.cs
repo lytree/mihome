@@ -475,7 +475,7 @@ public partial class App : Application
         try
         {
             await AppServices.StartAsync();
-            AppLog.Write($"互联服务已启动（HC）：{AppServices.Interconnect.StatusText}");
+            AppLog.Write($"互联服务已启动（{AppServices.Interconnect.Backend}）：{AppServices.Interconnect.StatusText}");
         }
         catch (Exception ex)
         {
