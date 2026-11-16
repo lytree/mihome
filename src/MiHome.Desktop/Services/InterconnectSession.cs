@@ -53,6 +53,15 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     public string? LastError { get; private set; }
 
+    /// <summary>
+    /// 本端是否请求过当前的妙享桌面会话。
+    /// <para>
+    /// 跨页面实例共享（妙享桌面页每次导航都会新建 VM，状态放这里才不会把用户已经打开的会话
+    /// 误判成「设备端自动拉起」）。打开时置位、会话关闭时复位。
+    /// </para>
+    /// </summary>
+    public bool SharedDesktopRequested { get; set; }
+
     public event Action? StateChanged;
 
     public event Action<IReadOnlyList<InterconnectDevice>>? DevicesChanged;
@@ -298,7 +307,19 @@ public sealed class InterconnectSession : IAsyncDisposable
             TransferArrived?.Invoke(arrival);
         };
         client.HotspotConfirmRequired += hotspot => HotspotConfirmRequired?.Invoke(hotspot);
-        client.SharedDesktopStatusChanged += status => SharedDesktopStatusChanged?.Invoke(status);
+        client.SharedDesktopStatusChanged += status =>
+        {
+            // 会话结束就复位「本端发起过」：下一次投屏重新按是否本端请求来判断
+            if (string.Equals(
+                SharedDesktopStatusPolicy.Normalize(status.Status),
+                "closed",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                SharedDesktopRequested = false;
+            }
+
+            SharedDesktopStatusChanged?.Invoke(status);
+        };
         client.RingStatusChanged += status => RingStatusChanged?.Invoke(status);
         client.DeviceBatteryChanged += battery => DeviceBatteryChanged?.Invoke(battery);
         client.RecentAppsChanged += change => RecentAppsChanged?.Invoke(change);

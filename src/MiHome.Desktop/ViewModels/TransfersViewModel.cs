@@ -201,6 +201,12 @@ public sealed class TransfersViewModel : ObservableObject
     private InterconnectDevice? _selectedDevice;
     private DispatcherQueueTimer? _pollTimer;
 
+    /// <summary>是否由汇总页左侧设备面板接管目标设备（接管后卡片不再自己挑一台）。</summary>
+    private bool _followPageDevice;
+
+    /// <summary>汇总页选中的设备 id；明确未选设备时为 null。</summary>
+    private string? _followedDeviceId;
+
     /// <summary>任务首次出现的时间（记录里的开始时间）。</summary>
     private readonly Dictionary<string, DateTimeOffset> _startedAt = new(StringComparer.Ordinal);
 
@@ -385,6 +391,19 @@ public sealed class TransfersViewModel : ObservableObject
     public void ReportError(Exception exception) => StatusMessage = exception.Message;
 
     public void ReportStatus(string message) => StatusMessage = message;
+
+    /// <summary>
+    /// 跟随汇总页左侧设备面板的选中设备：列表刷新时按 id 还原，目标不支持互传就清空，
+    /// 不再停留在上一台设备上（发送入口用的是汇总页的选中设备，这里只对齐卡片内部状态）。
+    /// </summary>
+    public void FollowPageDevice(InterconnectDevice? device)
+    {
+        _followPageDevice = true;
+        _followedDeviceId = device?.Id;
+        SelectedDevice = device is null
+            ? null
+            : Devices.FirstOrDefault(d => string.Equals(d.Id, device.Id, StringComparison.OrdinalIgnoreCase));
+    }
 
     public async Task RefreshAsync()
     {
@@ -644,6 +663,16 @@ public sealed class TransfersViewModel : ObservableObject
         foreach (var device in supported)
         {
             Devices.Add(device);
+        }
+
+        // 汇总页已经接管目标设备：只按它给的 id 还原，找不到就留空，不再自行挑一台。
+        if (_followPageDevice)
+        {
+            SelectedDevice = _followedDeviceId is null
+                ? null
+                : Devices.FirstOrDefault(d => string.Equals(d.Id, _followedDeviceId, StringComparison.OrdinalIgnoreCase));
+            OnPropertyChanged(nameof(TargetDeviceText));
+            return;
         }
 
         SelectedDevice = (preferred is null ? null : Devices.FirstOrDefault(d => d.Id == preferred))

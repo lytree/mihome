@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MiHome.Desktop.Views.LogsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:vm="using:MiHome.Desktop.ViewModels"
+    xmlns:controls="using:MiHome.Desktop.Views.Controls"
+    mc:Ignorable="d">
+
+    <Grid Padding="{StaticResource PagePadding}" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头 + 操作 -->
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <controls:PageHeaderControl
+                VerticalAlignment="Center"
+                IconGlyph="{StaticResource IconNavLogs}"
+                Subtitle="运行日志（最近 800 行，最新在前）。排障时先在界面复现一次，再点「刷新」查看对应的请求、回执与失败原因。"
+                Title="日志" />
+
+            <StackPanel
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button Click="OnRefreshClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="12" Glyph="{StaticResource IconActionRefresh}" />
+                        <TextBlock Text="刷新" />
+                    </StackPanel>
+                </Button>
+                <Button Click="OnOpenDirectoryClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="12" Glyph="{StaticResource IconActionFolder}" />
+                        <TextBlock Text="打开日志目录" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- 筛选 + 状态 -->
+        <Grid Grid.Row="1" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ProgressRing
+                Width="16"
+                Height="16"
+                VerticalAlignment="Center"
+                IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" />
+
+            <ComboBox
+                Grid.Column="1"
+                Width="120"
+                ItemsSource="{x:Bind ViewModel.LevelOptions}"
+                SelectedIndex="{x:Bind ViewModel.LevelFilterIndex, Mode=TwoWay}" />
+
+            <TextBox
+                x:Name="KeywordBox"
+                Grid.Column="2"
+                PlaceholderText="搜索关键字（设备名 / 方法名 / 错误码）"
+                TextChanged="OnKeywordChanged" />
+        </Grid>
+
+        <!-- 日志列表 -->
+        <Grid Grid.Row="2">
+            <TextBlock
+                x:Name="EmptyText"
+                VerticalAlignment="Top"
+                Style="{StaticResource CaptionStyle}"
+                Text="没有匹配的日志。换一个关键字或级别筛选，或先复现一次问题再点「刷新」。"
+                Visibility="{x:Bind ViewModel.HasEntries, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+
+            <ListView
+                ItemsSource="{x:Bind ViewModel.Entries}"
+                SelectionMode="None">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LogEntryItem">
+                        <Border
+                            Margin="0,0,0,6"
+                            Padding="12,8"
+                            Style="{StaticResource CardBorderStyle}">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="128" />
+                                    <ColumnDefinition Width="44" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock
+                                    VerticalAlignment="Top"
+                                    FontFamily="Consolas"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind TimeText}" />
+
+                                <TextBlock
+                                    Grid.Column="1"
+                                    VerticalAlignment="Top"
+                                    FontFamily="Consolas"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind Level}" />
+
+                                <StackPanel Grid.Column="2" Spacing="4">
+                                    <TextBlock
+                                        FontSize="12"
+                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                        IsTextSelectionEnabled="True"
+                                        Text="{x:Bind Message}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        FontFamily="Consolas"
+                                        FontSize="12"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        IsTextSelectionEnabled="True"
+                                        Text="{x:Bind Details}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind DetailsVisibility}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Grid>
+
+        <!-- 底部状态：显示条数 / 来源文件 / 日志目录 -->
+        <Grid Grid.Row="3" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock
+                Style="{StaticResource CaptionStyle}"
+                Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis" />
+
+            <TextBlock
+                Grid.Column="1"
+                MaxWidth="420"
+                Style="{StaticResource CaptionStyle}"
+                Text="{x:Bind ViewModel.LogDirectoryText}"
+                TextTrimming="CharacterEllipsis"
+                ToolTipService.ToolTip="{x:Bind ViewModel.LogDirectoryText}" />
+        </Grid>
+    </Grid>
+</Page>

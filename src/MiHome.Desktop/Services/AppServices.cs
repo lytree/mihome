@@ -95,13 +95,16 @@ public static class AppServices
     }
 
     /// <summary>回收互联侧资源（会话、通知注册）。</summary>
+    /// <remarks>
+    /// 只释放、不置空：退出过程中 <c>Exit()</c> 销毁 XAML，页面还会走一次 <c>Unloaded</c>，
+    /// 它们的 <c>Detach()</c> 要反订阅这里的服务。字段置空会让页面拿到
+    /// 「AppServices 尚未初始化」的异常，而这条异常正好落在退出路径上。
+    /// </remarks>
     public static async Task ShutdownAsync()
     {
         _transferInbox?.Dispose();
-        _transferInbox = null;
         await Interconnect.DisposeAsync().ConfigureAwait(false);
         _clipboardHotkeys?.Dispose();
-        _clipboardHotkeys = null;
         Notifications.Dispose();
     }
 }

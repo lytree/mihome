@@ -13,6 +13,7 @@ public partial class App : Application
     private LoginDialog? _loginDialog;
     private bool _transferDialogOpen;
     private bool _exiting;
+    private int _handlingUnhandled;
 
     /// <summary>退出时等待互联服务回收的上限。</summary>
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
@@ -27,10 +28,39 @@ public partial class App : Application
         UnhandledException += (_, e) =>
         {
             // 后台通道异常不应该让整个窗口消失：记日志、弹提示，继续跑
-            AppLog.Error("未处理异常", e.Exception);
             e.Handled = true;
-            Notify($"后台任务出错：{e.Exception.Message}", error: true);
+
+            // 处理器自己抛出的异常会被 XAML 重新派发回这个事件。上一版在退出时就是
+            // 「弹提示 → 窗口已关闭、取 AppWindow 抛 NRE → 又回到这里」这样无限递归，
+            // 最后连栈都打爆（0xC00000FD / combase.dll）。整段包在 try 里，
+            // 再加上重入计数，任何一层失手都不会再滚成栈溢出。
+            if (Interlocked.Exchange(ref _handlingUnhandled, 1) == 1)
+            {
+                return;
+            }
+
+            try
+            {
+                AppLog.Error("未处理异常", e.Exception);
+
+                // 退出过程中窗口已经销毁，没有地方显示提示条
+                if (!_exiting)
+                {
+                    Notify($"后台任务出错：{e.Exception.Message}", error: true);
+                }
+            }
+            catch (Exception handlerFailure)
+            {
+                AppLog.Error("未处理异常处理器自身失败", handlerFailure);
+            }
+            finally
+            {
+                Volatile.Write(ref _handlingUnhandled, 0);
+            }
         };
+
+        // 日志活到进程真正结束：Exit() 销毁 XAML 时的异常也要能落盘
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => AppLog.Flush();
     }
 
     /// <summary>当前应用实例。</summary>
@@ -436,7 +466,10 @@ public partial class App : Application
         try
         {
             // 会话释放内部已 ConfigureAwait(false)，放到线程池等一小会儿即可，避免阻塞 UI 线程
-            Task.Run(AppServices.ShutdownAsync).Wait(ShutdownTimeout);
+            if (!Task.Run(AppServices.ShutdownAsync).Wait(ShutdownTimeout))
+            {
+                AppLog.Warn($"互联会话回收超过 {ShutdownTimeout.TotalSeconds:0} 秒未完成，先退出");
+            }
         }
         catch (Exception ex)
         {
@@ -452,8 +485,8 @@ public partial class App : Application
             AppLog.Warn($"释放设备中枢失败：{ex.Message}");
         }
 
-        AppLog.Write("互联服务与设备中枢已回收，日志落盘后退出");
-        AppLog.Flush();
+        // 日志在 ProcessExit 里才关闭（见构造函数）：Exit() 期间出的异常也要能落盘
+        AppLog.Write("互联服务与设备中枢已回收，退出中");
         Exit();
     }
 
@@ -518,8 +551,16 @@ public partial class App : Application
         }
     }
 
-    /// <summary>在窗口底部弹一条提示。</summary>
-    public void Notify(string message, bool error = false) => _window?.ShowNotification(message, error);
+    /// <summary>在窗口底部弹一条提示；退出过程中窗口已销毁，直接丢弃。</summary>
+    public void Notify(string message, bool error = false)
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        _window?.ShowNotification(message, error);
+    }
 
     /// <summary>收到设备主动上报的事件 / 故障：写日志并推送一条系统通知。</summary>
     private void OnDeviceEventRaised(object? sender, DeviceEventNotice notice)

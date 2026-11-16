@@ -30,6 +30,8 @@ public sealed class ScreenViewModel : ObservableObject
     private bool _isBusy;
     private string? _recentAppsDeviceId;
     private int _recentAppsSeq;
+    private bool _hasFirewallBlock;
+    private string _firewallBlockMessage = string.Empty;
     private bool _suppressRecentAppsReload;
     private CancellationTokenSource? _openWatchdog;
 
@@ -50,6 +52,21 @@ public sealed class ScreenViewModel : ObservableObject
     /// <summary>正在重启原生宿主（清掉泄漏的投屏会话），期间挡住所有打开动作。</summary>
     private bool _hostRestartInFlight;
 
+    /// <summary>
+    /// 已经为这次「设备端自动拉起的会话」发过一次断开，避免状态事件反复触发。
+    /// <para>
+    /// 「本端是否请求过会话」记在 <see cref="InterconnectSession.SharedDesktopRequested"/> 上：
+    /// 页面每次导航都会新建 VM，状态放在这里会把用户已经打开的会话当成自动拉起。
+    /// </para>
+    /// </summary>
+    private bool _unsolicitedCloseSent;
+
+    /// <summary>是否由汇总页左侧设备面板接管选中（接管后卡片不再自己挑一台）。</summary>
+    private bool _followPageDevice;
+
+    /// <summary>汇总页选中的设备 id；明确未选设备时为 null。</summary>
+    private string? _followedDeviceId;
+
     public ScreenViewModel()
     {
         Devices = [];
@@ -66,6 +83,7 @@ public sealed class ScreenViewModel : ObservableObject
         BackCommand = TrackAsync(SendBackAsync, () => DesktopStatus == "open" && !IsBusy, ShowError);
         ResetShortcutsCommand = TrackAsync(ResetShortcutsAsync, null, ShowError);
         RefreshRecentAppsCommand = TrackAsync(LoadRecentAppsAsync, () => SelectedDevice is not null && !IsBusy, ShowError);
+        RepairFirewallCommand = TrackAsync(RepairFirewallAsync, () => !IsBusy, ShowError);
     }
 
     /// <summary>可共享桌面的设备（HC 能力位 <c>sharedDesktop</c> / <c>screenMirroring</c>）。</summary>
@@ -125,6 +143,25 @@ public sealed class ScreenViewModel : ObservableObject
         get => _isBusy;
         private set => SetProperty(ref _isBusy, value);
     }
+
+    /// <summary>
+    /// Windows 防火墙里是否有指向 <c>MiScreenShare.exe</c> 的入向阻止规则。
+    /// 命中时画面必然空白（视频 RTP 在进入 socket 前被丢弃），但窗口本身仍可操作。
+    /// </summary>
+    public bool HasFirewallBlock
+    {
+        get => _hasFirewallBlock;
+        private set => SetProperty(ref _hasFirewallBlock, value);
+    }
+
+    public string FirewallBlockMessage
+    {
+        get => _firewallBlockMessage;
+        private set => SetProperty(ref _firewallBlockMessage, value);
+    }
+
+    /// <summary>提权清理拦截规则（需要 UAC），由用户显式点击触发。</summary>
+    public ICommand RepairFirewallCommand { get; }
 
     public ICommand RefreshCommand { get; }
 
@@ -312,6 +349,53 @@ public sealed class ScreenViewModel : ObservableObject
         OnPropertyChanged(name);
     }
 
+    /// <summary>
+    /// 防火墙自检：Windows 防火墙里若有指向 <c>MiScreenShare.exe</c> 的入向阻止规则，
+    /// 画面必然空白（窗口仍可操作），这里只负责把结论暴露到界面上。
+    /// </summary>
+    private void RefreshFirewallDiagnostics()
+    {
+        var check = FirewallGuard.CheckSharedDesktop();
+        HasFirewallBlock = check.IsBlocked;
+        FirewallBlockMessage = check.Message;
+    }
+
+    /// <summary>提权（UAC）清理拦截规则，成功后复检并把结果写回状态栏。</summary>
+    private async Task RepairFirewallAsync()
+    {
+        var check = FirewallGuard.CheckSharedDesktop();
+        if (!check.IsBlocked)
+        {
+            RefreshFirewallDiagnostics();
+            StatusMessage = "未发现拦截妙享桌面的防火墙规则";
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            StatusMessage = "正在申请管理员权限清理防火墙拦截规则…";
+            var result = await FirewallGuard.RemoveBlockRulesAsync().ConfigureAwait(true);
+            RefreshFirewallDiagnostics();
+            if (result.Succeeded && !HasFirewallBlock)
+            {
+                StatusMessage = "已删除防火墙拦截规则，请重新点「打开」连接妙享桌面";
+                AppLog.Write("妙享桌面：已清理防火墙拦截规则");
+            }
+            else
+            {
+                StatusMessage = HasFirewallBlock
+                    ? $"{result.Message}；规则仍在，画面会继续空白"
+                    : result.Message;
+                AppLog.Write($"妙享桌面：清理防火墙拦截规则未完成（{result.Message}）");
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private Task ResetShortcutsAsync()
     {
         _settings.SharedDesktopShortcutBack = "Alt+B";
@@ -333,9 +417,41 @@ public sealed class ScreenViewModel : ObservableObject
         CancelOpenWatchdog();
     }
 
+    /// <summary>
+    /// 跟随汇总页左侧设备面板的选中设备（<c>DevicesViewModel.SelectedDevice</c>）。
+    /// <para>
+    /// 接管后本 VM 不再自行挑设备：列表刷新时按 id 还原，目标不支持妙享桌面就清空并给出原因，
+    /// 而不是继续停留在上一台设备上——否则界面上换了设备，右侧「妙享桌面 / 最近应用」仍对旧设备操作。
+    /// </para>
+    /// </summary>
+    public void FollowPageDevice(InterconnectDevice? device)
+    {
+        var previousFollowedId = _followedDeviceId;
+        _followPageDevice = true;
+        _followedDeviceId = device?.Id;
+        SelectedDevice = device is null ? null : FindDevice(device.Id);
+
+        // 设备列表每隔几秒会刷新并重新推一次选中：同一台设备时不要再写状态行，
+        // 否则「正在与 X 打开共享桌面…」这类过程提示会被反复覆盖。
+        if (DeviceIdCodec.AreEquivalent(previousFollowedId, device?.Id))
+        {
+            return;
+        }
+
+        StatusMessage = device is null
+            ? "先选择一台设备"
+            : SelectedDevice is null
+                ? $"{device.DisplayName} 不支持妙享桌面"
+                : $"当前设备：{device.DisplayName}";
+    }
+
+    private InterconnectDevice? FindDevice(string deviceId)
+        => Devices.FirstOrDefault(d => string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase));
+
     public async Task RefreshAsync()
     {
         await _hc.InitializeAsync().ConfigureAwait(true);
+        RefreshFirewallDiagnostics();
 
         var client = _hc.Client;
         if (client is null)
@@ -413,6 +529,9 @@ public sealed class ScreenViewModel : ObservableObject
         IsBusy = true;
         try
         {
+            _hc.SharedDesktopRequested = true;
+            _unsolicitedCloseSent = false;
+
             // 僵死会话自愈：上一轮会话被强杀 / 异常终止后，原生可能一直回 in-progress，
             // 也可能照样回 accepted、但手机侧已经挂着旧会话，于是「毫无反应」。
             // 只要看门狗报过「没响应」，这次就先发一次断开把会话清掉再打开——
@@ -439,11 +558,19 @@ public sealed class ScreenViewModel : ObservableObject
 
             var receipt = await client.OpenSharedDesktopAsync(device.Id).ConfigureAwait(true);
             ApplyOpenReceipt(device, receipt, null);
+
+            // 打开成功不代表有画面：防火墙拦掉视频流时窗口照样能开、能操作，只是全白。
+            RefreshFirewallDiagnostics();
+            if (HasFirewallBlock)
+            {
+                StatusMessage += "（检测到 Windows 防火墙拦截了视频流，画面会空白，点「修复防火墙规则」）";
+            }
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             DesktopStatus = "failed";
             StatusMessage = ex.Message;
+            _hc.SharedDesktopRequested = false;
         }
         finally
         {
@@ -499,6 +626,7 @@ public sealed class ScreenViewModel : ObservableObject
 
             default:
                 DesktopStatus = "failed";
+                _hc.SharedDesktopRequested = false;
                 StatusMessage = $"打开失败：{receipt.Reason ?? "原生未受理"}";
                 AppLog.Write($"HC 打开共享桌面失败：{device.DisplayName}（{device.Id}），reason={receipt.Reason ?? "-"}");
                 break;
@@ -552,6 +680,8 @@ public sealed class ScreenViewModel : ObservableObject
             var receipt = await client.DisconnectSharedDesktopAsync("user").ConfigureAwait(true);
             CancelOpenWatchdog();
             _openStalled = false;
+            _hc.SharedDesktopRequested = false;
+            _unsolicitedCloseSent = false;
             DesktopStatus = "closed";
             StatusMessage = receipt.Accepted ? "已断开共享桌面" : $"断开未受理：{receipt.Reason ?? "未知"}";
             AppLog.Write("HC 断开共享桌面");
@@ -561,6 +691,39 @@ public sealed class ScreenViewModel : ObservableObject
             StatusMessage = ex.Message;
         }
     }
+
+    /// <summary>
+    /// 清掉「本端没请求过」的共享桌面会话：宿主 / 手机侧自动拉起的残留会话会让电脑直接弹出投屏窗口，
+    /// 只是启动应用就投屏属于误操作，这里主动断开一次并如实说明。
+    /// </summary>
+    private void CloseUnsolicitedSession(string status)
+    {
+        _unsolicitedCloseSent = true;
+        StatusMessage = UnsolicitedClosedMessage;
+        AppLog.Write($"HC 共享桌面：未请求却收到 {status}（设备端 / 残留会话自动拉起），主动断开");
+        _ = CloseUnsolicitedSessionAsync();
+    }
+
+    private async Task CloseUnsolicitedSessionAsync()
+    {
+        try
+        {
+            if (_hc.Client is { } client)
+            {
+                await client.DisconnectSharedDesktopAsync("unsolicited").ConfigureAwait(true);
+                // 断开回执之后可能还夹着一条 open 事件，这里再写一次，保证最终停在「已断开」的说明上
+                StatusMessage = UnsolicitedClosedMessage;
+            }
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            AppLog.Warn($"HC 共享桌面：断开自动拉起的会话失败：{ex.Message}");
+            StatusMessage = $"设备端自动发起的妙享桌面未能断开：{ex.Message}";
+        }
+    }
+
+    private const string UnsolicitedClosedMessage =
+        "检测到设备端自动发起的妙享桌面会话，已断开（本端只在你点「打开」时发起投屏）";
 
     /// <summary>返回键：HC 用按下 + 抬起两帧。</summary>
     private async Task SendBackAsync()
@@ -687,6 +850,8 @@ public sealed class ScreenViewModel : ObservableObject
 
                 try
                 {
+                    _hc.SharedDesktopRequested = true;
+                    _unsolicitedCloseSent = false;
                     var fallback = await client.OpenSharedDesktopAsync(device.Id).ConfigureAwait(true);
                     ApplyOpenReceipt(device, fallback, item.Title);
                 }
@@ -852,6 +1017,7 @@ public sealed class ScreenViewModel : ObservableObject
     private void ApplySharedDesktopStatus(SharedDesktopStatus status)
     {
         var code = status.Reason;
+        var normalized = SharedDesktopStatusPolicy.Normalize(status.Status);
 
         // 「最近应用」子流程的 reason 不能改写共享桌面主状态：桌面已 active 后，
         // 打开最近应用失败原生仍会发 failed(failed to open recent app)，
@@ -880,12 +1046,18 @@ public sealed class ScreenViewModel : ObservableObject
             return;
         }
 
-        DesktopStatus = SharedDesktopStatusPolicy.Normalize(status.Status);
+        DesktopStatus = normalized;
 
         // 真正连上 / 已经关闭，就不再是「卡住的打开请求」
         if (DesktopStatus is "open" or "closed")
         {
             _openStalled = false;
+        }
+
+        // 会话结束（断开 / 被对端关掉）后，下一次投屏重新按「是否本端发起」判断
+        if (DesktopStatus == "closed")
+        {
+            _unsolicitedCloseSent = false;
         }
 
         // 状态一旦离开 opening，就不再需要超时看门狗
@@ -898,6 +1070,14 @@ public sealed class ScreenViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(text))
         {
             StatusMessage = text;
+        }
+
+        // 宿主 / 手机侧会把上一轮会话重新拉起来（实测启动后十几秒来一个 connecting → open，
+        // 电脑上直接弹出投屏窗口）。本端没点过「打开」就收到的会话一律断开：
+        // 只是打开应用时不该把手机拉到电脑上投屏（放在状态文案之后，断开提示不被覆盖）。
+        if (!_hc.SharedDesktopRequested && !_unsolicitedCloseSent && DesktopStatus is "opening" or "open")
+        {
+            CloseUnsolicitedSession(DesktopStatus);
         }
 
         // 原生 reason 是英文内部码（mirror-closed / main-window-closed …）：界面显示中文，
@@ -1041,6 +1221,13 @@ public sealed class ScreenViewModel : ObservableObject
         foreach (var device in supported)
         {
             Devices.Add(device);
+        }
+
+        // 汇总页已经接管选中：只按它给的 id 还原，找不到就清空，不再自行挑一台。
+        if (_followPageDevice)
+        {
+            SelectedDevice = _followedDeviceId is null ? null : FindDevice(_followedDeviceId);
+            return;
         }
 
         SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.Id == previousId))

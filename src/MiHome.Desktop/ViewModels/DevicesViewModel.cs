@@ -29,6 +29,9 @@ public sealed class DevicesViewModel : ObservableObject
 
     private bool _isRinging;
     private InterconnectDevice? _selectedDevice;
+
+    /// <summary>正在重建设备列表（<see cref="ApplyDevices"/>）；期间下拉列表回写的 null 选择要忽略。</summary>
+    private bool _rebuildingDevices;
     private string _statusMessage = "正在加载设备…";
     private bool _isBusy;
     private bool _qrActive;
@@ -211,8 +214,23 @@ public sealed class DevicesViewModel : ObservableObject
         get => _selectedDevice;
         set
         {
+            // Devices.Clear() 会让下拉列表把 SelectedItem 回写成 null；重建期间挡掉这个回写，
+            // 否则设备列表每次刷新（宿主 event 很频繁）都会把用户刚选中的设备清空，
+            // 表现为「点平板 → 又跳回未连接 / 手机」。重建完成后由 ApplyDevices 按 id 还原。
+            if (_rebuildingDevices && value is null)
+            {
+                return;
+            }
+
+            var previousId = _selectedDevice?.Id;
             if (SetProperty(ref _selectedDevice, value))
             {
+                // 只在真的换了一台设备时记一行：列表刷新会换新实例，不能按引用判断。
+                if (value is not null && !DeviceIdCodec.AreEquivalent(previousId, value.Id))
+                {
+                    AppLog.Write($"切换当前设备：{value.DisplayName}（{value.Id}）");
+                }
+
                 OnPropertyChanged(nameof(SelectedDeviceSummary));
                 OnPropertyChanged(nameof(CurrentDeviceName));
                 OnPropertyChanged(nameof(FileTransferHint));
@@ -234,24 +252,14 @@ public sealed class DevicesViewModel : ObservableObject
                 TransferPercent = 0;
                 HasActiveTransfer = false;
 
-                // 概览上的「妙享桌面 / 最近应用」跟着左侧选中的设备走，避免两边各选一台。
-                // 目标设备不具备 sharedDesktop 能力位时不在 Screen.Devices 里，保持原选中不变。
+                // 概览上的「妙享桌面 / 最近应用 / 互传」跟着左侧选中的设备走，避免两边各选一台。
+                // 明确交给子 VM「跟随」而不是只在列表里找一下：目标不支持对应能力时子 VM 会清空选中并说明，
+                // 不会继续停留在上一台设备上（否则界面显示已切换，右侧操作仍打到旧设备）。
+                Screen.FollowPageDevice(value);
+                Transfers.FollowPageDevice(value);
+
                 if (value is not null)
                 {
-                    var shareable = Screen.Devices.FirstOrDefault(
-                        d => string.Equals(d.Id, value.Id, StringComparison.OrdinalIgnoreCase));
-                    if (shareable is not null)
-                    {
-                        Screen.SelectedDevice = shareable;
-                    }
-
-                    var transferable = Transfers.Devices.FirstOrDefault(
-                        d => string.Equals(d.Id, value.Id, StringComparison.OrdinalIgnoreCase));
-                    if (transferable is not null)
-                    {
-                        Transfers.SelectedDevice = transferable;
-                    }
-
                     _ = RefreshBatteryAsync(value);
                 }
             }
@@ -521,12 +529,15 @@ public sealed class DevicesViewModel : ObservableObject
         IsBusy = true;
         try
         {
+            AppLog.Write($"设为常用（switchDevice）请求：{device.DisplayName}（{device.Id}）");
             var receipt = await client.SwitchDeviceAsync(device.Id).ConfigureAwait(true);
             if (!receipt.Accepted)
             {
                 StatusMessage = string.Equals(receipt.Reason, "AccountNotReady", StringComparison.OrdinalIgnoreCase)
                     ? $"请先在{_hc.BackendDisplayName}里登录小米账号，再设置常用设备"
                     : $"设置常用失败：{receipt.Reason ?? "原生未受理"}";
+                AppLog.Warn(
+                    $"设为常用被拒绝：device={device.Id} reason={receipt.Reason ?? "原生未受理"}");
                 return;
             }
 
@@ -538,6 +549,7 @@ public sealed class DevicesViewModel : ObservableObject
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             StatusMessage = ex.Message;
+            AppLog.Error("设为常用（switchDevice）失败", ex);
         }
         finally
         {
@@ -674,30 +686,45 @@ public sealed class DevicesViewModel : ObservableObject
 
     private void ApplyDevices(IReadOnlyList<InterconnectDevice> devices)
     {
-        Devices.Clear();
-        foreach (var device in devices)
-        {
-            if (device.BatteryLevel is not null)
-            {
-                _batteries[device.Id] = new DeviceBattery
-                {
-                    DeviceId = device.Id,
-                    Level = device.BatteryLevel,
-                    Charging = device.Charging,
-                };
-            }
+        // 必须在清空前记下当前设备 id：Devices.Clear() 会让下拉列表回写 null 选择，
+        // 清空之后再读 SelectedDevice 就拿不到用户选的那台了。
+        var previousId = SelectedDevice?.Id;
 
-            if (!_hiddenDeviceIds.Contains(device.Id))
+        _rebuildingDevices = true;
+        try
+        {
+            Devices.Clear();
+            foreach (var device in devices)
             {
-                Devices.Add(device);
+                if (device.BatteryLevel is not null)
+                {
+                    _batteries[device.Id] = new DeviceBattery
+                    {
+                        DeviceId = device.Id,
+                        Level = device.BatteryLevel,
+                        Charging = device.Charging,
+                    };
+                }
+
+                if (!_hiddenDeviceIds.Contains(device.Id))
+                {
+                    Devices.Add(device);
+                }
             }
+        }
+        finally
+        {
+            _rebuildingDevices = false;
         }
 
         OnPropertyChanged(nameof(DeviceCountText));
         OnPropertyChanged(nameof(HasDevices));
-        if (SelectedDevice is not null)
+
+        if (previousId is not null)
         {
-            SelectedDevice = Devices.FirstOrDefault(d => d.Id == SelectedDevice.Id);
+            // 列表刷新会换一批新实例：按 id 还原，大小写差异也要认（宿主 idhash 有时大小写不一致）；
+            // 设备真的不在了（被移除 / 掉线剔除）就清空。
+            SelectedDevice = Devices.FirstOrDefault(d => DeviceIdCodec.AreEquivalent(d.Id, previousId));
         }
 
         RefreshFeatures();
