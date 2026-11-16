@@ -5,8 +5,8 @@ namespace MiHome.Interconnect.Xpm;
 /// <summary>
 /// XPM 后端的事件合成器。
 /// <para>
-/// xpmcli 的 <c>event listen</c> 在当前版本不可用（实测零事件、底层 Thrift 管道连接失败），
-/// 所以只能轮询：设备列表 5 秒一次、传输状态 1 秒一次，变化时按 HC 的事件名抛出去，
+/// SmartShare 宿主的事件回调要另建一条回调管道并实现 Thrift 服务端（<c>OnJsonEvent</c>），
+/// 当前实现没有订阅，改为轮询：设备列表 5 秒一次、传输状态 1 秒一次，变化时按 HC 的事件名抛出去，
 /// 这样上层的 <c>InterconnectClient.OnNotification</c> 与界面逻辑完全不用改。
 /// </para>
 /// </summary>

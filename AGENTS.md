@@ -102,10 +102,27 @@
   拖动区之外，所以新加的按钮放进去就能点、不必再改 `WindowChrome`。
 - **窗口默认居中打开**：落位一律走 `Services/WindowPlacement.cs`（按显示器工作区居中），
   不要依赖系统给的默认位置，也不要再加独立浮层窗口。
-- **设备互联只依赖 HyperConnect**：唯一原生服务是 `MiPcContinuity.exe`（HC JSON-RPC over 命名管道）。
-  定位顺序：设置里的路径 → **随包** `native-interconnect\win32\`（仓库 `runtime/native-interconnect/win32/`，
-  git 忽略；由 `MiHome.Desktop.csproj` 复制进产物）→ 注册表 App Paths → 标准目录扫描。
-  不要再引入第二个原生宿主、Thrift 门面或 `--bundle-smartshare` 这类开关。
+- **设备互联有两个后端：XPM 优先，HyperConnect 兜底**（2026-11-16 按用户决策调整）。
+  - XPM 后端：**直接连小米电脑管家 SmartShare 宿主的 Thrift 管道，不经 `xpmcli.exe` 子进程**
+    （2026-11-16 按用户决策调整）。宿主是随管家安装的
+    `C:\Program Files\MI\XiaomiPCManager\<版本>\MiSmartShare\MiSmartShareHost.exe`，
+    管道路径 `\\.\pipe\xpm2_mi_smart_share_host_thrift_v1`，
+    协议是 Apache Thrift TBinaryProtocol（strict、无 framing，只有 BCL 可用的手写编解码，
+    见 `src/MiHome.Interconnect/Xpm/XpmSmartShareClient.cs`），服务方法
+    `InvokeJson(method: string, request: string)`，返回值是一个 JSON-RPC 2.0 文本。
+    宿主没在跑时由我们拉起（它空闲会自己退出），事件暂用轮询合成。
+  - XPM 的真实方法面（6.0.0.39 逐条实测，方法名就叫 `smartshare.xxx`）：
+    设备列表 `deviceCenter.getDeviceList`、置顶 `devicepin.get/setDevicePinned`、
+    互传 `midrop.getCachedDeviceList` / `createSendTask` / `cancelTask` / `task.status.get` /
+    `task.progress.get`、妙享桌面 `desktop.open` / `close` / `setTrackParameter`、
+    开关 `appSetting.get/setShowNotification` / `get/setRemoteFileManagement`。
+    **未实现**（调用回 `-32601 method not found`）：`midrop.discovery.*`、`midrop.users.list`、
+    `midrop.task.receive/reject`、`settings.*`（含跨设备剪贴板全部）、`miracast.*`、`padshare.*`、
+    `desktop.app.open`。接收文件、跨设备剪贴板、扫码添加在这条链路上都不存在，能力位不要谎报。
+  - HC 后端：`MiPcContinuity.exe`（HC JSON-RPC over 命名管道）。
+    定位顺序：设置里的路径 → **随包** `native-interconnect\win32\`（仓库 `runtime/native-interconnect/win32/`，
+    git 忽略；由 `MiHome.Desktop.csproj` 复制进产物）→ 注册表 App Paths → 标准目录扫描。
+  - 两个后端不要同时启动；XPM 探测失败（未安装 / 命令服务不可用）才回落 HC。不要再引入第三个原生宿主。
 - **接收文件要靠入站防火墙放行**：手机 / 平板发文件给本机时，原生会在本机开 TCP 端口等对端连入
   （`NotifyChannelServerCreated port=…`），Windows 防火墙按**程序**放行入站；随包宿主路径默认没有规则，
   表现为「通道建立 → 19 秒后 `channel destroy manually`、`transferArrived` 永远不来、发送方向却正常」。

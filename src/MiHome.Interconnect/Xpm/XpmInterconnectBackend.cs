@@ -1,13 +1,11 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using System.Text.Json.Nodes;
 using MiHome.Interconnect.Protocol;
 using MiHome.Interconnect.Rpc;
 
 namespace MiHome.Interconnect.Xpm;
 
-/// <summary>互联后端：未连接 / 小米电脑管家（xpmcli）/ HyperConnect 原生宿主。</summary>
+/// <summary>互联后端：未连接 / 小米电脑管家（MiSmartShareHost）/ HyperConnect 原生宿主。</summary>
 public enum InterconnectBackend
 {
     None,
@@ -15,213 +13,17 @@ public enum InterconnectBackend
     HyperConnect,
 }
 
-/// <summary>xpmcli.exe 的位置（随小米电脑管家安装）。</summary>
-public sealed record XpmCliLocation(string Path, string Source);
-
 /// <summary>
-/// 定位 <c>xpmcli.exe</c>：设置里的路径 → 注册表 App Paths → 标准安装目录里版本号最大的一个。
-/// </summary>
-public static class XpmCliLocator
-{
-    private const string InstallRoot = @"C:\Program Files\MI\XiaomiPCManager";
-
-    public static XpmCliLocation? Locate(string? overridePath = null)
-    {
-        if (!string.IsNullOrWhiteSpace(overridePath))
-        {
-            return File.Exists(overridePath)
-                ? new XpmCliLocation(overridePath, "设置")
-                : null;
-        }
-
-        if (!Directory.Exists(InstallRoot))
-        {
-            return null;
-        }
-
-        var candidate = Directory.EnumerateDirectories(InstallRoot)
-            .Select(dir => new { Dir = dir, Version = Version.TryParse(Path.GetFileName(dir), out var v) ? v : null })
-            .Where(item => item.Version is not null)
-            .OrderByDescending(item => item.Version)
-            .Select(item => System.IO.Path.Combine(item.Dir, "xpmcli.exe"))
-            .FirstOrDefault(File.Exists);
-
-        return candidate is null ? null : new XpmCliLocation(candidate, "安装目录");
-    }
-}
-
-/// <summary>
-/// <c>xpmcli.exe</c> 的进程调用封装：每条命令一个进程，stdout 是单行 JSON 信封
-/// <c>{ ok, errorCode, result: { result: { code, data } } }</c>。
+/// 把 HC 的 JSON-RPC 方法面翻译到小米电脑管家的 SmartShare RPC（XPM 后端）。
 /// <para>
-/// 实测（6.0.0.39）：RPC 只有在 <c>XiaomiPCManager.exe</c> 主客户端运行时才真正生效；
-/// 只起服务进程时命令回 <c>code:0</c> 但没有效果，因此这里额外做一次进程存活探测。
+/// 只映射 <c>MiSmartShareHost</c> 真实实现的方法（6.0.0.39 逐条实测）；其余一律抛
+/// <see cref="InterconnectErrors.MethodNotFound"/>，由 <c>InterconnectClient</c> 的宽容路径
+/// 翻译成「后端不支持」，绝不伪造成功。
 /// </para>
 /// </summary>
-public sealed class XpmCliRunner(string cliPath, Action<string>? log = null)
+public sealed class XpmInterconnectCaller(XpmSmartShareClient client) : IInterconnectCaller
 {
-    private readonly string _cliPath = cliPath;
-
-    public string CliPath => _cliPath;
-
-    /// <summary>主客户端进程是否在运行（GUI 不在时绝大多数命令是空转）。</summary>
-    public static bool IsClientRunning()
-        => Process.GetProcessesByName("XiaomiPCManager").Length > 0;
-
-    /// <summary>执行一条命令并返回业务数据节点（<c>result.result.data</c>）。</summary>
-    public async Task<JsonNode?> InvokeAsync(
-        IReadOnlyList<string> arguments,
-        CancellationToken cancellationToken = default)
-    {
-        var psi = new ProcessStartInfo(_cliPath)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in arguments)
-        {
-            psi.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(psi)
-            ?? throw new InterconnectException(InterconnectErrors.NativeHostNotFound, "无法启动 xpmcli.exe");
-
-        using var registration = cancellationToken.Register(() =>
-        {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-            }
-        });
-
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var stderrTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        var stderr = await stderrTask.ConfigureAwait(false);
-
-        var envelope = ParseEnvelope(stdout);
-        if (envelope is null)
-        {
-            throw new InterconnectException(
-                InterconnectErrors.NativeOperationFailed,
-                $"xpmcli 返回无法解析：{FirstLine(stdout, stderr)}");
-        }
-
-        if (!envelope.Ok)
-        {
-            throw Translate(envelope.ErrorCode, envelope.Message);
-        }
-
-        var code = envelope.BizCode;
-        if (code is not null and not 0)
-        {
-            var reason = envelope.BizError ?? envelope.BizMessage ?? $"code={code}";
-            throw reason switch
-            {
-                "AccountNotReady" => new InterconnectException(
-                    InterconnectErrors.AccountRequired, "小米账号未登录（AccountNotReady）"),
-                _ => new InterconnectException(InterconnectErrors.NativeOperationFailed, reason),
-            };
-        }
-
-        log?.Invoke($"xpm {string.Join(' ', arguments)} → ok");
-        return envelope.Data;
-    }
-
-    /// <summary>把 CLI 错误码翻译成互联层错误码，供上层走宽容/提示分支。</summary>
-    private static InterconnectException Translate(string? errorCode, string? message)
-    {
-        var text = message ?? errorCode ?? "xpmcli 调用失败";
-        return errorCode switch
-        {
-            "CLI_COMMAND_NOT_FOUND" => new InterconnectException(InterconnectErrors.MethodNotFound, text),
-            "CLIENT_COMMAND_SERVER_UNAVAILABLE" => new InterconnectException(
-                InterconnectErrors.NativeHostNotReady, "小米电脑管家主客户端未提供命令服务"),
-            "CLI_ARGUMENT_ERROR" => new InterconnectException(InterconnectErrors.InvalidParams, text),
-            _ => new InterconnectException(InterconnectErrors.NativeOperationFailed, text),
-        };
-    }
-
-    private static string FirstLine(params string[] candidates)
-    {
-        foreach (var text in candidates)
-        {
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                return text.Split('\n')[0].Trim();
-            }
-        }
-
-        return "<空>";
-    }
-
-    private static XpmEnvelope? ParseEnvelope(string stdout)
-    {
-        var line = stdout
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .LastOrDefault(item => item.TrimStart().StartsWith('{'));
-        if (line is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            var root = JsonNode.Parse(line);
-            var inner = root?["result"]?["result"];
-            return new XpmEnvelope
-            {
-                Ok = root?["ok"]?.GetValue<bool>() ?? false,
-                ErrorCode = root?["errorCode"]?.GetValue<string>(),
-                Message = root?["message"]?.GetValue<string>(),
-                Data = inner?["data"],
-                BizCode = inner?["code"] is JsonNode code ? code.GetValue<int>() : null,
-                BizMessage = inner?["message"]?.GetValue<string>(),
-                BizError = inner?["data"]?["error"]?.GetValue<string>(),
-            };
-        }
-        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException)
-        {
-            return null;
-        }
-    }
-
-    private sealed class XpmEnvelope
-    {
-        public bool Ok { get; init; }
-
-        public string? ErrorCode { get; init; }
-
-        public string? Message { get; init; }
-
-        public JsonNode? Data { get; init; }
-
-        public int? BizCode { get; init; }
-
-        public string? BizMessage { get; init; }
-
-        public string? BizError { get; init; }
-    }
-}
-
-/// <summary>
-/// 把 HC 的 JSON-RPC 方法面翻译到 <c>xpmcli</c> 命令（XPM 后端）。
-/// <para>
-/// 只有 XPM 真实具备的能力才映射；其余方法一律抛 <see cref="InterconnectErrors.MethodNotFound"/>，
-/// 由 <c>InterconnectClient</c> 的宽容路径翻译成「后端不支持」，绝不伪造成功。
-/// </para>
-/// </summary>
-public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCaller
-{
-    /// <summary>xpmcli 目录里的 22 条命令所对应的 HC 方法（其余一律不支持）。</summary>
+    /// <summary>XPM 宿主真实提供的能力所对应的 HC 方法（其余一律不支持）。</summary>
     public static readonly IReadOnlyList<string> SupportedMethods =
     [
         InterconnectMethods.Ping,
@@ -291,19 +93,19 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
         return new JsonObject
         {
             ["protocolVersion"] = InterconnectProtocol.ProtocolVersion,
-            ["hostVersion"] = "xiaomipcmanager/xpmcli",
+            ["hostVersion"] = "xiaomipcmanager/mi-smart-share-host",
             ["supportedMethods"] = methods,
         };
     }
 
     private async Task<JsonNode?> ListDevicesAsync(CancellationToken cancellationToken)
     {
-        var data = await runner.InvokeAsync(
-            ["smartshare", "device-center", "list"], cancellationToken).ConfigureAwait(false);
+        var data = await client.InvokeAsync(
+            "smartshare.deviceCenter.getDeviceList", null, null, cancellationToken).ConfigureAwait(false);
         return new JsonObject { ["devices"] = MapDevices(data) };
     }
 
-    /// <summary>把 <c>device-center list</c> 的 <c>devices[]</c> 翻译成 HC 的设备形状。</summary>
+    /// <summary>把 <c>deviceCenter.getDeviceList</c> 的 <c>devices[]</c> 翻译成 HC 的设备形状。</summary>
     public static JsonArray MapDevices(JsonNode? data)
     {
         var devices = new JsonArray();
@@ -341,7 +143,7 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
                     ["ring"] = Bool(features?["ringDevice"]),
                     ["hotspot"] = Bool(features?["hotspot"]),
                     ["networkCollaboration"] = Bool(features?["hotspot"]),
-                    // 剪贴板在 xpmcli 侧没有任何命令，不要谎报。
+                    // 剪贴板在 XPM 侧没有任何可调用方法，不要谎报。
                     ["clipboard"] = false,
                 },
             });
@@ -362,29 +164,40 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
         };
     }
 
-    /// <summary>账号态：<c>pinned list</c> 的 <c>AccountNotReady</c> 是当前唯一可用的判据。</summary>
+    /// <summary>账号态：<c>getPinnedDevices</c> 的 <c>AccountNotReady</c> 是当前唯一可用的判据。</summary>
     private async Task<JsonNode?> AccountAsync(CancellationToken cancellationToken)
     {
         try
         {
-            await runner.InvokeAsync(
-                ["smartshare", "pinned", "list"], cancellationToken).ConfigureAwait(false);
-            return new JsonObject { ["signedIn"] = true };
+            await client.InvokeAsync(
+                "smartshare.devicepin.getPinnedDevices", null, null, cancellationToken).ConfigureAwait(false);
+            return new JsonObject
+            {
+                ["loggedIn"] = true,
+                ["source"] = "xpm",
+                ["tokenAvailable"] = true,
+            };
         }
         catch (InterconnectException ex) when (ex.Code == InterconnectErrors.AccountRequired)
         {
-            return new JsonObject { ["signedIn"] = false, ["reason"] = "AccountNotReady" };
+            return new JsonObject
+            {
+                ["loggedIn"] = false,
+                ["source"] = "xpm",
+                ["tokenAvailable"] = false,
+                ["reason"] = "AccountNotReady",
+            };
         }
     }
 
     private async Task<JsonNode?> FileTransferStatusAsync(CancellationToken cancellationToken)
     {
-        var data = await runner.InvokeAsync(
-            ["smartshare", "midrop", "task", "status", "get"], cancellationToken).ConfigureAwait(false);
+        var data = await client.InvokeAsync(
+            "smartshare.midrop.task.status.get", null, null, cancellationToken).ConfigureAwait(false);
         return MapFileTransferStatus(data);
     }
 
-    /// <summary>把 <c>midrop task status get</c> 的 <c>statuses[]</c> 翻译成 HC 的 <c>transfers[]</c>。</summary>
+    /// <summary>把 <c>midrop.task.status.get</c> 的 <c>statuses[]</c> 翻译成 HC 的 <c>transfers[]</c>。</summary>
     public static JsonObject MapFileTransferStatus(JsonNode? data)
     {
         var transfers = new JsonArray();
@@ -402,7 +215,7 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
                     ["status"] = MapStatus(Text(item?["event"])),
                     ["fileCount"] = task?["fileCount"]?.DeepClone(),
                     ["fileName"] = string.Empty,
-                    // xpmcli 的 filesTotalSize 实测是未初始化值（140732842542240），不要采信。
+                    // 原生 filesTotalSize 实测是未初始化值（140732842542240），不要采信。
                     ["totalSize"] = null,
                 });
             }
@@ -415,7 +228,7 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
         };
     }
 
-    private Task<JsonNode?> SendAsync(JsonObject? parameters, CancellationToken cancellationToken)
+    private async Task<JsonNode?> SendAsync(JsonObject? parameters, CancellationToken cancellationToken)
     {
         var deviceId = Text(parameters?["deviceId"]);
         if (string.IsNullOrWhiteSpace(deviceId))
@@ -423,42 +236,56 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
             throw new InterconnectException(InterconnectErrors.InvalidParams, "sendFileTransfer 需要 deviceId");
         }
 
-        var arguments = new List<string>
-        {
-            "smartshare", "midrop", "send", "--device-id", deviceId,
-        };
-
+        var files = new JsonArray();
         if (parameters?["filePaths"] is JsonArray paths)
         {
             foreach (var path in paths)
             {
                 if (path?.GetValue<string>() is { Length: > 0 } value)
                 {
-                    arguments.Add("--file");
-                    arguments.Add(value);
+                    files.Add(JsonValue.Create(value));
                 }
             }
         }
 
-        return ReceiptAsync(arguments, cancellationToken);
+        await client.InvokeAsync(
+            "smartshare.midrop.createSendTask",
+            new JsonObject
+            {
+                ["deviceId"] = deviceId,
+                ["files"] = files,
+                ["selectedParentDir"] = string.Empty,
+                ["type"] = 0,
+            },
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return Receipt();
     }
 
-    private Task<JsonNode?> CancelAsync(JsonObject? parameters, CancellationToken cancellationToken)
+    private async Task<JsonNode?> CancelAsync(JsonObject? parameters, CancellationToken cancellationToken)
     {
-        var deviceId = Text(parameters?["deviceId"]);
+        var deviceId = Text(parameters?["deviceId"]) ?? string.Empty;
         var taskId = Text(parameters?["taskId"]) ?? Text(parameters?["operationId"]);
 
-        var arguments = new List<string> { "smartshare", "midrop", "task", "cancel", "--device-id", deviceId ?? string.Empty };
-        if (int.TryParse(taskId, out var parsed))
+        var request = new JsonObject
         {
-            arguments.Add("--task-id");
-            arguments.Add(parsed.ToString(CultureInfo.InvariantCulture));
+            ["deviceId"] = deviceId,
+            ["allTask"] = string.IsNullOrWhiteSpace(taskId),
+        };
+        if (int.TryParse(taskId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+        {
+            request["taskId"] = parsed;
         }
 
-        return ReceiptAsync(arguments, cancellationToken);
+        await client.InvokeAsync("smartshare.midrop.cancelTask", request, null, cancellationToken)
+            .ConfigureAwait(false);
+        return Receipt();
     }
 
-    private Task<JsonNode?> OpenSharedDesktopAsync(JsonObject? parameters, CancellationToken cancellationToken)
+    private async Task<JsonNode?> OpenSharedDesktopAsync(
+        JsonObject? parameters,
+        CancellationToken cancellationToken)
     {
         var deviceId = Text(parameters?["deviceId"]);
         if (string.IsNullOrWhiteSpace(deviceId))
@@ -466,19 +293,20 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
             throw new InterconnectException(InterconnectErrors.InvalidParams, "openSharedDesktop 需要 deviceId");
         }
 
-        return ReceiptAsync(
-            ["smartshare", "desktop", "open", "--device-id", deviceId, "--source", "0"],
-            cancellationToken);
+        await client.InvokeAsync(
+            "smartshare.desktop.open",
+            new JsonObject { ["deviceId"] = deviceId, ["source"] = 0 },
+            null,
+            cancellationToken).ConfigureAwait(false);
+        return Receipt();
     }
 
     private async Task<JsonNode?> FeatureSettingsAsync(CancellationToken cancellationToken)
     {
-        var notification = await runner.InvokeAsync(
-            ["smartshare", "settings", "interconnect", "notification-flow", "get"], cancellationToken)
-            .ConfigureAwait(false);
-        var remoteFile = await runner.InvokeAsync(
-            ["smartshare", "settings", "interconnect", "remote-file-management", "get"], cancellationToken)
-            .ConfigureAwait(false);
+        var notification = await client.InvokeAsync(
+            "smartshare.appSetting.getShowNotification", null, null, cancellationToken).ConfigureAwait(false);
+        var remoteFile = await client.InvokeAsync(
+            "smartshare.appSetting.getRemoteFileManagement", null, null, cancellationToken).ConfigureAwait(false);
 
         return new JsonObject
         {
@@ -495,14 +323,18 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
         switch (key)
         {
             case "notificationFlowEnabled":
-                await runner.InvokeAsync(
-                    ["smartshare", "settings", "interconnect", "notification-flow", "set", "--show",
-                        value ? "true" : "false"], cancellationToken).ConfigureAwait(false);
+                await client.InvokeAsync(
+                    "smartshare.appSetting.setShowNotification",
+                    new JsonObject { ["show"] = value },
+                    null,
+                    cancellationToken).ConfigureAwait(false);
                 break;
             case "remoteFileManagementEnabled":
-                await runner.InvokeAsync(
-                    ["smartshare", "settings", "interconnect", "remote-file-management", "set", "--enabled",
-                        value ? "true" : "false"], cancellationToken).ConfigureAwait(false);
+                await client.InvokeAsync(
+                    "smartshare.appSetting.setRemoteFileManagement",
+                    new JsonObject { ["enabled"] = value },
+                    null,
+                    cancellationToken).ConfigureAwait(false);
                 break;
             default:
                 throw new InterconnectException(
@@ -512,18 +344,8 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
         return new JsonObject { ["accepted"] = true, ["key"] = key, ["value"] = value };
     }
 
-    private async Task<JsonNode?> ReceiptAsync(
-        IReadOnlyList<string> arguments,
-        CancellationToken cancellationToken)
-    {
-        await runner.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
-        return new JsonObject
-        {
-            ["accepted"] = true,
-            ["operationId"] = null,
-            ["reason"] = null,
-        };
-    }
+    private static JsonObject Receipt()
+        => new() { ["accepted"] = true, ["operationId"] = null, ["reason"] = null };
 
     /// <summary>XPM 的 uint32 设备号 → 8 位大写十六进制（<c>D367017C</c>），与桌面端 id 同形。</summary>
     public static string? UInt32ToHex(JsonNode? node)
@@ -544,7 +366,7 @@ public sealed class XpmInterconnectCaller(XpmCliRunner runner) : IInterconnectCa
         }
     }
 
-    /// <summary>xpmcli 的事件名 → HC 传输状态词。</summary>
+    /// <summary>原生事件名 → HC 传输状态词。</summary>
     public static string MapStatus(string? eventName) => eventName switch
     {
         null or "" => "running",

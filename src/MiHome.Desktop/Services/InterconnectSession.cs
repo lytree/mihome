@@ -20,6 +20,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     private NativeInterconnectHost? _host;
     private InterconnectHeartbeat? _heartbeat;
     private XpmEventPoller? _xpmPoller;
+    private XpmSmartShareClient? _xpmClient;
     private bool _disposed;
     private bool _startupFirewallChecked;
 
@@ -212,31 +213,31 @@ public sealed class InterconnectSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// 优先尝试 XPM 后端：直接用随小米电脑管家安装的 <c>xpmcli.exe</c>。
+    /// 优先尝试 XPM 后端：直接连小米电脑管家 SmartShare 宿主的 Thrift 管道
+    /// （<c>MiSmartShareHost.exe</c>，不经 <c>xpmcli.exe</c> 子进程）。
     /// <para>
-    /// 没有安装、命令服务不可用或平台状态取不到时返回 <c>false</c>，由调用方回落 HyperConnect。
+    /// 没有安装或宿主管道不可用时返回 <c>false</c>，由调用方回落 HyperConnect。
     /// </para>
     /// </summary>
     private async Task<bool> TryStartXpmAsync(CancellationToken cancellationToken)
     {
-        var location = XpmCliLocator.Locate();
+        var location = XpmHostLocator.Locate();
         if (location is null)
         {
-            AppLog.Write("XPM 后端：未找到 xpmcli.exe（未安装小米电脑管家），回落 HyperConnect");
+            AppLog.Write("XPM 后端：未找到 MiSmartShareHost.exe（未安装小米电脑管家），回落 HyperConnect");
             return false;
         }
 
-        var runner = new XpmCliRunner(location.Path, AppLog.Write);
-        var caller = new XpmInterconnectCaller(runner);
+        var xpm = new XpmSmartShareClient(location.Path, AppLog.Write);
+        var caller = new XpmInterconnectCaller(xpm);
         var client = new InterconnectClient(caller);
         AttachClient(client);
 
         var devices = 0;
         try
         {
-            // 平台状态是本端合成的（不产生 CLI 调用），必须再用一次真实只读命令确认命令服务可用。
-            // 启动瞬间主客户端的命令服务可能还没注册（CLIENT_COMMAND_SERVER_UNAVAILABLE），
-            // 这种「还没准备好」只重试、不回落——回落 HC 只会让界面彻底没数据。
+            // 平台状态是本端合成的（不产生 RPC），必须再用一次真实只读调用确认宿主可用。
+            // 宿主刚拉起时管道可能还没 listening，这种「还没准备好」只重试、不回落。
             for (var attempt = 1; attempt <= 4; attempt++)
             {
                 try
@@ -247,7 +248,7 @@ public sealed class InterconnectSession : IAsyncDisposable
                 catch (InterconnectException ex) when (
                     ex.Code == InterconnectErrors.NativeHostNotReady && attempt < 4)
                 {
-                    AppLog.Write($"XPM 命令服务尚未就绪（第 {attempt} 次），1 秒后重试");
+                    AppLog.Write($"XPM 宿主管道尚未就绪（第 {attempt} 次），1 秒后重试");
                     await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -260,10 +261,12 @@ public sealed class InterconnectSession : IAsyncDisposable
             or OperationCanceledException or InvalidOperationException)
         {
             AppLog.Warn($"XPM 后端不可用（{ex.Message}），回落 HyperConnect");
+            await xpm.DisposeAsync().ConfigureAwait(false);
             return false;
         }
 
-        // xpmcli 的事件订阅不可用，用轮询合成 HC 事件名，上层解码逻辑保持不变。
+        // 宿主的事件回调需要自建回调管道；XPM 后端统一用轮询合成 HC 事件名，
+        // 上层解码逻辑保持不变。
         var poller = new XpmEventPoller(
             token => caller.CallAsync(InterconnectMethods.ListDevices, null, null, token),
             token => caller.CallAsync(InterconnectMethods.GetFileTransferStatus, null, null, token),
@@ -272,20 +275,11 @@ public sealed class InterconnectSession : IAsyncDisposable
         poller.Start();
 
         _xpmPoller = poller;
+        _xpmClient = xpm;
         Client = client;
         Backend = InterconnectBackend.Xpm;
         LastError = null;
-
-        // 实测：主客户端不在时命令回 code:0 但没有任何效果，必须显式告诉用户。
-        var clientRunning = XpmCliRunner.IsClientRunning();
-        StatusText = clientRunning
-            ? "已连接小米电脑管家（XPM 后端）"
-            : "已连接小米电脑管家命令服务，但主程序未运行：妙享桌面 / 互传不会生效";
-        if (!clientRunning)
-        {
-            LastError = "需要启动小米电脑管家主程序";
-            AppLog.Warn("XPM 后端：XiaomiPCManager.exe 未运行，妙享桌面与互传请求会被受理但不产生效果");
-        }
+        StatusText = "已连接小米电脑管家（XPM 后端）";
 
         // XPM 后端不需要 HC 的入站防火墙放行，接收方向由管家自己处理。
         InboundFirewall = InboundFirewallStatus.Unknown("XPM 后端由小米电脑管家处理接收");
@@ -469,6 +463,13 @@ public sealed class InterconnectSession : IAsyncDisposable
         if (heartbeat is not null)
         {
             await heartbeat.DisposeAsync().ConfigureAwait(false);
+        }
+
+        var xpm = _xpmClient;
+        _xpmClient = null;
+        if (xpm is not null)
+        {
+            await xpm.DisposeAsync().ConfigureAwait(false);
         }
 
         var host = _host;
