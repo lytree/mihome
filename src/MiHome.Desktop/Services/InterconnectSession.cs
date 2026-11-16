@@ -67,6 +67,12 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     public event Action<SharedDesktopStatus>? SharedDesktopStatusChanged;
 
+    /// <summary>响铃查找状态变化。</summary>
+    public event Action<RingStatus>? RingStatusChanged;
+
+    /// <summary>设备电量变化。</summary>
+    public event Action<DeviceBattery>? DeviceBatteryChanged;
+
     public event Action<RecentAppsChange>? RecentAppsChanged;
 
     public event Action<AddDeviceQrStatus>? AddDeviceQrStatusChanged;
@@ -293,6 +299,8 @@ public sealed class InterconnectSession : IAsyncDisposable
         };
         client.HotspotConfirmRequired += hotspot => HotspotConfirmRequired?.Invoke(hotspot);
         client.SharedDesktopStatusChanged += status => SharedDesktopStatusChanged?.Invoke(status);
+        client.RingStatusChanged += status => RingStatusChanged?.Invoke(status);
+        client.DeviceBatteryChanged += battery => DeviceBatteryChanged?.Invoke(battery);
         client.RecentAppsChanged += change => RecentAppsChanged?.Invoke(change);
         client.AddDeviceQrStatusChanged += status => AddDeviceQrStatusChanged?.Invoke(status);
         client.NativeErrorReceived += error => NativeErrorReceived?.Invoke(error);

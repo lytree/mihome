@@ -19,4 +19,8 @@ public sealed partial class DevicePanelControl : UserControl
     /// <summary>选择文件并发送到当前设备（原「文件互传」页入口，收进概览）。</summary>
     private void OnSendFilesClick(object sender, RoutedEventArgs e)
         => _ = FileSendPicker.PickAndSendAsync(DataContext as ViewModels.DevicesViewModel);
+
+    /// <summary>响铃查找 / 停止响铃。</summary>
+    private void OnRingClick(object sender, RoutedEventArgs e)
+        => (DataContext as ViewModels.DevicesViewModel)?.RingCommand.Execute(null);
 }

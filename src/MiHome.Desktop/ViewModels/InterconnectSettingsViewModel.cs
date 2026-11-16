@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
@@ -21,6 +22,8 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     private string _receiveDirectoryText = "尚未读取";
     private string _downloadDirectoryText = "尚未读取";
     private string _featureSettingsStatus = "尚未读取功能设置";
+    private bool _sharedDesktopTaskbarEntryEnabled;
+    private bool _applyingFeatureSettings;
 
     public InterconnectSettingsViewModel()
     {
@@ -116,6 +119,24 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     /// <summary>打开接收目录（宿主给的路径，不自己拼）。</summary>
     public ICommand OpenReceiveFolderCommand { get; }
 
+    /// <summary>
+    /// 妙享桌面：投屏时是否在任务栏显示入口（XPM <c>desktop.get/setTaskbarSwitch</c>）。
+    /// 读取时只回填，不触发写回；用户拨动才下发。
+    /// </summary>
+    public bool SharedDesktopTaskbarEntryEnabled
+    {
+        get => _sharedDesktopTaskbarEntryEnabled;
+        set
+        {
+            if (!SetProperty(ref _sharedDesktopTaskbarEntryEnabled, value) || _applyingFeatureSettings)
+            {
+                return;
+            }
+
+            _ = SaveSharedDesktopTaskbarEntryAsync(value);
+        }
+    }
+
     public string StatusMessage
     {
         get => _statusMessage;
@@ -179,12 +200,59 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
     private void ApplyFeatureSettings(FeatureSettings settings)
     {
-        ReceiveDirectoryText = string.IsNullOrWhiteSpace(settings.FileTransferSaveDirectory)
-            ? "宿主未配置"
-            : settings.FileTransferSaveDirectory;
-        DownloadDirectoryText = string.IsNullOrWhiteSpace(settings.DownloadPath)
-            ? "宿主未配置"
-            : settings.DownloadPath;
+        _applyingFeatureSettings = true;
+        try
+        {
+            ReceiveDirectoryText = string.IsNullOrWhiteSpace(settings.FileTransferSaveDirectory)
+                ? "宿主未配置"
+                : settings.FileTransferSaveDirectory;
+            DownloadDirectoryText = string.IsNullOrWhiteSpace(settings.DownloadPath)
+                ? "宿主未配置"
+                : settings.DownloadPath;
+            SharedDesktopTaskbarEntryEnabled = settings.SharedDesktopTaskbarEntryEnabled;
+        }
+        finally
+        {
+            _applyingFeatureSettings = false;
+        }
+    }
+
+    private async Task SaveSharedDesktopTaskbarEntryAsync(bool enabled)
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected)
+        {
+            FeatureSettingsStatus = "未连接互联服务，妙享桌面设置不可用";
+            return;
+        }
+
+        try
+        {
+            var receipt = await client.SetFeatureSettingAsync(
+                "sharedDesktopTaskbarEntryEnabled",
+                JsonValue.Create(enabled)).ConfigureAwait(true);
+            if (receipt.Accepted)
+            {
+                FeatureSettingsStatus = $"妙享桌面任务栏入口已{(enabled ? "开启" : "关闭")}";
+            }
+            else
+            {
+                FeatureSettingsStatus = $"保存失败：{receipt.Reason ?? "原生未受理"}";
+                _applyingFeatureSettings = true;
+                try
+                {
+                    SharedDesktopTaskbarEntryEnabled = !enabled;
+                }
+                finally
+                {
+                    _applyingFeatureSettings = false;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            FeatureSettingsStatus = $"保存失败：{ex.Message}";
+        }
     }
 
     private void OpenReceiveFolder()

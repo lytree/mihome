@@ -81,6 +81,16 @@
             </StackPanel>
         </Border>
 
+        <!-- 妙享桌面 -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel Spacing="8">
+                <TextBlock Style="{StaticResource CaptionStyle}" Text="妙享桌面" />
+                <ToggleSwitch
+                    Header="投屏时在任务栏显示入口"
+                    IsOn="{x:Bind ViewModel.SharedDesktopTaskbarEntryEnabled, Mode=TwoWay}" />
+            </StackPanel>
+        </Border>
+
         <!-- 诊断信息 -->
         <Border Style="{StaticResource CardBorderStyle}">
             <StackPanel Spacing="8">

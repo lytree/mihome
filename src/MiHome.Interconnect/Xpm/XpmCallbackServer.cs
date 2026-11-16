@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -32,6 +33,8 @@ public sealed class XpmCallbackServer : IAsyncDisposable
         "smartshare.devicepin.event.*",
         "smartshare.midrop.event.*",
         "smartshare.desktop.event.*",
+        "smartshare.deviceRing.event.*",
+        "smartshare.deviceInfo.event.*",
         "smartshare.relayBox.event.*",
         "smartshare.miAccount.event.*",
         "smartshare.appSetting.event.*",
@@ -396,6 +399,31 @@ public sealed class XpmCallbackServer : IAsyncDisposable
                         Bool(parameters?["enabled"]) || Bool(parameters?["on"]),
                 });
 
+            case "smartshare.deviceRing.event.updateDeviceRingStatus":
+                return (InterconnectEvents.RingStatusChanged, new JsonObject
+                {
+                    ["deviceId"] = Text(parameters?["deviceId"]) ?? string.Empty,
+                    ["status"] = RingState(Int(parameters?["status"])),
+                });
+
+            case "smartshare.deviceRing.event.deviceRingError":
+                return (InterconnectEvents.RingStatusChanged, new JsonObject
+                {
+                    ["deviceId"] = Text(parameters?["deviceId"]) ?? string.Empty,
+                    ["status"] = "failed",
+                    // 宿主给的是错误码（int），不是文案。
+                    ["error"] = (Int(parameters?["error"] ?? parameters?["status"]) ?? -1).ToString(
+                        CultureInfo.InvariantCulture),
+                });
+
+            case "smartshare.deviceInfo.event.phoneBatteryLevelResult":
+                return (InterconnectEvents.DeviceBatteryChanged, new JsonObject
+                {
+                    ["deviceId"] = Text(parameters?["idhash"] ?? parameters?["deviceId"]) ?? string.Empty,
+                    ["batteryLevel"] = Int(parameters?["batteryLevel"]),
+                    ["charging"] = Int(parameters?["powerStatus"]) is > 0,
+                });
+
             case "smartshare.miAccount.event.loginSuccess":
                 return (InterconnectEvents.AccountChanged, new JsonObject
                 {
@@ -422,6 +450,16 @@ public sealed class XpmCallbackServer : IAsyncDisposable
     private static bool IsDeviceTopologyEvent(string method)
         => method.StartsWith("smartshare.connection.event.", StringComparison.Ordinal)
             || method.StartsWith("smartshare.devicepin.event.", StringComparison.Ordinal);
+
+    /// <summary><c>DeviceRingRuntimeState</c>（1 idle / 2 sendingRing / 3 ringing / 4 sendingStop）→ HC 状态词。</summary>
+    internal static string RingState(int? state) => state switch
+    {
+        1 => "idle",
+        2 => "sendingRing",
+        3 => "ringing",
+        4 => "sendingStop",
+        _ => "unknown",
+    };
 
     private static (string Topic, JsonNode? Payload)? Progress(
         string? taskId,

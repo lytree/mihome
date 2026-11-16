@@ -65,6 +65,12 @@ public static class InterconnectMethods
     public const string GetNetworkStatus = "interconnect.getNetworkStatus";
     public const string GetHotspotAutoConnectEligibility = "interconnect.getHotspotAutoConnectEligibility";
 
+    /// <summary>
+    /// 设备电量（XPM 扩展方法）：宿主用 <c>smartshare.deviceInfo.getDeviceBatteryLevel</c> 异步回
+    /// <c>interconnect.deviceBatteryChanged</c> 事件，HC 原生方法面里没有这一项。
+    /// </summary>
+    public const string GetDeviceBatteryLevel = "interconnect.getDeviceBatteryLevel";
+
     // command
     public const string SyncAccount = "interconnect.syncAccount";
     public const string Login = "interconnect.login";
@@ -83,6 +89,8 @@ public static class InterconnectMethods
     public const string RespondToTransfer = "interconnect.respondToTransfer";
     public const string RespondToHotspotConfirm = "interconnect.respondToHotspotConfirm";
     public const string CancelReceiveTransfer = "interconnect.cancelReceiveTransfer";
+    public const string RingDevice = "interconnect.ringDevice";
+    public const string StopRing = "interconnect.stopRing";
     public const string OpenSharedDesktop = "interconnect.openSharedDesktop";
     public const string ActivateSharedDesktop = "interconnect.activateSharedDesktop";
     public const string DisconnectSharedDesktop = "interconnect.disconnectSharedDesktop";
@@ -111,7 +119,7 @@ public static class InterconnectMethods
         Hello, Ping, GetPlatformStatus, GetAccountStatus, ListDevices, GetFileTransferStatus,
         GetSharedDesktopStatus, GetSharedDesktopFocus, CheckEnv, GetLocationAuthorizationStatus,
         GetPrivateNetworkStatus, GetRecentApps, CheckAppIsValid, GetFeatureSettings,
-        GetNetworkStatus, GetHotspotAutoConnectEligibility,
+        GetNetworkStatus, GetHotspotAutoConnectEligibility, GetDeviceBatteryLevel,
     };
 
     private static readonly HashSet<string> TaskMethods = new(StringComparer.Ordinal)
@@ -200,4 +208,7 @@ public static class InterconnectEvents
     public const string NotifyClose = "interconnect.notify.close";
     public const string DeviceImagesChanged = "deviceImagesChanged";
     public const string RemoteScreenAccessDisabled = "system.remoteScreenAccessDisabled";
+
+    /// <summary>设备电量变化（XPM 扩展事件，载荷 <c>{deviceId,batteryLevel,charging}</c>）。</summary>
+    public const string DeviceBatteryChanged = "interconnect.deviceBatteryChanged";
 }

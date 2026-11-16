@@ -24,6 +24,10 @@ public sealed class DevicesViewModel : ObservableObject
     /// <summary>本机隐藏的设备（扫码重新添加后恢复）。</summary>
     private readonly HashSet<string> _hiddenDeviceIds = new(StringComparer.Ordinal);
 
+    /// <summary>设备电量缓存（idhash → 电量）：设备列表与 <c>deviceBatteryChanged</c> 共用。</summary>
+    private readonly Dictionary<string, DeviceBattery> _batteries = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool _isRinging;
     private InterconnectDevice? _selectedDevice;
     private string _statusMessage = "正在加载设备…";
     private bool _isBusy;
@@ -48,12 +52,15 @@ public sealed class DevicesViewModel : ObservableObject
         _hc.StateChanged += OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged += OnAddDeviceQrStatus;
         _hc.TransferProgressReceived += OnTransferProgress;
+        _hc.RingStatusChanged += OnRingStatusChanged;
+        _hc.DeviceBatteryChanged += OnDeviceBatteryChanged;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
         SwitchCommand = TrackAsync(PinAsync, () => HasSelectedDevice && !IsBusy, ShowError);
         RemoveCommand = TrackAsync(RemoveAsync, () => HasSelectedDevice && !IsBusy, ShowError);
         AddDeviceCommand = TrackAsync(AddDeviceAsync, () => !IsBusy, ShowError);
         CancelAddDeviceCommand = TrackAsync(CancelAddDeviceAsync, () => IsQrActive, ShowError);
+        RingCommand = TrackAsync(ToggleRingAsync, () => CanRing && !IsBusy, ShowError);
     }
 
     public ObservableCollection<InterconnectDevice> Devices { get; }
@@ -135,6 +142,36 @@ public sealed class DevicesViewModel : ObservableObject
     public bool CanRemoveDevice =>
         _hc.Client?.IsHostImplemented(InterconnectMethods.RemoveDevice) == true;
 
+    /// <summary>当前设备能否响铃（在线 + 能力位 <c>ring</c> + 宿主实现了 <c>ringDevice</c>）。</summary>
+    public bool CanRing => _hc.IsConnected &&
+        SelectedDevice is { IsOnline: true } device &&
+        device.Capabilities.Ring &&
+        _hc.Client?.IsHostImplemented(InterconnectMethods.RingDevice) == true;
+
+    /// <summary>是否正在响铃（由 <c>ringStatusChanged</c> 收敛，不用请求值猜测）。</summary>
+    public bool IsRinging
+    {
+        get => _isRinging;
+        private set
+        {
+            if (SetProperty(ref _isRinging, value))
+            {
+                OnPropertyChanged(nameof(RingActionText));
+            }
+        }
+    }
+
+    /// <summary>响铃按钮文案：响铃中变成「停止响铃」。</summary>
+    public string RingActionText => IsRinging ? "停止响铃" : "响铃查找";
+
+    /// <summary>当前设备的电量文案（未知时为空串）。</summary>
+    public string BatteryStatusText => SelectedDevice is not null
+        && _batteries.TryGetValue(SelectedDevice.Id, out var battery)
+            ? battery.Text
+            : string.Empty;
+
+    public bool HasBattery => BatteryStatusText.Length > 0;
+
     /// <summary>最近一次发送的状态文案（卡片内联显示）。</summary>
     public string TransferStatusText
     {
@@ -187,6 +224,10 @@ public sealed class DevicesViewModel : ObservableObject
                 OnPropertyChanged(nameof(ShowPadHero));
                 OnPropertyChanged(nameof(ShowEmptyState));
                 OnPropertyChanged(nameof(CanSendFiles));
+                OnPropertyChanged(nameof(CanRing));
+                OnPropertyChanged(nameof(BatteryStatusText));
+                OnPropertyChanged(nameof(HasBattery));
+                IsRinging = false;
                 RefreshFeatures();
                 // 传输状态是「按设备」的，换设备后不沿用上一台的结果
                 TransferStatusText = string.Empty;
@@ -210,6 +251,8 @@ public sealed class DevicesViewModel : ObservableObject
                     {
                         Transfers.SelectedDevice = transferable;
                     }
+
+                    _ = RefreshBatteryAsync(value);
                 }
             }
         }
@@ -217,7 +260,8 @@ public sealed class DevicesViewModel : ObservableObject
 
     public string SelectedDeviceSummary => SelectedDevice is null
         ? "未选择设备"
-        : $"{SelectedDevice.DisplayName} · {DeviceKindText} · {(SelectedDevice.IsOnline ? "在线" : "离线")}";
+        : $"{SelectedDevice.DisplayName} · {DeviceKindText} · {(SelectedDevice.IsOnline ? "在线" : "离线")}"
+            + (HasBattery ? $" · {BatteryStatusText}" : string.Empty);
 
     public string StatusMessage
     {
@@ -259,6 +303,9 @@ public sealed class DevicesViewModel : ObservableObject
 
     public ICommand CancelAddDeviceCommand { get; }
 
+    /// <summary>响铃 / 停止响铃（XPM <c>deviceRing.*</c>）。</summary>
+    public ICommand RingCommand { get; }
+
     /// <summary>页面卸载时解绑事件（页面每次导航都会新建）。</summary>
     public void Detach()
     {
@@ -266,6 +313,8 @@ public sealed class DevicesViewModel : ObservableObject
         _hc.StateChanged -= OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged -= OnAddDeviceQrStatus;
         _hc.TransferProgressReceived -= OnTransferProgress;
+        _hc.RingStatusChanged -= OnRingStatusChanged;
+        _hc.DeviceBatteryChanged -= OnDeviceBatteryChanged;
     }
 
     private void OnSessionStateChanged()
@@ -275,6 +324,7 @@ public sealed class DevicesViewModel : ObservableObject
             OnPropertyChanged(nameof(CanSendFiles));
             OnPropertyChanged(nameof(CanAddDeviceQr));
             OnPropertyChanged(nameof(CanRemoveDevice));
+            OnPropertyChanged(nameof(CanRing));
 
             if (!_hc.IsConnected)
             {
@@ -627,6 +677,16 @@ public sealed class DevicesViewModel : ObservableObject
         Devices.Clear();
         foreach (var device in devices)
         {
+            if (device.BatteryLevel is not null)
+            {
+                _batteries[device.Id] = new DeviceBattery
+                {
+                    DeviceId = device.Id,
+                    Level = device.BatteryLevel,
+                    Charging = device.Charging,
+                };
+            }
+
             if (!_hiddenDeviceIds.Contains(device.Id))
             {
                 Devices.Add(device);
@@ -767,6 +827,96 @@ public sealed class DevicesViewModel : ObservableObject
                 ? $"{progress.TitleText}（{TransferStatusWord(progress.Status)}）"
                 : $"{progress.TitleText}（{TransferStatusWord(progress.Status)}：{reason}）";
         });
+
+    /// <summary>响铃查找：首次点击让设备响铃，响铃中再点击停止。</summary>
+    private async Task ToggleRingAsync()
+    {
+        var client = _hc.Client;
+        var device = SelectedDevice;
+        if (client is null || device is null)
+        {
+            return;
+        }
+
+        var stop = IsRinging;
+        try
+        {
+            var receipt = stop
+                ? await client.StopRingAsync(device.Id).ConfigureAwait(true)
+                : await client.RingDeviceAsync(device.Id).ConfigureAwait(true);
+            if (!receipt.Accepted)
+            {
+                StatusMessage = $"响铃未受理：{DescribeTransferReject(receipt.Reason)}";
+                return;
+            }
+
+            IsRinging = !stop;
+            StatusMessage = stop
+                ? $"已停止响铃：{device.DisplayName}"
+                : $"正在让 {device.DisplayName} 响铃";
+        }
+        catch (Exception ex) when (ex is InterconnectException or TimeoutException)
+        {
+            StatusMessage = $"响铃失败：{ex.Message}";
+            AppLog.Error("响铃请求失败", ex);
+        }
+    }
+
+    private void OnRingStatusChanged(RingStatus status) => AppServices.Post(() =>
+    {
+        var device = SelectedDevice;
+        if (device is null || !DeviceIdCodec.AreEquivalent(status.DeviceId, device.Id))
+        {
+            return;
+        }
+
+        IsRinging = status.IsRinging;
+        if (status.Status == "failed")
+        {
+            StatusMessage = string.IsNullOrWhiteSpace(status.Error)
+                ? $"响铃失败：{device.DisplayName}"
+                : $"响铃失败：{status.Error}";
+        }
+    });
+
+    /// <summary>向宿主要一次电量；宿主没实现该方法时静默跳过（列表里的电量仍然可用）。</summary>
+    private async Task RefreshBatteryAsync(InterconnectDevice device)
+    {
+        var client = _hc.Client;
+        if (client is null || !device.IsOnline)
+        {
+            return;
+        }
+
+        try
+        {
+            var battery = await client.GetDeviceBatteryAsync(device.Id).ConfigureAwait(true);
+            if (battery?.Level is not null)
+            {
+                ApplyBattery(battery);
+            }
+        }
+        catch (Exception ex) when (ex is InterconnectException or TimeoutException)
+        {
+        }
+    }
+
+    private void OnDeviceBatteryChanged(DeviceBattery battery)
+        => AppServices.Post(() => ApplyBattery(battery));
+
+    private void ApplyBattery(DeviceBattery battery)
+    {
+        _batteries[battery.DeviceId] = battery;
+        var device = SelectedDevice;
+        if (device is null || !DeviceIdCodec.AreEquivalent(battery.DeviceId, device.Id))
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(BatteryStatusText));
+        OnPropertyChanged(nameof(HasBattery));
+        OnPropertyChanged(nameof(SelectedDeviceSummary));
+    }
 
     private static string TransferStatusWord(string? status) => status?.ToLowerInvariant() switch
     {

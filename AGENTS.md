@@ -119,10 +119,12 @@
   - XPM 的真实方法面（6.0.0.39 逐条实测，方法名就叫 `smartshare.xxx`）：
     设备列表 / 连接 `deviceCenter.getDeviceList`、`connection.connect/disconnectDevice{idhash}`、
     置顶 `devicepin.getDevicePinned/setDevicePinned`、
+    响铃与电量 `deviceRing.startRingingDevice` / `stopRingingDevice`、`deviceInfo.getDeviceBatteryLevel`
+    （电量也经 `deviceInfo.event.phoneBatteryLevelResult` 异步回来）、
     互传 `midrop.getCachedDeviceList` / `createSendTask` / `cancelTask` / `cancelAllTaskOfAllDevice` /
     `task.status.get` / `task.progress.get` / `receiveTask` / `rejectTask` / `getDeviceDiscoveryStatus` /
     `switchDeviceDiscoveryStatus` / `get/setDownloadFolder`、
-    妙享桌面 `desktop.open` / `close` / `isDeviceScreenShare` / `setTrackParameter`、
+    妙享桌面 `desktop.open` / `close` / `isDeviceScreenShare` / `setTrackParameter` / `get/setTaskbarSwitch`、
     跨设备剪贴板 `relayBox.clipboardSync.get/setSwitch` / `get/setTrayIconVisible` / `getShortcutKey`、
     开关 `appSetting.get/setShowNotification` / `get/setRemoteFileManagement`。
     **未实现**（调用回 `-32601 method not found`）：`midrop.users.list`、`settings.*`（`relayBox.*` 之外的开关）、

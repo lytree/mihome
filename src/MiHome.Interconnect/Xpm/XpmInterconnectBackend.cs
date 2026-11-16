@@ -37,6 +37,11 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     private const string TaskProgressGet = "smartshare.midrop.task.progress.get";
     private const string DiscoveryStatus = "smartshare.midrop.getDeviceDiscoveryStatus";
     private const string SwitchDiscoveryStatus = "smartshare.midrop.switchDeviceDiscoveryStatus";
+    private const string StartRinging = "smartshare.deviceRing.startRingingDevice";
+    private const string StopRinging = "smartshare.deviceRing.stopRingingDevice";
+    private const string DeviceBatteryLevel = "smartshare.deviceInfo.getDeviceBatteryLevel";
+    private const string TaskbarSwitchGet = "smartshare.desktop.getTaskbarSwitch";
+    private const string TaskbarSwitchSet = "smartshare.desktop.setTaskbarSwitch";
 
     /// <summary>1 TB：超过这个量级的「总大小」一定是未初始化值，不采信。</summary>
     private const long PlausibleSizeLimit = 1_099_511_627_776L;
@@ -69,6 +74,9 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         InterconnectMethods.RespondToTransfer,
         InterconnectMethods.CancelReceiveTransfer,
         InterconnectMethods.RefreshFileTransferDiscovery,
+        InterconnectMethods.RingDevice,
+        InterconnectMethods.StopRing,
+        InterconnectMethods.GetDeviceBatteryLevel,
         InterconnectMethods.OpenSharedDesktop,
         InterconnectMethods.GetSharedDesktopStatus,
         InterconnectMethods.DisconnectSharedDesktop,
@@ -101,6 +109,12 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
             InterconnectMethods.CancelReceiveTransfer => await RespondAsync(
                 WithAccept(parameters, accept: false), cancellationToken).ConfigureAwait(false),
             InterconnectMethods.RefreshFileTransferDiscovery => await RefreshDiscoveryAsync(cancellationToken)
+                .ConfigureAwait(false),
+            InterconnectMethods.RingDevice => await RingAsync(parameters, ring: true, cancellationToken)
+                .ConfigureAwait(false),
+            InterconnectMethods.StopRing => await RingAsync(parameters, ring: false, cancellationToken)
+                .ConfigureAwait(false),
+            InterconnectMethods.GetDeviceBatteryLevel => await DeviceBatteryAsync(parameters, cancellationToken)
                 .ConfigureAwait(false),
             InterconnectMethods.OpenSharedDesktop => await OpenSharedDesktopAsync(parameters, cancellationToken)
                 .ConfigureAwait(false),
@@ -237,6 +251,10 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
                 ["sameAccount"] = sameAccount,
                 ["modelCode"] = Text(item?["modelCode"]) ?? string.Empty,
                 ["type"] = DeviceTypeText(item?["deviceType"]),
+                // 电量只在设备列表带回来时才有；powerStatus 非 0 表示充电中。
+                ["batteryLevel"] = PlausibleBattery(item?["batteryLevel"] ?? item?["battery_level"]),
+                ["charging"] = Bool(item?["isCharging"]) || Bool(item?["charging"])
+                    || Int(item?["powerStatus"]) is > 0,
                 ["selected"] = selectedId is not null
                     && string.Equals(selectedId, id, StringComparison.OrdinalIgnoreCase),
                 ["capabilities"] = new JsonObject
@@ -688,6 +706,59 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         return new JsonObject { ["accepted"] = true, ["operationId"] = null, ["reason"] = null };
     }
 
+    /// <summary>响铃查找：宿主 <c>deviceRing.startRingingDevice</c> / <c>stopRingingDevice</c>（载荷 <c>{deviceId}</c>）。</summary>
+    private async Task<JsonNode?> RingAsync(
+        JsonObject? parameters,
+        bool ring,
+        CancellationToken cancellationToken)
+    {
+        var deviceId = DeviceIdCodec.ForNative(Text(parameters?["deviceId"]));
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            throw new InterconnectException(
+                InterconnectErrors.InvalidParams,
+                $"{(ring ? "ringDevice" : "stopRing")} 需要 deviceId");
+        }
+
+        await client.InvokeAsync(
+            ring ? StartRinging : StopRinging,
+            new JsonObject { ["deviceId"] = deviceId },
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return Receipt();
+    }
+
+    /// <summary>
+    /// 设备电量：宿主 <c>deviceInfo.getDeviceBatteryLevel{deviceId}</c>。电量也可能只经
+    /// <c>deviceInfo.event.phoneBatteryLevelResult</c> 异步回来，这里能取到多少就透传多少。
+    /// </summary>
+    private async Task<JsonNode?> DeviceBatteryAsync(
+        JsonObject? parameters,
+        CancellationToken cancellationToken)
+    {
+        var deviceId = DeviceIdCodec.ForNative(Text(parameters?["deviceId"]));
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            throw new InterconnectException(
+                InterconnectErrors.InvalidParams, "getDeviceBatteryLevel 需要 deviceId");
+        }
+
+        var data = await client.InvokeAsync(
+            DeviceBatteryLevel,
+            new JsonObject { ["deviceId"] = deviceId },
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return new JsonObject
+        {
+            ["deviceId"] = Text(data?["idhash"]) ?? deviceId,
+            ["batteryLevel"] = PlausibleBattery(data?["batteryLevel"] ?? data?["battery"] ?? data?["level"]),
+            ["charging"] = Bool(data?["isCharging"]) || Bool(data?["charging"])
+                || Int(data?["powerStatus"]) is > 0,
+        };
+    }
+
     private async Task<JsonNode?> OpenSharedDesktopAsync(
         JsonObject? parameters,
         CancellationToken cancellationToken)
@@ -776,6 +847,18 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         {
         }
 
+        // 妙享桌面：投屏时是否在任务栏显示入口。
+        try
+        {
+            var taskbar = await client.InvokeAsync(TaskbarSwitchGet, null, null, cancellationToken)
+                .ConfigureAwait(false);
+            result["sharedDesktopTaskbarEntryEnabled"] =
+                Bool(taskbar?["on"]) || Bool(taskbar?["enabled"]) || Bool(taskbar?["visible"]);
+        }
+        catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
+        {
+        }
+
         return result;
     }
 
@@ -819,6 +902,13 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
                 await client.InvokeAsync(
                     "smartshare.appSetting.setRemoteFileManagement",
                     new JsonObject { ["enabled"] = Bool(value) },
+                    null,
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            case "sharedDesktopTaskbarEntryEnabled":
+                await client.InvokeAsync(
+                    TaskbarSwitchSet,
+                    new JsonObject { ["on"] = Bool(value) },
                     null,
                     cancellationToken).ConfigureAwait(false);
                 break;
@@ -1097,6 +1187,13 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     {
         var value = Long(node);
         return value is > 0 and < PlausibleSizeLimit ? value : null;
+    }
+
+    /// <summary>电量百分比：只接受 0–100，负值 / 越界一律当作未知。</summary>
+    private static int? PlausibleBattery(JsonNode? node)
+    {
+        var value = Int(node);
+        return value is >= 0 and <= 100 ? value : null;
     }
 
     private static string? BaseName(JsonNode? path)

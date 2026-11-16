@@ -73,12 +73,24 @@ public sealed class DeviceFeatureCatalogTests
     [Fact]
     public void Describe_HostUnimplementedWinsOverPeerFlag()
     {
-        // 设备位报 true 也不能说"可用"：宿主根本没有响铃方法
-        var features = DeviceFeatureCatalog.Describe(Phone(("ring", true), ("hotspot", true)));
+        // 设备位报 true 也不能说"可用"：宿主若没提供对应方法，一律原生未实现
+        var features = DeviceFeatureCatalog.Describe(
+            Phone(("ring", true), ("hotspot", true)),
+            _ => false);
 
         Assert.Equal(DeviceFeatureStatus.HostUnimplemented, Assert.Single(features, f => f.Key == "ring").Status);
         Assert.Equal(DeviceFeatureStatus.HostUnimplemented, Assert.Single(features, f => f.Key == "hotspot").Status);
         Assert.Equal("原生未实现", Assert.Single(features, f => f.Key == "ring").StatusText);
+    }
+
+    [Fact]
+    public void Describe_Ring_IsAvailableWhenHostImplementsDeviceRing()
+    {
+        var features = DeviceFeatureCatalog.Describe(
+            Phone(("ring", true)),
+            method => method == InterconnectMethods.RingDevice);
+
+        Assert.Equal(DeviceFeatureStatus.Available, Assert.Single(features, f => f.Key == "ring").Status);
     }
 
     [Fact]

@@ -66,6 +66,36 @@ public sealed class XpmPayloadMapperTests
     }
 
     [Fact]
+    public void MapDevices_CarriesBatteryWhenListProvidesIt()
+    {
+        const string payload = """
+            {"devices":[{"deviceId":"D367017C","deviceType":2,"idhash":"D367017C","modelCode":"","name":"手机","sameAccount":true,"source":"connection","batteryLevel":86,"powerStatus":1}]}
+            """;
+
+        var devices = InterconnectDevice.ListFromJson(
+            new JsonObject { ["devices"] = XpmInterconnectCaller.MapDevices(JsonNode.Parse(payload)) });
+
+        var device = Assert.Single(devices);
+        Assert.Equal(86, device.BatteryLevel);
+        Assert.True(device.Charging);
+    }
+
+    [Fact]
+    public void MapDevices_TreatsOutOfRangeBatteryAsUnknown()
+    {
+        const string payload = """
+            {"devices":[{"deviceId":"D367017C","deviceType":2,"idhash":"D367017C","name":"手机","batteryLevel":-1,"powerStatus":0}]}
+            """;
+
+        var devices = InterconnectDevice.ListFromJson(
+            new JsonObject { ["devices"] = XpmInterconnectCaller.MapDevices(JsonNode.Parse(payload)) });
+
+        var device = Assert.Single(devices);
+        Assert.Null(device.BatteryLevel);
+        Assert.False(device.Charging);
+    }
+
+    [Fact]
     public void MapFileTransferStatus_DecodesIntoFileTransferStatus()
     {
         var mapped = XpmInterconnectCaller.MapFileTransferStatus(JsonNode.Parse(TaskStatusPayload));
@@ -216,6 +246,33 @@ public sealed class XpmPayloadMapperTests
     }
 
     [Fact]
+    public void TranslateEvent_DeviceRingStatus_EmitsRingStatus()
+    {
+        var translated = XpmCallbackServer.TranslateEvent(
+            "smartshare.deviceRing.event.updateDeviceRingStatus",
+            JsonNode.Parse("""{"deviceId":"D367017C","status":3}"""));
+
+        Assert.NotNull(translated);
+        Assert.Equal(InterconnectEvents.RingStatusChanged, translated!.Value.Topic);
+        Assert.Equal("D367017C", translated.Value.Payload!["deviceId"]!.GetValue<string>());
+        Assert.Equal("ringing", translated.Value.Payload!["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void TranslateEvent_PhoneBatteryLevel_EmitsBatteryChanged()
+    {
+        var translated = XpmCallbackServer.TranslateEvent(
+            "smartshare.deviceInfo.event.phoneBatteryLevelResult",
+            JsonNode.Parse("""{"idhash":"D367017C","batteryLevel":86,"powerStatus":1}"""));
+
+        Assert.NotNull(translated);
+        Assert.Equal(InterconnectEvents.DeviceBatteryChanged, translated!.Value.Topic);
+        Assert.Equal("D367017C", translated.Value.Payload!["deviceId"]!.GetValue<string>());
+        Assert.Equal(86, translated.Value.Payload!["batteryLevel"]!.GetValue<int>());
+        Assert.True(translated.Value.Payload!["charging"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void TranslateEvent_UnknownEvent_ReturnsNull()
     {
         Assert.Null(XpmCallbackServer.TranslateEvent(
@@ -231,10 +288,104 @@ public sealed class XpmPayloadMapperTests
         Assert.Contains(InterconnectMethods.RespondToTransfer, XpmInterconnectCaller.SupportedMethods);
         Assert.Contains(InterconnectMethods.CancelReceiveTransfer, XpmInterconnectCaller.SupportedMethods);
         Assert.Contains(InterconnectMethods.SwitchDevice, XpmInterconnectCaller.SupportedMethods);
+        Assert.Contains(InterconnectMethods.RingDevice, XpmInterconnectCaller.SupportedMethods);
+        Assert.Contains(InterconnectMethods.StopRing, XpmInterconnectCaller.SupportedMethods);
+        Assert.Contains(InterconnectMethods.GetDeviceBatteryLevel, XpmInterconnectCaller.SupportedMethods);
         // 宿主没有扫码添加 / 移除设备 / 返回键。
         Assert.DoesNotContain(InterconnectMethods.RequestAddDeviceQr, XpmInterconnectCaller.SupportedMethods);
         Assert.DoesNotContain(InterconnectMethods.RemoveDevice, XpmInterconnectCaller.SupportedMethods);
         Assert.DoesNotContain(InterconnectMethods.SendNavigationCommand, XpmInterconnectCaller.SupportedMethods);
+    }
+
+    [Fact]
+    public async Task RingDevice_PreservesNativeIdCase()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.deviceRing.startRingingDevice", """{"accepted":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var result = await caller.CallAsync(
+            InterconnectMethods.RingDevice,
+            new JsonObject { ["deviceId"] = "D367017C" },
+            null,
+            CancellationToken.None);
+
+        Assert.True(NativeReceipt.FromJson(result).Accepted);
+        var call = Assert.Single(fake.Calls, c => c.Method == "smartshare.deviceRing.startRingingDevice");
+        Assert.Equal("D367017C", call.Parameters!["deviceId"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task StopRing_PreservesNativeIdCase()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.deviceRing.stopRingingDevice", """{"accepted":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        await caller.CallAsync(
+            InterconnectMethods.StopRing,
+            new JsonObject { ["deviceId"] = "D367017C" },
+            null,
+            CancellationToken.None);
+
+        var call = Assert.Single(fake.Calls, c => c.Method == "smartshare.deviceRing.stopRingingDevice");
+        Assert.Equal("D367017C", call.Parameters!["deviceId"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task GetDeviceBatteryLevel_PassesThroughBatteryAndCharging()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.deviceInfo.getDeviceBatteryLevel", """{"batteryLevel":86,"powerStatus":1}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var result = await caller.CallAsync(
+            InterconnectMethods.GetDeviceBatteryLevel,
+            new JsonObject { ["deviceId"] = "D367017C" },
+            null,
+            CancellationToken.None);
+
+        Assert.Equal(86, result!["batteryLevel"]!.GetValue<int>());
+        Assert.True(result["charging"]!.GetValue<bool>());
+        var call = Assert.Single(fake.Calls, c => c.Method == "smartshare.deviceInfo.getDeviceBatteryLevel");
+        Assert.Equal("D367017C", call.Parameters!["deviceId"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task FeatureSettings_IncludesSharedDesktopTaskbarSwitch()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.relayBox.clipboardSync.getSwitch", """{"enabled":true}""")
+            .Map("smartshare.midrop.getDownloadFolder", """{"downloadFolder":"C:\\Receive"}""")
+            .Map("smartshare.desktop.getTaskbarSwitch", """{"on":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var settings = await caller.CallAsync(
+            InterconnectMethods.GetFeatureSettings,
+            null,
+            null,
+            CancellationToken.None);
+
+        var decoded = FeatureSettings.FromJson(settings);
+        Assert.True(decoded.CrossDeviceClipboardEnabled);
+        Assert.True(decoded.SharedDesktopTaskbarEntryEnabled);
+    }
+
+    [Fact]
+    public async Task SetFeatureSettings_SharedDesktopTaskbarSwitch_CallsTaskbarSet()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.desktop.setTaskbarSwitch", """{"accepted":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        await caller.CallAsync(
+            InterconnectMethods.SetFeatureSetting,
+            new JsonObject { ["key"] = "sharedDesktopTaskbarEntryEnabled", ["value"] = false },
+            null,
+            CancellationToken.None);
+
+        var call = Assert.Single(fake.Calls, c => c.Method == "smartshare.desktop.setTaskbarSwitch");
+        Assert.False(call.Parameters!["on"]!.GetValue<bool>());
     }
 
     [Fact]
