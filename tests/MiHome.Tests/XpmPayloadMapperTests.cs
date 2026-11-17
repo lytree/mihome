@@ -200,6 +200,24 @@ public sealed class XpmPayloadMapperTests
     }
 
     [Fact]
+    public void ParseHostUpdate_ReadsVersionAndDropsEmptyChangeLogs()
+    {
+        var parsed = XpmCallbackServer.ParseHostUpdate(
+            JsonNode.Parse("""{"canSkip":false,"changeLogs":"","version":"6.0.0.39"}"""));
+
+        Assert.NotNull(parsed);
+        Assert.Equal("6.0.0.39", parsed!.Value.Version);
+        Assert.Null(parsed.Value.ChangeLogs);
+    }
+
+    [Fact]
+    public void ParseHostUpdate_WithoutVersion_ReturnsNull()
+    {
+        Assert.Null(XpmCallbackServer.ParseHostUpdate(JsonNode.Parse("""{"canSkip":false}""")));
+        Assert.Null(XpmCallbackServer.ParseHostUpdate(null));
+    }
+
+    [Fact]
     public void TranslateEvent_TaskArrived_EmitsHcArrival()
     {
         var translated = XpmCallbackServer.TranslateEvent(

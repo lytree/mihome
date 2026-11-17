@@ -38,6 +38,7 @@ public sealed class XpmCallbackServer : IAsyncDisposable
         "smartshare.relayBox.event.*",
         "smartshare.miAccount.event.*",
         "smartshare.appSetting.event.*",
+        "smartshare.update.event.*",
         "smartshare.common.event.*",
     ];
 
@@ -68,6 +69,13 @@ public sealed class XpmCallbackServer : IAsyncDisposable
 
     /// <summary>翻译后的事件（topic 用 HC 契约名）。</summary>
     public event Action<string, JsonNode?>? Notification;
+
+    /// <summary>
+    /// 小米电脑管家自身的更新检查完成（<c>smartshare.update.event.manualCheckUpdate</c>），
+    /// 参数形如 <c>{"version":"6.0.0.39","changeLogs":"","canSkip":false}</c>；
+    /// 检查超时（<c>manualCheckTimeout</c>）时传 <c>null</c>。
+    /// </summary>
+    public event Action<JsonNode?>? HostUpdateChecked;
 
     /// <summary>
     /// 连接 / 置顶类事件到达：设备在线态、常用设备可能在变，但事件本身不带完整设备列表，
@@ -229,6 +237,13 @@ public sealed class XpmCallbackServer : IAsyncDisposable
                 case "smartshare.midrop.event.updateTaskInfo":
                     _caller.RememberEvent(parameters);
                     break;
+                case "smartshare.update.event.manualCheckUpdate":
+                    HostUpdateChecked?.Invoke(parameters);
+                    break;
+                case "smartshare.update.event.manualCheckTimeout":
+                    _log?.Invoke("XPM 更新检查超时（manualCheckTimeout）");
+                    HostUpdateChecked?.Invoke(null);
+                    break;
             }
 
             if (TranslateEvent(method, parameters, _caller.DirectionOf) is { } translated)
@@ -241,6 +256,22 @@ public sealed class XpmCallbackServer : IAsyncDisposable
             // 事件翻译失败不能打断回管道：宿主只关心我们有没有回执。
             _log?.Invoke($"XPM 回调事件处理失败：{ex.GetType().Name}: {ex.Message}（{eventJson}）");
         }
+    }
+
+    /// <summary>
+    /// 解析 <c>manualCheckUpdate</c> 事件参数：取最新版本号与更新说明；
+    /// 没有版本号（超时事件传 <c>null</c>）时返回 <c>null</c>。
+    /// </summary>
+    public static (string Version, string? ChangeLogs)? ParseHostUpdate(JsonNode? parameters)
+    {
+        var version = parameters?["version"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return null;
+        }
+
+        var logs = parameters?["changeLogs"]?.GetValue<string>();
+        return (version.Trim(), string.IsNullOrWhiteSpace(logs) ? null : logs.Trim());
     }
 
     /// <summary>

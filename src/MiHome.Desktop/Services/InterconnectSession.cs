@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
 using MiHome.Interconnect.Protocol;
@@ -90,6 +91,12 @@ public sealed class InterconnectSession : IAsyncDisposable
     public event Action<NativeError>? NativeErrorReceived;
 
     public event Action<string, System.Text.Json.Nodes.JsonNode?>? UnhandledEvent;
+
+    /// <summary>
+    /// 小米电脑管家自身更新检查完成；参数为 <c>manualCheckUpdate</c> 事件数据
+    /// （<c>version</c> / <c>changeLogs</c>），检查超时时为 <c>null</c>。
+    /// </summary>
+    public event Action<JsonNode?>? HostUpdateChecked;
 
     /// <summary>链路健康度变化（ping 心跳，阈值 3 次失败判死）。</summary>
     public event Action<LinkHealthSnapshot>? LinkHealthChanged;
@@ -219,6 +226,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         {
             callback = new XpmCallbackServer(xpm, caller, AppLog.Write);
             callback.Notification += (topic, payload) => client.OnNotification(topic, payload);
+            callback.HostUpdateChecked += parameters => HostUpdateChecked?.Invoke(parameters);
             await callback.StartAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException
@@ -267,6 +275,41 @@ public sealed class InterconnectSession : IAsyncDisposable
     {
         await DisposeHostAsync().ConfigureAwait(false);
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 触发小米电脑管家自身的更新检查（<c>smartshare.update.checkUpdateInfo</c>）。
+    /// <para>调用只表示「已发起」，最新版本异步从 <see cref="HostUpdateChecked"/> 回来。</para>
+    /// </summary>
+    public async Task CheckHostUpdateAsync(CancellationToken cancellationToken = default)
+    {
+        var xpm = _xpmClient;
+        if (xpm is null || !IsConnected)
+        {
+            throw new InterconnectException(InterconnectErrors.NativeHostNotFound, "未连接小米电脑管家");
+        }
+
+        await xpm.InvokeAsync(
+            "smartshare.update.checkUpdateInfo",
+            new JsonObject(),
+            null,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>请求小米电脑管家下载已发现的新版本安装包（是否真正下载由宿主 / MiService 决定）。</summary>
+    public async Task RequestHostUpdatePackageAsync(CancellationToken cancellationToken = default)
+    {
+        var xpm = _xpmClient;
+        if (xpm is null || !IsConnected)
+        {
+            throw new InterconnectException(InterconnectErrors.NativeHostNotFound, "未连接小米电脑管家");
+        }
+
+        await xpm.InvokeAsync(
+            "smartshare.update.requestPackege",
+            new JsonObject(),
+            null,
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
