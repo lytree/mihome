@@ -7,7 +7,7 @@ using MiHome.Interconnect.Rpc;
 
 namespace MiHome.Interconnect.Client;
 
-/// <summary>发送文件前的本地校验失败（reason 值对齐 HC 的 <c>INVALID_PARAMS</c> 细分）。</summary>
+/// <summary>发送文件前的本地校验失败（reason 值对齐互联的 <c>INVALID_PARAMS</c> 细分）。</summary>
 public sealed class TransferRequestException : InterconnectException
 {
     public TransferRequestException(string reason, string message)
@@ -20,10 +20,10 @@ public sealed class TransferRequestException : InterconnectException
 }
 
 /// <summary>
-/// HC 互联客户端（主口径）：把 <see cref="IInterconnectCaller"/> 的 JSON-RPC 调用包装成强类型操作，
-/// 并把原生事件解码成 HC 模型。
+/// 互联客户端：把 <see cref="IInterconnectCaller"/> 的 JSON-RPC 调用包装成强类型操作，
+/// 并把原生事件解码成互联模型。
 /// <para>
-/// 协议语义一律以 HC 为准（<c>docs/hyperconnect/03-interconnect-rpc.md</c>、<c>09-file-transfer.md</c>）。
+/// 协议语义见 <c>docs/hyperconnect/03-interconnect-rpc.md</c>、<c>09-file-transfer.md</c>（历史契约资料）。
 /// </para>
 /// </summary>
 public sealed class InterconnectClient
@@ -45,7 +45,7 @@ public sealed class InterconnectClient
     /// <summary>互传设备列表变化（<c>fileTransferDeviceListChanged</c>）。</summary>
     public event Action<IReadOnlyList<InterconnectDevice>>? FileTransferDevicesChanged;
 
-    /// <summary>传输进度（已按 HC 规则归一化 deviceId / totalSize / operationId）。</summary>
+    /// <summary>传输进度（已按互联规则归一化 deviceId / totalSize / operationId）。</summary>
     public event Action<TransferProgress>? TransferProgressReceived;
 
     /// <summary>收到新的传输请求（<c>transferArrived</c>）。</summary>
@@ -137,7 +137,7 @@ public sealed class InterconnectClient
             await CallAsync(InterconnectMethods.GetAccountStatus, null, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
-    /// 链路探活：HC <c>interconnect.ping</c>（宿主原样回传 <c>clientTs</c>，并带自己的 <c>ts</c>）。
+    /// 链路探活：<c>interconnect.ping</c>（宿主原样回传 <c>clientTs</c>，并带自己的 <c>ts</c>）。
     /// 心跳循环见 <see cref="InterconnectHeartbeat"/>。
     /// </summary>
     public async Task<PingResult> PingAsync(CancellationToken cancellationToken = default)
@@ -155,7 +155,7 @@ public sealed class InterconnectClient
     }
 
     /// <summary>
-    /// 同意互联隐私协议。HC 自己的载荷是 <c>{reason,source,requestedAt}</c>，
+    /// 同意互联隐私协议。原生载荷是 <c>{reason,source,requestedAt}</c>，
     /// 只在明确拒绝时回 <c>accepted:false</c>。
     /// </summary>
     public async Task<ConsentResult> AcceptPrivacyConsentAsync(
@@ -220,7 +220,7 @@ public sealed class InterconnectClient
 
     // ---------------------------------------------------------------- 文件互传
 
-    /// <summary>互传设备列表（能力位 <c>fileTransfer</c> 且在线；HC 判定由原生返回）。</summary>
+    /// <summary>互传设备列表（能力位 <c>fileTransfer</c> 且在线；由原生判定）。</summary>
     public async Task<IReadOnlyList<InterconnectDevice>> ListFileTransferDevicesAsync(
         CancellationToken cancellationToken = default)
     {
@@ -252,7 +252,7 @@ public sealed class InterconnectClient
     }
 
     /// <summary>
-    /// 发送文件（HC 状态机入口）：校验路径与文件名 → 查询忙碌态 → 记录发送代次与总大小 →
+    /// 发送文件（状态机入口）：校验路径与文件名 → 查询忙碌态 → 记录发送代次与总大小 →
     /// 调 <c>sendFileTransfer{deviceId,filePaths}</c>（原生自己读盘）→ 记录回执 operationId。
     /// </summary>
     public async Task<NativeReceipt> SendFileTransferAsync(
@@ -287,7 +287,7 @@ public sealed class InterconnectClient
         var generation = _normalizer.BeginSend(normalized);
         _normalizer.RecordSendPreparation(generation, SumRegularFileSize(filePaths), filePaths);
 
-        // HC 规则：发送前尝试申请定位权限（失败忽略，不阻断发送）。
+        // 发送前尝试申请定位权限（失败忽略，不阻断发送）。
         await TryCallAsync(InterconnectMethods.RequestLocationPermission, new JsonObject(), cancellationToken)
             .ConfigureAwait(false);
 
@@ -305,7 +305,7 @@ public sealed class InterconnectClient
         return receipt;
     }
 
-    /// <summary>确认或拒绝接收（HC 只认 <c>accept</c>）。</summary>
+    /// <summary>确认或拒绝接收（只认 <c>accept</c>）。</summary>
     public Task<NativeReceipt> RespondToTransferAsync(
         string operationId,
         bool accept,
@@ -316,7 +316,7 @@ public sealed class InterconnectClient
             FileTransferCodec.BuildRespondPayload(operationId, accept, deviceId),
             cancellationToken);
 
-    /// <summary>取消全部传输（HC 实测空参数即可）。</summary>
+    /// <summary>取消全部传输（实测空参数即可）。</summary>
     public Task<NativeReceipt> CancelFileTransferAsync(
         string? operationId = null,
         CancellationToken cancellationToken = default)
@@ -325,7 +325,7 @@ public sealed class InterconnectClient
             operationId is null ? new JsonObject() : new JsonObject { ["operationId"] = operationId },
             cancellationToken);
 
-    /// <summary>取消一条接收（HC 要求 operationId 必须存在）。</summary>
+    /// <summary>取消一条接收（要求 operationId 必须存在）。</summary>
     public Task<NativeReceipt> CancelReceiveTransferAsync(
         string operationId,
         string? deviceId = null,
@@ -361,7 +361,7 @@ public sealed class InterconnectClient
             new JsonObject(),
             cancellationToken).ConfigureAwait(false);
 
-    /// <summary>打开系统互传面板（HC 2.0.3.566 回 <c>MiDropUI not available</c>，保留回执语义）。</summary>
+    /// <summary>打开系统互传面板（原生回 <c>MiDropUI not available</c> 时保留回执语义）。</summary>
     public Task<NativeReceipt> OpenFileTransferAsync(CancellationToken cancellationToken = default)
         => CommandReceiptAsync(InterconnectMethods.OpenFileTransfer, new JsonObject(), cancellationToken);
 
@@ -441,7 +441,7 @@ public sealed class InterconnectClient
             DesktopPayload(deviceId, requiredReason: "missing_device_id"),
             cancellationToken);
 
-    /// <summary>断开共享桌面；HC 只带 <c>reason</c>。</summary>
+    /// <summary>断开共享桌面；载荷只带 <c>reason</c>。</summary>
     public Task<NativeReceipt> DisconnectSharedDesktopAsync(
         string? reason = null,
         CancellationToken cancellationToken = default)
@@ -451,9 +451,9 @@ public sealed class InterconnectClient
             cancellationToken);
 
     /// <summary>
-    /// 返回键：HC 用 <c>{command:"back",down:true}</c> + <c>down:false</c> 成对下发。
+    /// 返回键：原生用 <c>{command:"back",down:true}</c> + <c>down:false</c> 成对下发。
     /// <para>
-    /// 实测 HC 2.0.3.566（宿主 1.0.0.100）回 <c>-32601</c>，<c>supportedMethods</c> 里也没有该方法；
+    /// 实测原生回 <c>-32601</c>，<c>supportedMethods</c> 里也没有该方法；
     /// 因此返回 <c>false</c> 表示"该宿主不支持返回键"，不抛异常。
     /// </para>
     /// </summary>
@@ -522,7 +522,7 @@ public sealed class InterconnectClient
     /// <summary>
     /// 打开原生面板。
     /// <para>
-    /// 实测 HC 2.0.3.566（宿主 1.0.0.100）支持该方法：未知 panel 回
+    /// 实测原生支持该方法：未知 panel 回
     /// <c>{accepted:false, operationId:"open-native-panel-N", reason:"Unknown panel type: X"}</c>；
     /// <c>padExtension</c> 是"未实现"桩（屏幕扩展 2026-11-04 已移出范围）。
     /// </para>
@@ -546,7 +546,7 @@ public sealed class InterconnectClient
         => await TryCallAsync(InterconnectMethods.GetPrivateNetworkStatus, null, cancellationToken)
             .ConfigureAwait(false);
 
-    /// <summary>环境自检（HC <c>checkEnv</c>）：账号 / Wi-Fi / 蓝牙 / 互联开关四项。</summary>
+    /// <summary>环境自检（<c>checkEnv</c>）：账号 / Wi-Fi / 蓝牙 / 互联开关四项。</summary>
     public async Task<CheckEnvStatus> CheckEnvAsync(CancellationToken cancellationToken = default)
         => CheckEnvStatus.FromJson(
             await CallAsync(InterconnectMethods.CheckEnv, null, cancellationToken).ConfigureAwait(false));
@@ -583,7 +583,7 @@ public sealed class InterconnectClient
             cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// 某台设备的最近应用（HC <c>getRecentApps{deviceId}</c>）。
+    /// 某台设备的最近应用（<c>getRecentApps{deviceId}</c>）。
     /// <para>
     /// 实测（2026-11-04，宿主 1.0.0.100）：**必须带 <c>deviceId</c>**，空参数一律回 <c>{apps:[]}</c>；
     /// 返回条目形状 <c>{id,name,packageName,iconUrl}</c>，其中 <c>iconUrl</c> 是裸 base64 PNG。
@@ -604,7 +604,7 @@ public sealed class InterconnectClient
             await CallAsync(InterconnectMethods.GetRecentApps, parameters, cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>判断某台设备上的应用是否还能接续（HC <c>checkAppIsValid{deviceId,appId}</c> → <c>{valid}</c>）。</summary>
+    /// <summary>判断某台设备上的应用是否还能接续（<c>checkAppIsValid{deviceId,appId}</c> → <c>{valid}</c>）。</summary>
     public async Task<bool> CheckAppIsValidAsync(
         string deviceId,
         string appId,
@@ -648,7 +648,7 @@ public sealed class InterconnectClient
     // ---------------------------------------------------------------- 事件
 
     /// <summary>
-    /// 把原生事件交给客户端解码。事件名一律用 HC 契约串，未建模事件从 <see cref="UnhandledEvent"/> 抛出。
+    /// 把原生事件交给客户端解码。事件名一律用互联契约串，未建模事件从 <see cref="UnhandledEvent"/> 抛出。
     /// </summary>
     public void OnNotification(string topic, JsonNode? payload)
     {

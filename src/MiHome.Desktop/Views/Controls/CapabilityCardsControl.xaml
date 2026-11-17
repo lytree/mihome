@@ -239,7 +239,7 @@
             </StackPanel>
         </Border>
 
-        <!-- 最近应用：HC getRecentApps / openRecentApp / disconnectRecentApp -->
+        <!-- 最近应用：getRecentApps / openRecentApp / disconnectRecentApp -->
         <Border Padding="20,16" Style="{StaticResource ShellCardStyle}">
             <StackPanel Spacing="10">
                 <Grid ColumnSpacing="12">

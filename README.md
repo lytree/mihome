@@ -47,7 +47,7 @@ MiHome.sln
 ├─ src/MiHome.Cli         命令行工具 mihome
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
-├─ src/MiHome.Interconnect 互联 RPC 契约层：帧编解码、JSON-RPC 服务端/客户端、文件互传编解码、原生宿主定位与接入、投屏窗口选择（零依赖、跨平台，只对接 HyperConnect）
+├─ src/MiHome.Interconnect 互联 RPC 契约层：Thrift 编解码、命名管道传输、文件互传编解码、设备/传输/共享桌面模型（零依赖、跨平台，只对接小米电脑管家）
 ├─ src/MiHome.Desktop     桌面端：WinUI 3 单窗口承载两条产品线 —— 设备控制 + 设备互联分区（不进 sln，Windows 专用，见 1.4 / 1.5）
 ├─ tests/MiHome.Tests     xUnit 测试（488 个用例）
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
@@ -360,21 +360,20 @@ dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
 | `logs\desktop-YYYYMMDD.log` | Serilog 运行日志：启动关键路径、互联宿主拉起 / 连接、传输操作与未处理异常（按天滚动，保留 7 天，单文件超过 10 MB 再切） |
 
 > 界面相关的问题先看 `logs\desktop-*.log`：桌面程序崩在 XAML/WinRT 里时控制台什么都留不下，
-> 启动到哪一步、抛了什么异常、HyperConnect 是否拉起并握手成功，只有这个文件里有。
+> 启动到哪一步、抛了什么异常、小米电脑管家宿主是否拉起并握手成功，只有这个文件里有。
 
-### 1.5 小米互联服务重写（WinUI 3）
+### 1.5 设备互联（WinUI 3）
 
-桌面端左侧导航的「设备互联」分区，是把小米互联服务 HyperConnect 2.0.3.566（Electron 版）
-里「设备互联」那一层用 **C# + WinUI 3** 重写出的原生实现（与设备控制共用同一个窗口、同一份设置与同一个数据目录）。协议与业务语义在
+桌面端左侧导航的「设备互联」分区，是把设备互联这一层用 **C# + WinUI 3** 实现的原生界面
+（与设备控制共用同一个窗口、同一份设置与同一个数据目录）。协议与业务语义在
 `src/MiHome.Interconnect`（`net10.0`、零第三方依赖、跨平台可构建）；逆向整理见
 [`docs/hyperconnect/`](docs/hyperconnect/README.md)，模块映射表见
 [`06-winui3-rewrite.md`](docs/hyperconnect/06-winui3-rewrite.md)，通讯格式与界面功能对照见
 [`10-comm-and-ui-spec.md`](docs/hyperconnect/10-comm-and-ui-spec.md)。
 
 > 互联侧只有一个后端：小米电脑管家的 `MiSmartShareHost.exe`（Thrift 管道，方法名沿用 `interconnect.*` 契约）。
-> HyperConnect 原生栈（`MiPcContinuity.exe` / `MiScreenShare.exe`）已于 2026-11-16 整栈移除，
-> 也不再随包任何原生依赖。HyperConnect 早期版本曾裁掉的互联能力（耳机 / 通话协作、NFC、分布式相机、
-> 平板协同、SMB 远程文件管理等）自 **2026-11-03 起明确不做**，不再作为扩展范围。
+> 也不再随包任何原生依赖。耳机 / 通话协作、NFC、分布式相机、平板协同、SMB 远程文件管理等
+> 自 **2026-11-03 起明确不做**，不再作为扩展范围。
 
 ```bash
 # 直接运行（非打包 + 自带 Windows App SDK 运行时）
@@ -388,11 +387,12 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | --- | --- |
 | **首页** | 本机名 + 小米互传 / 妙享桌面两张卡片（纯跳转，无通讯） |
 | **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（下拉切换在线/能力位、刷新、移除、扫码添加、设为常用、**响铃查找 / 停止响铃**、**电量（列表或 `deviceInfo.getDeviceBatteryLevel` 回读）**）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转） |
-| **设备互联** | 只读的能力清单（设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板）+ HC 会话状态。~~五个本地开关~~ 已于 2026-11-04 移除：HC 侧没有对应 `setFeatureSetting` 键，拨了不起作用 |
+| **设备互联** | 只读的能力清单（设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板）+ 互联会话状态。~~五个本地开关~~ 已于 2026-11-04 移除：原生侧没有对应 `setFeatureSetting` 键，拨了不起作用 |
 | **小米互传** | 接收范围、保存位置、目标设备、传输列表与进度（真实 `count/transfers` 形状：文件名/文件数/体积/失败原因）、**发送（文件选择器或窗口拖拽）**、取消传输、收件接受/拒绝/取消接收、到达与完成弹系统通知 |
 | **妙享桌面** | 任务栏入口（`desktop.get/setTaskbarSwitch`）、**优先局域网互联（`get/setCanSupportWlan`）**、**投屏标题栏显示（`get/setTitleState`）**、**三个快捷键可编辑 / 回读 / 恢复默认（`get/updateShortcutKey{state:1/2/3}` + `checkShortcut` 冲突校验 + `resetShortcuts`）**、自动隐藏标题栏、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口）、**最近应用**（`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
 | **跨设备剪贴板** | 精简单页：剪贴板开关 + `getFeatureSettings` 回读的生效状态、同步开关快捷键、托盘入口状态、**原生「打开剪贴板」快捷键（`get/updateShortcutKey{state:10}` + `checkShortcut` 冲突校验）**；状态以原生回读为准，不以请求值为准 |
-| **设置** | 账号登录/退出/隐私授权、外观（跟随系统/浅色/深色）、**系统通知（测试通知）**；「设备互联」区块：HC 连接状态与宿主位置 + 重新连接、MiService 账号通道、**互联隐私协议同意 / 撤回（真实提交 `acceptPrivacyConsent` / `withdrawPrivacyConsent`）**、测试通知、**一键体检（`checkEnv` 四项 + `getNetworkStatus`）**、诊断信息（平台 / 日志目录）、检查更新 |
+| **设置** | 账号登录/退出、外观（跟随系统/浅色/深色）、**系统通知（测试通知）**；「设备互联」区块：小米电脑管家连接状态与宿主位置 + 重新连接、互传保存目录；诊断信息（平台 / 日志目录）、检查更新 |
+| **运行环境** | 只读检测小米电脑管家的安装 / `MiSmartShareHost` 进程 / 6 个核心服务、检查管家自身更新，以及官方组件（小米互联服务、AIService）的卸载入口 |
 
 > 投屏接收（Miracast）、耳机、通话协作、分布式相机、NFC、热点、应用接续、远程文件管理，与平板协同、
 > 通知镜像、跨设备低电量提醒、屏幕扩展、屏幕镜像、键鼠共享同属**明确不做**（2026-11-03 收敛 8 项，
@@ -402,10 +402,10 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 > [`docs/hyperconnect/10-comm-and-ui-spec.md`](docs/hyperconnect/10-comm-and-ui-spec.md)。
 > 平台 / 私有网络 / 定位授权三项诊断已接到设置页「高级设置」。
 
-> **无 WebView**：上游 HyperConnect 是 Web 技术栈（Electron + React），
+> **无 WebView**：原 Electron 客户端是 Web 技术栈（Electron + React），
 > 本重写的界面**全部是 WinUI3 原生控件**——不引用 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥。
 
-> **界面规范是 Fluent 2（Windows 11）**：外壳为 Mica 背景 + `NavigationView`（9 个功能项 + 设置页脚 +
+> **界面规范是 Fluent 2（Windows 11）**：外壳为 Mica 背景 + `NavigationView`（10 个功能项 + 设置页脚 +
 > 连接状态页脚），颜色 / 字号 / 圆角全部走 `App.xaml` 的主题令牌（Light / Dark / HighContrast 三套，
 > 跟随系统实时切换），不再写死深色皮肤；令牌表、页间映射与验证方式见
 > [`docs/hyperconnect/11-fluent2-ui.md`](docs/hyperconnect/11-fluent2-ui.md)。
@@ -414,7 +414,7 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 （`\\.\pipe\xpm2_mi_smart_share_host_thrift_v1`，TBinaryProtocol，服务方法 `InvokeJson(method, request)`，
 返回值是 JSON-RPC 2.0 文本），宿主没在跑时由我们拉起（空闲会自己退出）。事件优先走宿主回调
 （`smartshare.callback.register` + `OnJsonEvent`），注册失败时保留轮询兜底，两条路径都翻译成同一套
-`interconnect.*` 事件名。HyperConnect 原生后端（`MiPcContinuity.exe`）已于 2026-11-16 整栈移除，
+`interconnect.*` 事件名。旧的原生互联后端已于 2026-11-16 整栈移除，
 [`docs/hyperconnect/`](docs/hyperconnect/) 仅作历史资料保留。
 
 **没有小米电脑管家时不伪造连接**：契约层不编译任何 Mock 实现，桌面端找不到 `MiSmartShareHost.exe`

@@ -17,7 +17,7 @@ public enum InterconnectBackend
 public sealed record XpmPendingReceive(int TaskId, string DeviceId, int FileCount, int Nounce, int Channel);
 
 /// <summary>
-/// 把 HC 的 JSON-RPC 方法面翻译到小米电脑管家的 SmartShare RPC（XPM 后端）。
+/// 把互联的 JSON-RPC 方法面翻译到小米电脑管家的 SmartShare RPC（XPM 后端）。
 /// <para>
 /// 只映射 <c>MiSmartShareHost</c> 真实实现的方法（6.0.0.39 逐条实测）；其余一律抛
 /// <see cref="InterconnectErrors.MethodNotFound"/>，由 <c>InterconnectClient</c> 的宽容路径
@@ -75,7 +75,7 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     /// <summary>宿主没有 <c>midrop.task.progress.get</c> 时只记一次，之后不再每轮白打一次往返。</summary>
     private bool _progressUnavailable;
 
-    /// <summary>XPM 宿主真实提供的能力所对应的 HC 方法（其余一律不支持）。</summary>
+    /// <summary>XPM 宿主真实提供的能力所对应的互联方法（其余一律不支持）。</summary>
     public static readonly IReadOnlyList<string> SupportedMethods =
     [
         InterconnectMethods.Ping,
@@ -239,7 +239,7 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         return _pinnedDeviceId;
     }
 
-    /// <summary>把 <c>deviceCenter.getDeviceList</c> 的 <c>devices[]</c> 翻译成 HC 的设备形状。</summary>
+    /// <summary>把 <c>deviceCenter.getDeviceList</c> 的 <c>devices[]</c> 翻译成互联的设备形状。</summary>
     public static JsonArray MapDevices(JsonNode? data, string? selectedId = null)
     {
         var devices = new JsonArray();
@@ -414,13 +414,13 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         return MapFileTransferStatus(statuses, progresses);
     }
 
-    /// <summary>把 <c>midrop.task.status.get</c> 的 <c>statuses[]</c> 翻译成 HC 的 <c>transfers[]</c>。</summary>
+    /// <summary>把 <c>midrop.task.status.get</c> 的 <c>statuses[]</c> 翻译成互联的 <c>transfers[]</c>。</summary>
     public static JsonObject MapFileTransferStatus(JsonNode? data)
         => MapFileTransferStatus(data, null);
 
     /// <summary>
     /// 状态 + 进度合并：原生把「状态」（含 task 快照）和「进度」（字节数）分成两个方法，
-    /// 这里按 taskId 合并成一条 HC 传输项。
+    /// 这里按 taskId 合并成一条传输项。
     /// </summary>
     public static JsonObject MapFileTransferStatus(JsonNode? data, JsonNode? progressData)
     {
@@ -593,7 +593,7 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
 
         if (string.IsNullOrWhiteSpace(rawDevice) || !int.TryParse(operationId, out var taskId))
         {
-            // 拿不到原生的 uint 设备号就没法按设备取消，退回「取消全部」（与 HC 空参数语义一致）。
+            // 拿不到原生的 uint 设备号就没法按设备取消，退回「取消全部」（与空参数语义一致）。
             await client.InvokeAsync(
                 "smartshare.midrop.cancelAllTaskOfAllDevice", null, null, cancellationToken).ConfigureAwait(false);
             return Receipt();
@@ -800,7 +800,7 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         return Receipt();
     }
 
-    /// <summary>断开妙享桌面；HC 的载荷只有 <c>reason</c>，用最近一次打开的设备补 <c>deviceId</c>。</summary>
+    /// <summary>断开妙享桌面；互联的载荷只有 <c>reason</c>，用最近一次打开的设备补 <c>deviceId</c>。</summary>
     private async Task<JsonNode?> DisconnectSharedDesktopAsync(
         JsonObject? parameters,
         CancellationToken cancellationToken)
@@ -1249,7 +1249,7 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         }
     }
 
-    /// <summary>原生事件名 → HC 传输状态词。</summary>
+    /// <summary>原生事件名 → 传输状态词。</summary>
     public static string MapStatus(string? eventName) => eventName switch
     {
         null or "" => "running",
@@ -1262,7 +1262,7 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         _ => eventName,
     };
 
-    /// <summary><c>MiDropTaskState</c> 枚举 → HC 传输状态词。</summary>
+    /// <summary><c>MiDropTaskState</c> 枚举 → 传输状态词。</summary>
     public static string MapTaskState(int? state) => state switch
     {
         null => "running",

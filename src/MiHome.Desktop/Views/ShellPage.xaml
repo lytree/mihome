@@ -27,6 +27,12 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
+                <NavigationViewItem Content="运行环境" Tag="environment">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="{StaticResource IconNavEnvironment}" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
                 <NavigationViewItemSeparator />
 
                 <NavigationViewItem

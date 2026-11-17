@@ -1,11 +1,11 @@
 namespace MiHome.Desktop.Services;
 
 /// <summary>
-/// 设备互联相关的本地设置（原 MiHome.HyperConnect 的 <c>SettingsData</c>）。
+/// 设备互联相关的本地设置。
 /// </summary>
 /// <remarks>
 /// 两个应用合并后只保留一个设置文件，本类作为 <see cref="AppSettings.Interconnect"/> 嵌套节落盘；
-/// 属性名与原 HyperConnect 设置一致，避免互联侧消费方改写。主题不在这里 —— 两条产品线共用
+/// 属性名保持不变，避免互联侧消费方改写。主题不在这里 —— 两条产品线共用
 /// <see cref="AppSettings.Theme"/>。
 /// </remarks>
 public sealed class InterconnectSettings

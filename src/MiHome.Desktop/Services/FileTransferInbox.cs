@@ -5,7 +5,7 @@ using MiHome.Interconnect.Protocol;
 
 namespace MiHome.Desktop.Services;
 
-/// <summary>待确认的接收请求（HC <c>transferArrived</c> / 状态快照里的 waiting 任务）。</summary>
+/// <summary>待确认的接收请求（<c>transferArrived</c> / 状态快照里的 waiting 任务）。</summary>
 public sealed record PendingTransfer(string OperationId, string? DeviceId, int FileCount, string? FileName);
 
 /// <summary>
@@ -105,7 +105,7 @@ public sealed class FileTransferInbox : IDisposable
                 _statusMessage = $"{(accept ? "接受" : "拒绝")}失败：{receipt.Reason ?? "原生未受理"}";
                 AppLog.Warn(
                     "transfer/respond",
-                    "HC 传输应答被拒：{Action}，reason={Reason}",
+                    "传输应答被拒：{Action}，reason={Reason}",
                     accept ? "接受" : "拒绝",
                     receipt.Reason ?? receipt.Raw?.ToJsonString() ?? "原生未受理");
                 return false;
@@ -115,7 +115,7 @@ public sealed class FileTransferInbox : IDisposable
             AppLog.InfoWithId(
                 "transfer/respond",
                 pending.OperationId,
-                "HC 传输应答：{Action}",
+                "传输应答：{Action}",
                 accept ? "接受" : "拒绝");
             _handled.Add(pending.OperationId);
             _pending = null;
@@ -186,7 +186,7 @@ public sealed class FileTransferInbox : IDisposable
 
         var count = Math.Max(fileCount, 1);
         _pending = new PendingTransfer(operationId, deviceId, count, fileName);
-        AppLog.InfoWithId("transfer/receive", operationId, "HC 收到互传请求：文件 {FileCount} 个", count);
+        AppLog.InfoWithId("transfer/receive", operationId, "收到互传请求：文件 {FileCount} 个", count);
 
         var deviceName = _deviceNames.GetValueOrDefault(deviceId ?? string.Empty);
         if (string.IsNullOrWhiteSpace(deviceName))
@@ -263,7 +263,7 @@ public sealed class FileTransferInbox : IDisposable
             deviceName = string.IsNullOrWhiteSpace(progress.DeviceId) ? "对方设备" : progress.DeviceId;
         }
 
-        AppLog.Write($"HC 传输完成：operation={operationId}，direction={progress.Direction}，file={progress.FileName}");
+        AppLog.Write($"传输完成：operation={operationId}，direction={progress.Direction}，file={progress.FileName}");
         _notifications.ShowTransferCompleted(
             deviceName,
             progress.FileName,

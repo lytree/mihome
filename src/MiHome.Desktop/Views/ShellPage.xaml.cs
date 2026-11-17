@@ -132,6 +132,8 @@ public sealed partial class ShellPage : Page
             "settings" => typeof(SettingsPage),
             // 概览就是「互联设备」页：设备面板 + 能力卡片（2026-11-04 合并，导航里不再单列）
             "ihome" => typeof(InterconnectDevicesPage),
+            // 运行环境检测从设置页独立成页（只读检测 + 管家更新 + 官方卸载入口）
+            "environment" => typeof(InterconnectEnvironmentPage),
             // 设备互联设置页已并入设置页
             "iconnect" => typeof(SettingsPage),
             // 旧标签保留映射，避免老配置或残留调用落到 MiHome 设备页
@@ -162,6 +164,7 @@ public sealed partial class ShellPage : Page
             nameof(LogsPage) => "logs",
             nameof(SettingsPage) => "settings",
             nameof(InterconnectDevicesPage) => "ihome",
+            nameof(InterconnectEnvironmentPage) => "environment",
             _ => "devices",
         };
 

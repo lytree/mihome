@@ -4,13 +4,13 @@ using MiHome.Interconnect.Client;
 namespace MiHome.Desktop.Services;
 
 /// <summary>
-/// 设备互联设置的门面：属性名沿用原 MiHome.HyperConnect 的 <c>SettingsService</c>，
+/// 设备互联设置的门面：属性名保持不变，避免互联侧消费方改写，
 /// 实际读写落在 <see cref="AppSettings.Interconnect"/>，随主设置文件一起落盘。
 /// </summary>
 /// <remarks>
 /// 两个应用合并后设置只存一份（<c>%LOCALAPPDATA%\MiHome.NET\settings.db</c> 的 <c>app_settings</c> 表），
 /// 保留逐属性 API 是为了让互联侧的会话、通知与 ViewModel 不必改写；
-/// 每次写入立即落盘，与合并前 HyperConnect 的自动保存语义一致。
+/// 每次写入立即落盘，保持自动保存语义。
 /// </remarks>
 public sealed class SettingsService
 {
@@ -20,9 +20,6 @@ public sealed class SettingsService
     public SettingsService(AppSettings app) => _app = app;
 
     private InterconnectSettings Data => _app.Interconnect;
-
-    /// <summary>互联设备历史文件路径（跟随统一数据目录）。</summary>
-    public string DeviceHistoryPath => Path.Combine(SettingsStore.DataDirectory, "device-history.json");
 
     /// <summary>界面主题：与设备控制侧共用 <see cref="AppSettings.Theme"/>。</summary>
     public string ThemeMode

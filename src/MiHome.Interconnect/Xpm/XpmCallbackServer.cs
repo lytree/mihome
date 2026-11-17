@@ -12,7 +12,7 @@ namespace MiHome.Interconnect.Xpm;
 /// <para>
 /// 宿主通过 <c>smartshare.callback.register</c> 拿到我们的命名管道端点后，主动连上来调用 Thrift 方法
 /// <c>OnJsonEvent(string eventJson)</c>（TBinaryProtocol、无 framing）。事件 JSON 形如
-/// <c>{"method":"smartshare.midrop.event.taskArrived","params":{…}}</c>，这里翻译成 HC 的事件名，
+/// <c>{"method":"smartshare.midrop.event.taskArrived","params":{…}}</c>，这里翻译成互联的事件名，
 /// 上层 <c>InterconnectClient.OnNotification</c> 的解码逻辑不用改。
 /// </para>
 /// <para>
@@ -67,7 +67,7 @@ public sealed class XpmCallbackServer : IAsyncDisposable
 
     public string Endpoint { get; }
 
-    /// <summary>翻译后的事件（topic 用 HC 契约名）。</summary>
+    /// <summary>翻译后的事件（topic 用互联契约名）。</summary>
     public event Action<string, JsonNode?>? Notification;
 
     /// <summary>
@@ -275,7 +275,7 @@ public sealed class XpmCallbackServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// 原生事件 → HC 事件。返回 <c>null</c> 表示该事件没有对应的 HC 语义（例如设备增删，
+    /// 原生事件 →互联事件。返回 <c>null</c> 表示该事件没有对应的互联语义（例如设备增删，
     /// 由轮询刷新设备列表补齐）。
     /// </summary>
     public static (string Topic, JsonNode? Payload)? TranslateEvent(
@@ -482,7 +482,7 @@ public sealed class XpmCallbackServer : IAsyncDisposable
         => method.StartsWith("smartshare.connection.event.", StringComparison.Ordinal)
             || method.StartsWith("smartshare.devicepin.event.", StringComparison.Ordinal);
 
-    /// <summary><c>DeviceRingRuntimeState</c>（1 idle / 2 sendingRing / 3 ringing / 4 sendingStop）→ HC 状态词。</summary>
+    /// <summary><c>DeviceRingRuntimeState</c>（1 idle / 2 sendingRing / 3 ringing / 4 sendingStop）→互联状态词。</summary>
     internal static string RingState(int? state) => state switch
     {
         1 => "idle",

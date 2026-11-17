@@ -11,7 +11,7 @@ public enum DeviceFeatureStatus
     /// <summary>设备能力位为 false：对方没开放（未登录 / 未开启对应开关 / 机型不支持）。</summary>
     PeerDisabled,
 
-    /// <summary>HC 2.0.3.566 原生宿主没有对应方法：与设备无关，现版本就是做不到。</summary>
+    /// <summary>原生后端没有对应方法：与设备无关，现版本就是做不到。</summary>
     HostUnimplemented,
 }
 

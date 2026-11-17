@@ -9,7 +9,7 @@ using MiHome.Interconnect.Protocol;
 
 namespace MiHome.Desktop.ViewModels;
 
-/// <summary>一条传输任务（UI 列表项，数据来自 HC <c>transferProgress</c> / <c>getFileTransferStatus</c>）。</summary>
+/// <summary>一条传输任务（UI 列表项，数据来自 <c>transferProgress</c> / <c>getFileTransferStatus</c>）。</summary>
 public sealed class TransferItem : ObservableObject
 {
     private TransferProgress _progress;
@@ -64,7 +64,7 @@ public sealed class TransferItem : ObservableObject
 
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
 
-    /// <summary>UI 的 ProgressBar 用 0-100（HC 模型的 Percent 是 0-1）。</summary>
+    /// <summary>UI 的 ProgressBar 用 0-100（互联模型的 Percent 是 0-1）。</summary>
     public double Percent => Math.Clamp(_progress.Percent * 100d, 0d, 100d);
 
     public string SizeText => _progress.SizeText;
@@ -100,7 +100,7 @@ public sealed class TransferHistoryEntry
     /// <summary><c>send</c> / <c>receive</c>。</summary>
     public string Direction { get; init; } = "send";
 
-    /// <summary>HC 传输任务 id。</summary>
+    /// <summary>传输任务 id。</summary>
     public string OperationId { get; init; } = string.Empty;
 
     public string DeviceId { get; init; } = string.Empty;
@@ -263,7 +263,7 @@ public sealed class TransfersViewModel : ObservableObject
         ? "暂无传输失败记录"
         : $"最近 {History.Count} 条传输失败记录";
 
-    /// <summary>可互传的目标设备（HC 能力位 <c>fileTransfer</c>）。</summary>
+    /// <summary>可互传的目标设备（互联能力位 <c>fileTransfer</c>）。</summary>
     public ObservableCollection<InterconnectDevice> Devices { get; }
 
     public InterconnectDevice? SelectedDevice
@@ -303,7 +303,7 @@ public sealed class TransfersViewModel : ObservableObject
 
     public string SaveDirectoryText => AppServices.Settings.EffectiveTransferSaveDirectory;
 
-    /// <summary>保存接收目录：本地设置 + HC <c>setFeatureSetting{fileTransferSaveDirectory}</c>。</summary>
+    /// <summary>保存接收目录：本地设置 + <c>setFeatureSetting{fileTransferSaveDirectory}</c>。</summary>
     public async Task SetSaveDirectoryAsync(string path)
     {
         AppServices.Settings.TransferSaveDirectory = path;
@@ -426,7 +426,7 @@ public sealed class TransfersViewModel : ObservableObject
             }
             catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
             {
-                AppLog.Write($"HC 互传发现刷新失败（继续展示现有设备）：{ex.Message}");
+                AppLog.Write($"互传发现刷新失败（继续展示现有设备）：{ex.Message}");
             }
 
             var devices = await client.ListFileTransferDevicesAsync().ConfigureAwait(true);
@@ -440,11 +440,11 @@ public sealed class TransfersViewModel : ObservableObject
             StatusMessage = Devices.Count == 0
                 ? "未发现可互传设备，请确认两台设备在同一网络且已开启小米互传"
                 : $"已发现 {Devices.Count} 台可互传设备";
-            AppLog.Write($"HC 互传页刷新：设备 {Devices.Count} 台，任务 {Transfers.Count} 条");
+            AppLog.Write($"互传页刷新：设备 {Devices.Count} 台，任务 {Transfers.Count} 条");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
-            AppLog.Error("刷新 HC 互传页失败", ex);
+            AppLog.Error("刷新互传页失败", ex);
             StatusMessage = ex.Message;
         }
         finally
@@ -502,7 +502,7 @@ public sealed class TransfersViewModel : ObservableObject
             AppLog.InfoWithId(
                 "transfer/send",
                 receipt.OperationId ?? "无",
-                "HC 发送文件：device={Device}，文件 {FileCount} 个",
+                "发送文件：device={Device}，文件 {FileCount} 个",
                 target,
                 plan.Paths.Count);
             StatusMessage = $"已开始发送 {plan.Paths.Count} 个文件";
@@ -510,7 +510,7 @@ public sealed class TransfersViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
-            AppLog.Error($"HC 发送文件失败（device={target}）", ex);
+            AppLog.Error($"发送文件失败（device={target}）", ex);
             StatusMessage = $"发送失败：{DescribeFailure(ex)}";
         }
         finally
@@ -542,7 +542,7 @@ public sealed class TransfersViewModel : ObservableObject
             StatusMessage = receipt.Accepted
                 ? "已请求取消当前传输"
                 : $"取消失败：{DescribeReject(receipt.Reason)}";
-            AppLog.InfoWithId("transfer/cancel", operationId ?? "全部", "HC 取消传输");
+            AppLog.InfoWithId("transfer/cancel", operationId ?? "全部", "取消传输");
             await RefreshAsync().ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
@@ -720,7 +720,7 @@ public sealed class TransfersViewModel : ObservableObject
         // 「已完成」是终态：原生在收尾阶段（热点断开等）还会再来一条 failed，不能把已完成翻回失败。
         if (item is not null && IsSuccessStatus(previousStatus) && !IsSuccessStatus(progress.Status))
         {
-            AppLog.Write($"HC 忽略终态回退：op={progress.OperationId} {previousStatus} → {progress.Status}");
+            AppLog.Write($"忽略终态回退：op={progress.OperationId} {previousStatus} → {progress.Status}");
             return;
         }
 
@@ -869,7 +869,7 @@ public sealed class TransfersViewModel : ObservableObject
 
         // 界面文案已经翻译过了，原始错误码只留在这里——排障按码搜日志时还要用。
         AppLog.Write(
-            $"HC 传输失败：op={operationId} device={progress.DeviceId ?? "无"} " +
+            $"传输失败：op={operationId} device={progress.DeviceId ?? "无"} " +
             $"status={progress.Status} error={progress.Error ?? progress.Message ?? "无"} " +
             $"{progress.CurrentSize ?? 0}/{progress.TotalSize ?? 0} 字节");
 

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MiHome.Desktop.Views.InterconnectEnvironmentPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:controls="using:MiHome.Desktop.Views.Controls"
+    mc:Ignorable="d">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid Padding="{StaticResource PagePadding}">
+            <StackPanel
+                MaxWidth="1560"
+                HorizontalAlignment="Center"
+                Spacing="10">
+
+                <controls:PageHeaderControl
+                    Margin="0,0,0,4"
+                    Subtitle="只读检测小米电脑管家的安装、宿主进程与互联核心服务；检查更新与清理都走小米官方流程。"
+                    Title="运行环境" />
+
+                <!-- 安装与运行状态 -->
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource CaptionStyle}" Text="小米电脑管家与互联服务" />
+                        <TextBlock Text="{x:Bind ViewModel.XpmInstallText, Mode=OneWay}" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind ViewModel.HostProcessText, Mode=OneWay}" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind ViewModel.ServiceStatusText, Mode=OneWay}" TextWrapping="Wrap" />
+                        <TextBlock
+                            IsTextSelectionEnabled="True"
+                            Style="{StaticResource CaptionStyle}"
+                            Text="{x:Bind ViewModel.ServiceDetailText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Style="{StaticResource CaptionStyle}"
+                            Text="{x:Bind ViewModel.MiServiceText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <Button Command="{x:Bind ViewModel.RefreshEnvironmentCommand}" Content="刷新环境" />
+                        <TextBlock
+                            Style="{StaticResource CaptionStyle}"
+                            Text="{x:Bind ViewModel.EnvironmentStatusText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 小米电脑管家自身更新 -->
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource CaptionStyle}" Text="小米电脑管家更新" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Command="{x:Bind ViewModel.CheckHostUpdateCommand}" Content="检查管家更新" />
+                            <Button
+                                Command="{x:Bind ViewModel.DownloadHostUpdateCommand}"
+                                Content="下载更新"
+                                IsEnabled="{x:Bind ViewModel.CanDownloadHostUpdate, Mode=OneWay}" />
+                        </StackPanel>
+                        <TextBlock
+                            Style="{StaticResource CaptionStyle}"
+                            Text="{x:Bind ViewModel.HostUpdateStatusText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Style="{StaticResource CaptionStyle}"
+                            Text="检查更新与下载都走小米电脑管家自身的更新服务，安装由官方流程完成"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 官方卸载器清理 -->
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource CaptionStyle}" Text="官方组件清理" />
+                        <TextBlock
+                            Style="{StaticResource CaptionStyle}"
+                            Text="只调用组件自带的官方卸载程序：不删除小米电脑管家文件、不改服务注册。卸载需要管理员授权。"
+                            TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock VerticalAlignment="Center" Text="小米互联服务" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Style="{StaticResource CaptionStyle}"
+                                Text="{x:Bind ViewModel.HyperConnectText, Mode=OneWay}" />
+                            <Button
+                                Click="OnUninstallHyperConnectClick"
+                                Content="卸载"
+                                IsEnabled="{x:Bind ViewModel.CanUninstallHyperConnect, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock VerticalAlignment="Center" Text="AIService" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Style="{StaticResource CaptionStyle}"
+                                Text="{x:Bind ViewModel.AiServiceText, Mode=OneWay}" />
+                            <Button
+                                Click="OnUninstallAiServiceClick"
+                                Content="卸载"
+                                IsEnabled="{x:Bind ViewModel.CanUninstallAiService, Mode=OneWay}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

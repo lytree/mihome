@@ -4,7 +4,7 @@ using MiHome.Interconnect.Client;
 namespace MiHome.Desktop.Services;
 
 /// <summary>
-/// 跨设备剪贴板开关（HC 侧只做「控制 + 观测」）。
+/// 跨设备剪贴板开关（互联侧只做「控制 + 观测」）。
 /// <para>
 /// 链路固定为：能力位校验 → <c>setFeatureSetting{key,value}</c> → <c>getFeatureSettings</c> 回读 →
 /// 状态落盘；UI 的开关与全局热键都走这里，不各自实现一套。剪贴板**内容**同步由原生宿主负责，
@@ -177,7 +177,7 @@ public sealed class ClipboardSyncService
                 _statusText = receipt.Reason is { Length: > 0 } reason
                     ? $"原生拒绝剪贴板开关：{reason}"
                     : "原生拒绝剪贴板开关（回执 accepted=false，未说明原因）";
-                AppLog.Warn($"HC 剪贴板开关被拒：{receipt.Raw?.ToJsonString()}");
+                AppLog.Warn($"跨设备剪贴板开关被拒：{receipt.Raw?.ToJsonString()}");
                 return false;
             }
 
@@ -203,7 +203,7 @@ public sealed class ClipboardSyncService
             _statusText = matched ? DescribeEffective() : confirmation.Message;
 
             AppLog.Write(
-                $"HC 跨设备剪贴板：请求={enabled}，回读={readBack.CrossDeviceClipboardEnabled}，" +
+                $"跨设备剪贴板：请求={enabled}，回读={readBack.CrossDeviceClipboardEnabled}，" +
                 $"设备={_target?.DisplayName ?? "无"}");
             return matched;
         }

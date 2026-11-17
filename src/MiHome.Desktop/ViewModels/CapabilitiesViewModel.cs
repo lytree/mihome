@@ -5,7 +5,7 @@ using MiHome.Desktop.Services;
 namespace MiHome.Desktop.ViewModels;
 
 /// <summary>
-/// 「跨设备剪贴板」页：只做 HC 原生支持的开关与快捷键。
+/// 「跨设备剪贴板」页：只做原生支持的开关与快捷键。
 /// <para>
 /// 链路固定为：<c>setFeatureSetting{crossDeviceClipboardEnabled}</c> → <c>getFeatureSettings</c> 回读 → 落盘，
 /// 全部交给 <see cref="ClipboardSyncService"/>；内容同步本身由原生宿主负责，本层不维护条目历史。
@@ -25,7 +25,7 @@ public sealed class CapabilitiesViewModel : ObservableObject
         _ = RefreshAsync();
     }
 
-    /// <summary>页头的 HC 会话状态。</summary>
+    /// <summary>页头的互联会话状态。</summary>
     public string HostStatusText => AppServices.Interconnect.StatusText;
 
     /// <summary>当前是否真正生效（开关 + 目标在线 + 能力位）。</summary>

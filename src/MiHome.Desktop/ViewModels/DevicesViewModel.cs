@@ -47,11 +47,11 @@ public sealed class DevicesViewModel : ObservableObject
     private bool _hasActiveTransfer;
     private bool _isSending;
 
-    /// <summary>当前账号 uid：本地设备历史按 uid 分组，合并前要选对分组。</summary>
-    private string _accountUserId = string.Empty;
+    /// <summary>设备列表定时刷新间隔：设备上下线没有稳定推送，只能定时问一次。</summary>
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(10);
 
-    /// <summary>历史合并日志的去重键（账号 + 台数），只在变化时落一行。</summary>
-    private string _historyLoggedKey = string.Empty;
+    /// <summary>页面卸载时取消定时刷新。</summary>
+    private readonly CancellationTokenSource _refreshCancellation = new();
 
     public DevicesViewModel()
     {
@@ -70,6 +70,7 @@ public sealed class DevicesViewModel : ObservableObject
         AddDeviceCommand = TrackAsync(AddDeviceAsync, () => !IsBusy, ShowError);
         CancelAddDeviceCommand = TrackAsync(CancelAddDeviceAsync, () => IsQrActive, ShowError);
         RingCommand = TrackAsync(ToggleRingAsync, () => CanRing && !IsBusy, ShowError);
+        _ = RunPeriodicRefreshAsync(_refreshCancellation.Token);
     }
 
     public ObservableCollection<InterconnectDevice> Devices { get; }
@@ -194,7 +195,7 @@ public sealed class DevicesViewModel : ObservableObject
         }
     }
 
-    /// <summary>当前传输进度（0-100，HC 模型的 Percent 是 0-1）。</summary>
+    /// <summary>当前传输进度（0-100，互联模型的 Percent 是 0-1）。</summary>
     public double TransferPercent
     {
         get => _transferPercent;
@@ -320,15 +321,47 @@ public sealed class DevicesViewModel : ObservableObject
     /// <summary>响铃 / 停止响铃（XPM <c>deviceRing.*</c>）。</summary>
     public ICommand RingCommand { get; }
 
-    /// <summary>页面卸载时解绑事件（页面每次导航都会新建）。</summary>
+    /// <summary>页面卸载时解绑事件并停掉定时刷新（页面每次导航都会新建）。</summary>
     public void Detach()
     {
+        _refreshCancellation.Cancel();
         _hc.DevicesChanged -= OnDevicesChanged;
         _hc.StateChanged -= OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged -= OnAddDeviceQrStatus;
         _hc.TransferProgressReceived -= OnTransferProgress;
         _hc.RingStatusChanged -= OnRingStatusChanged;
         _hc.DeviceBatteryChanged -= OnDeviceBatteryChanged;
+    }
+
+    /// <summary>
+    /// 定时刷新设备列表：列表不落本地文件，设备离线 / 重新上线只靠下一次轮询刷新。
+    /// 计时器在后台线程，刷新必须回到 UI 线程（集合与属性都在 UI 线程上）。
+    /// </summary>
+    private async Task RunPeriodicRefreshAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(RefreshInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+            {
+                if (!_hc.IsConnected)
+                {
+                    continue;
+                }
+
+                AppServices.Post(() =>
+                {
+                    if (!IsBusy)
+                    {
+                        _ = RefreshAsync();
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 页面卸载
+        }
     }
 
     private void OnSessionStateChanged()
@@ -354,19 +387,15 @@ public sealed class DevicesViewModel : ObservableObject
     }
 
     private void OnDevicesChanged(IReadOnlyList<InterconnectDevice> devices)
-        => AppServices.Post(() =>
-        {
-            // 事件载荷只有原生列表：同样把历史补回来，否则设备掉线时列表会突然「少一台」
-            ApplyDevices(MergeHistory(devices));
-        });
+        => AppServices.Post(() => ApplyDevices(devices));
 
     private void OnAddDeviceQrStatus(AddDeviceQrStatus status)
         => AppServices.Post(() => ApplyQrStatus(status));
 
     /// <summary>
-    /// 扫码状态机：HC 事件 <c>addDeviceQrStatusChanged</c>（waiting → scanned → confirming → success）。
+    /// 扫码状态机：互联事件 <c>addDeviceQrStatusChanged</c>（waiting → scanned → confirming → success）。
     /// <para>
-    /// 只认当前会话：事件带 <c>sessionId</c> 且与本次不一致时丢弃（HC 前端同样按 sessionId 过滤）；
+    /// 只认当前会话：事件带 <c>sessionId</c> 且与本次不一致时丢弃（官方客户端同样按 sessionId 过滤）；
     /// 对话框已关闭后到达的事件也丢弃，避免把界面重新打开。
     /// </para>
     /// </summary>
@@ -477,7 +506,7 @@ public sealed class DevicesViewModel : ObservableObject
         StatusMessage = string.IsNullOrWhiteSpace(status.DeviceName)
             ? "设备已添加"
             : $"已添加 {status.DeviceName}";
-        AppLog.Write($"HC 扫码添加成功：{status.DeviceName ?? status.DeviceId ?? "未知设备"}（session={status.SessionId}）");
+        AppLog.Write($"互联扫码添加成功：{status.DeviceName ?? status.DeviceId ?? "未知设备"}（session={status.SessionId}）");
     }
 
     public async Task RefreshAsync()
@@ -497,11 +526,8 @@ public sealed class DevicesViewModel : ObservableObject
             var previousId = SelectedDevice?.Id;
             var devices = await client.ListDevicesAsync().ConfigureAwait(true);
 
-            // 原生只回「此刻发现的设备」：对端离线时是空数组。HC 官方界面会把本地
-            // device-history.json 里的设备补成离线项，这里照同样口径合并，否则同一台手机
-            // 在官方客户端看得见、在我们这里「一台都没有」。
-            _accountUserId = await TryGetAccountUserIdAsync(client).ConfigureAwait(true);
-            ApplyDevices(MergeHistory(devices));
+            // 只认原生此刻返回的列表：不落本地文件，离线设备靠定时刷新重新发现。
+            ApplyDevices(devices);
 
             var remembered = AppServices.Settings.RememberedDeviceId;
             SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.Id == previousId))
@@ -521,7 +547,7 @@ public sealed class DevicesViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
-            AppLog.Error("刷新 HC 设备列表失败", ex);
+            AppLog.Error("刷新互联设备列表失败", ex);
             StatusMessage = ex.Message;
         }
         finally
@@ -530,7 +556,7 @@ public sealed class DevicesViewModel : ObservableObject
         }
     }
 
-    /// <summary>设为常用 = HC <c>switchDevice</c>（切换当前互联设备）。</summary>
+    /// <summary>设为常用 = <c>switchDevice</c>（切换当前互联设备）。</summary>
     private async Task PinAsync()
     {
         var client = _hc.Client;
@@ -619,7 +645,7 @@ public sealed class DevicesViewModel : ObservableObject
         }
     }
 
-    /// <summary>扫码添加：HC <c>requestAddDeviceQr</c> 只返回会话 id 与过期时间，
+    /// <summary>扫码添加：<c>requestAddDeviceQr</c> 只返回会话 id 与过期时间，
     /// **二维码内容由随后的 <c>addDeviceQrStatusChanged{status:"waiting",qr:{kind,value}}</c> 下发**。</summary>
     private async Task AddDeviceAsync()
     {
@@ -654,7 +680,7 @@ public sealed class DevicesViewModel : ObservableObject
             QrStatus = string.IsNullOrWhiteSpace(session.QrValue) ? "正在生成二维码…" : "请用小米手机相机扫描";
             IsQrActive = true;
             StatusMessage = "请在手机上确认添加设备";
-            AppLog.Write($"HC 扫码会话已创建：{session.SessionId}");
+            AppLog.Write($"扫码会话已创建：{session.SessionId}");
 
             // 事件可能先于本方法返回到达，缓存里有待消费的状态就先应用
             if (_pendingQrStatus is { } pending &&
@@ -746,43 +772,6 @@ public sealed class DevicesViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 原生列表 + HC 本地设备历史。原生是权威（同一 id 保原生那条），历史只补「配对过但此刻没发现」的设备。
-    /// </summary>
-    private IReadOnlyList<InterconnectDevice> MergeHistory(IReadOnlyList<InterconnectDevice> devices)
-        => DeviceListMerge.Merge(devices, LoadHistoryDevices());
-
-    private IReadOnlyList<InterconnectDevice> LoadHistoryDevices()
-    {
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var history = DeviceHistoryArchive.Load(DeviceHistoryArchive.PathFor(localAppData), _accountUserId);
-
-        // 同一账号、同一台数只记一行，别每次刷新刷屏
-        var key = $"{_accountUserId}|{history.Count}";
-        if (history.Count > 0 && key != _historyLoggedKey)
-        {
-            _historyLoggedKey = key;
-            AppLog.Write(
-                $"HC 本地设备历史：补 {history.Count} 台离线设备" +
-                $"（账号={(_accountUserId.Length > 0 ? _accountUserId : "未取到 uid")}）");
-        }
-
-        return history;
-    }
-
-    private static async Task<string> TryGetAccountUserIdAsync(InterconnectClient client)
-    {
-        try
-        {
-            return (await client.GetAccountStatusAsync().ConfigureAwait(true)).UserId;
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-        {
-            // 拿不到 uid 时不按账号过滤：历史文件只有一个账号时仍能合并（见 DeviceHistoryArchive.Parse）
-            return string.Empty;
-        }
-    }
-
-    /// <summary>
     /// 重建功能项清单：能力位决定"可用 / 对方未开放"，宿主有没有对应方法决定"原生未实现"。
     /// 换设备、设备列表刷新后都要重算（能力位会随对方开关变化）。
     /// </summary>
@@ -851,12 +840,12 @@ public sealed class DevicesViewModel : ObservableObject
             // 不在这里交接的话，失败行永远只有一个点不到的按钮位。
             Transfers.RememberSendRequest(receipt.OperationId, device.Id, plan.Paths);
             AppLog.Write(
-                $"HC 能力卡片发送文件：device={device.Id}，{plan.Paths.Count} 个，operation={receipt.OperationId ?? "无"}");
+                $"能力卡片发送文件：device={device.Id}，{plan.Paths.Count} 个，operation={receipt.OperationId ?? "无"}");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             TransferStatusText = $"发送失败：{ex.Message}";
-            AppLog.Error("HC 能力卡片发送文件失败", ex);
+            AppLog.Error("能力卡片发送文件失败", ex);
         }
         finally
         {

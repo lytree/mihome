@@ -6,7 +6,7 @@ namespace MiHome.Interconnect.Xpm;
 /// XPM 后端的事件兜底轮询。
 /// <para>
 /// 主路径是 <see cref="XpmCallbackServer"/>（宿主回调 <c>OnJsonEvent</c>）；它注册失败或宿主不推事件时，
-/// 这里按设备列表 5 秒一次、传输状态（默认 1 秒，回调可用时放宽到 5 秒）轮询，变化时按 HC 的事件名抛出去，
+/// 这里按设备列表 5 秒一次、传输状态（默认 1 秒，回调可用时放宽到 5 秒）轮询，变化时按互联的事件名抛出去，
 /// 这样上层的 <c>InterconnectClient.OnNotification</c> 与界面逻辑完全不用改。
 /// </para>
 /// </summary>

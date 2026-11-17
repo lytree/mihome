@@ -5,9 +5,9 @@ using System.Text.Json.Nodes;
 namespace MiHome.Interconnect.Client;
 
 /// <summary>
-/// 设备能力位（HC <c>capabilities</c>）。
+/// 设备能力位（<c>capabilities</c>）。
 /// <para>
-/// 实测 HC 2.0.3.566 的 <c>listDevices</c> 每个设备回 9 个位：
+/// 实测 <c>listDevices</c> 每个设备回 9 个位：
 /// <c>clipboard / distributedCamera / fileTransfer / hotspot / keyboardMouseShare /
 /// networkCollaboration / padExtension / recentApps / sharedDesktop</c>。
 /// 早期这里只解析了 7 个，<c>hotspot</c>、<c>networkCollaboration</c>、
@@ -103,7 +103,7 @@ public sealed record InterconnectCapabilities
     }
 }
 
-/// <summary>HC <c>interconnect.listDevices</c> 返回的设备。</summary>
+/// <summary><c>interconnect.listDevices</c> 返回的设备。</summary>
 public sealed class InterconnectDevice
 {
     public required string Id { get; init; }
@@ -167,7 +167,7 @@ public sealed class InterconnectDevice
         }
     }
 
-    /// <summary>设备卡片第二行：能力位摘要（以 HC <c>capabilities</c> 为准）。</summary>
+    /// <summary>设备卡片第二行：能力位摘要（以 <c>capabilities</c> 为准）。</summary>
     public string CapabilitiesText
     {
         get
@@ -347,7 +347,7 @@ public sealed class AccountStatus
     /// <summary>
     /// 当前小米账号 uid（原生回 <c>userId</c>，本机实测是纯数字串 <c>2218394416</c>）。
     /// <para>
-    /// 用来给 HC 的本地设备历史选账号分组：<c>device-history.json</c> 按 uid 分组，
+    /// 用来给互联的本地设备历史选账号分组：<c>device-history.json</c> 按 uid 分组，
     /// 换过账号的机器上混着别人的设备，不按 uid 过滤会列出不相干的手机。
     /// </para>
     /// </summary>
@@ -669,7 +669,7 @@ public sealed class SharedDesktopStatus
 }
 
 /// <summary>
-/// HC <c>nativeError</c> 事件：原生侧业务失败（不是 JSON-RPC 错误，<c>openSharedDesktop</c> 照样
+/// <c>nativeError</c> 事件：原生侧业务失败（不是 JSON-RPC 错误，<c>openSharedDesktop</c> 照样
 /// 回 <c>accepted:true</c>，失败是几秒后单独推过来的）。
 /// <para>
 /// 实测载荷：<c>{code, deviceId, message, operationId, recoverable}</c>。典型一条：
@@ -836,7 +836,7 @@ public sealed record RingStatus
 }
 
 /// <summary>
-/// HC <c>addDeviceQrStatusChanged</c> 事件（扫码添加设备的状态机）。
+/// <c>addDeviceQrStatusChanged</c> 事件（扫码添加设备的状态机）。
 /// <para>
 /// 载荷实测/逆向形状：<c>{sessionId, status, expiresAt?, qr?{kind,value}, deviceId?, device?{id,name},
 /// error?{code,message}}</c>；<c>status</c> 取值
@@ -929,7 +929,7 @@ public sealed class AddDeviceQrSession
 }
 
 /// <summary>
-/// HC <c>getRecentApps</c> 的一条最近应用（实测：<c>{id,name,packageName,iconUrl}</c>）。
+/// <c>getRecentApps</c> 的一条最近应用（实测：<c>{id,name,packageName,iconUrl}</c>）。
 /// <para>
 /// <c>iconUrl</c> 实际是**裸 base64（PNG）**，不是 URL；渲染侧要自己拼 <c>data:</c> 或解码成位图。
 /// </para>
@@ -988,7 +988,7 @@ public sealed record RecentApp
     }
 }
 
-/// <summary>HC <c>recentAppsChanged</c> 事件载荷：<c>{deviceId, apps[]}</c>。</summary>
+/// <summary><c>recentAppsChanged</c> 事件载荷：<c>{deviceId, apps[]}</c>。</summary>
 public sealed record RecentAppsChange
 {
     public string DeviceId { get; init; } = string.Empty;
@@ -1004,7 +1004,7 @@ public sealed record RecentAppsChange
 }
 
 /// <summary>
-/// HC <c>checkEnv</c> 的环境自检结果（实测：<c>{accountLoggedIn,wifiEnabled,bluetoothEnabled,
+/// <c>checkEnv</c> 的环境自检结果（实测：<c>{accountLoggedIn,wifiEnabled,bluetoothEnabled,
 /// interconnectEnabled,allReady,fixedItems[]}</c>）。
 /// </summary>
 public sealed record CheckEnvStatus
@@ -1041,7 +1041,7 @@ public sealed record CheckEnvStatus
 }
 
 /// <summary>
-/// HC <c>getNetworkStatus</c>（实测：<c>{connected,networkType,lanAvailable,hotspotActive}</c>）。
+/// <c>getNetworkStatus</c>（实测：<c>{connected,networkType,lanAvailable,hotspotActive}</c>）。
 /// </summary>
 public sealed record NetworkStatus
 {

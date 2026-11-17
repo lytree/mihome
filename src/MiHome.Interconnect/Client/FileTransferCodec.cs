@@ -5,8 +5,8 @@ using MiHome.Interconnect.Protocol;
 namespace MiHome.Interconnect.Client;
 
 /// <summary>
-/// 文件互传编解码（HC 主口径）：真实 <c>FileAdapter</c> 形状 + 旧形状兼容。
-/// <para>只按 HC 契约解析，不做任何跨后端字段兼容。</para>
+/// 文件互传编解码：真实 <c>FileAdapter</c> 形状 + 旧形状兼容。
+/// <para>只按互联契约解析，不做任何跨后端字段兼容。</para>
 /// </summary>
 public static class FileTransferCodec
 {

@@ -220,7 +220,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         }
 
         // 事件优先走宿主回调（Thrift OnJsonEvent），拿不到时保留轮询兜底；
-        // 两条路径都翻译成 HC 事件名，上层解码逻辑不变。
+        // 两条路径都翻译成互联事件名，上层解码逻辑不变。
         XpmCallbackServer? callback = null;
         try
         {

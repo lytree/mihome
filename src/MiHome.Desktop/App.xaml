@@ -168,7 +168,7 @@
             </Style>
 
             <!--
-              Fluent 2（Windows 11 设计语言）令牌层 —— 由原 MiHome.HyperConnect 并入，供设备互联分区使用。
+              Fluent 2（Windows 11 设计语言）令牌层 —— 供设备互联分区使用。
 
               规则：
               - 颜色一律落在 ThemeDictionaries 里，页面用 {ThemeResource} 引用，跟随系统浅色 / 深色实时切换；

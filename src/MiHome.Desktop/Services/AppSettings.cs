@@ -146,7 +146,7 @@ public sealed class AppSettings
     /// <summary>窗口高度。</summary>
     public double WindowHeight { get; set; } = 780;
 
-    /// <summary>设备互联设置（原 MiHome.HyperConnect 的设置，合并后作为嵌套节）。</summary>
+    /// <summary>设备互联设置（合并后作为嵌套节）。</summary>
     public InterconnectSettings Interconnect { get; set; } = new();
 
     /// <summary>取自定义名称，没有则返回 <c>null</c>。</summary>
@@ -174,32 +174,15 @@ public static class SettingsStore
     /// <summary>旧版统一设置文件（仅用于首次导入到 <see cref="DatabasePath"/>）。</summary>
     private static string UnifiedJsonPath => Path.Combine(DataDirectory, "settings.json");
 
-    /// <summary>互联设备历史文件路径。</summary>
-    public static string DeviceHistoryPath => Path.Combine(DataDirectory, "device-history.json");
-
     private static readonly string LocalRoot = ResolveLocalRoot();
 
     private static string LegacyDesktopDir => Path.Combine(LocalRoot, "MiHome.NET", "desktop");
 
     private static string LegacyDesktopSettings => Path.Combine(LegacyDesktopDir, "settings.json");
 
-    private static string LegacyHyperConnectDir => Path.Combine(LocalRoot, "MiHome.HyperConnect");
-
-    private static string LegacyHyperConnectSettings => Path.Combine(LegacyHyperConnectDir, "settings.json");
-
-    private static string LegacyHistory => Path.Combine(LegacyHyperConnectDir, "device-history.json");
-
-    private static string LegacyCrashLog => Path.Combine(LegacyHyperConnectDir, "crash.log");
-
-    /// <summary>旧 HyperConnect 设置文件的命名风格（camelCase）。</summary>
-    private static readonly JsonSerializerOptions LegacyOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
     /// <summary>
     /// 从 SQLite 读取设置；库里还没有设置时，先导入旧版 <c>settings.json</c>，
-    /// 再退回两个旧应用目录的迁移流程。
+    /// 再退回旧版桌面端目录的迁移流程。
     /// </summary>
     public static AppSettings Load()
     {
@@ -248,8 +231,7 @@ public static class SettingsStore
     }
 
     /// <summary>
-    /// 首次启动的迁移：把 <c>MiHome.NET\desktop</c>（设备控制）与
-    /// <c>MiHome.HyperConnect</c>（设备互联）合并成统一目录下的一份设置，
+    /// 首次启动的迁移：把旧版 <c>MiHome.NET\desktop</c> 的设置导入统一目录，
     /// 迁移成功后删除旧文件与空目录；任何一步失败都保留旧文件。
     /// </summary>
     private static AppSettings MigrateLegacy()
@@ -274,71 +256,23 @@ public static class SettingsStore
             // 旧设置读不出来就按默认值起步，不阻断启动
         }
 
-        try
-        {
-            if (File.Exists(LegacyHyperConnectSettings))
-            {
-                var json = File.ReadAllText(LegacyHyperConnectSettings);
-                var legacy = JsonSerializer.Deserialize<InterconnectSettings>(json, LegacyOptions);
-                if (legacy is not null)
-                {
-                    settings.Interconnect = legacy;
-                    migrated = true;
-
-                    // 主题原本在互联设置里，合并后统一到 AppSettings.Theme
-                    if (settings.Theme is not ("light" or "dark")
-                        && ReadLegacyTheme(json) is { } legacyTheme)
-                    {
-                        settings.Theme = legacyTheme;
-                    }
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            // 同上：读不出旧互联设置就保留新默认值
-        }
-
         settings.Interconnect ??= new InterconnectSettings();
 
         if (!migrated)
         {
             // 全新安装：只清理可能残存的空旧目录，不写设置文件
             TryDeleteEmptyDirectory(LegacyDesktopDir);
-            TryDeleteEmptyDirectory(LegacyHyperConnectDir);
             return settings;
         }
 
-        // 落库成功才动旧数据：先搬历史与日志，再删旧文件与空目录
+        // 落库成功才动旧数据：先搬日志，再删旧文件与空目录
         if (TrySave(settings))
         {
-            TryMoveLegacyFile(LegacyHistory, DeviceHistoryPath);
             TryMoveLegacyFile(Path.Combine(LegacyDesktopDir, "app.log"), Path.Combine(DataDirectory, "app.log"));
             CleanupLegacy();
         }
 
         return settings;
-    }
-
-    /// <summary>从旧设置 JSON 里读 <c>themeMode</c>；不合法时返回 <c>null</c>。</summary>
-    private static string? ReadLegacyTheme(string json)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            if (document.RootElement.TryGetProperty("themeMode", out var value)
-                && value.GetString() is { } theme
-                && theme is "light" or "dark")
-            {
-                return theme;
-            }
-        }
-        catch (JsonException)
-        {
-            // 坏文件按无主题处理
-        }
-
-        return null;
     }
 
     /// <summary>搬移旧文件；目标已存在或搬移失败时保留旧文件不动。</summary>
@@ -360,23 +294,19 @@ public static class SettingsStore
         }
     }
 
-    /// <summary>删除旧设置 / 历史 / 崩溃日志，并回收空目录。</summary>
+    /// <summary>删除旧设置文件并回收空目录。</summary>
     private static void CleanupLegacy()
     {
         foreach (var path in new[]
                  {
                      LegacyDesktopSettings,
                      Path.Combine(LegacyDesktopDir, "settings.json.tmp"),
-                     LegacyHyperConnectSettings,
-                     LegacyHistory,
-                     LegacyCrashLog,
                  })
         {
             TryDeleteFile(path);
         }
 
         TryDeleteEmptyDirectory(LegacyDesktopDir);
-        TryDeleteEmptyDirectory(LegacyHyperConnectDir);
     }
 
     private static void TryDeleteFile(string path)

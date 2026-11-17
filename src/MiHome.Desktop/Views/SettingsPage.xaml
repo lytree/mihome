@@ -523,7 +523,7 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- 设备互联：原 MiHome.HyperConnect 的设置页，合并后作为独立分区 -->
+                    <!-- 设备互联：设置页里的独立分区 -->
                     <StackPanel Spacing="4">
                         <StackPanel
                             Margin="2,14,0,6"

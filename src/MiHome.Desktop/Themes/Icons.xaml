@@ -14,6 +14,7 @@
     <x:String x:Key="IconNavDevices">&#xE975;</x:String>
     <x:String x:Key="IconNavScenes">&#xE945;</x:String>
     <x:String x:Key="IconNavAutomation">&#xE9D5;</x:String>
+    <x:String x:Key="IconNavEnvironment">&#xE9D9;</x:String>
     <x:String x:Key="IconNavVoice">&#xE720;</x:String>
     <x:String x:Key="IconNavNotifications">&#xE7E7;</x:String>
     <x:String x:Key="IconNavLogs">&#xE7C3;</x:String>

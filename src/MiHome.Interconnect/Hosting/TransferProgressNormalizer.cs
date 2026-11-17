@@ -3,7 +3,7 @@ using MiHome.Interconnect.Client;
 namespace MiHome.Interconnect.Hosting;
 
 /// <summary>
-/// 进度归一化（HC 业务语义）：发送代次、deviceId 回填、totalSize 回填、原生 taskId ↔ operationId 映射、
+/// 进度归一化（互联业务语义）：发送代次、deviceId 回填、totalSize 回填、原生 taskId ↔ operationId 映射、
 /// 热点 operationId 双向映射。
 /// </summary>
 public sealed class TransferProgressNormalizer
@@ -92,7 +92,7 @@ public sealed class TransferProgressNormalizer
         }
     }
 
-    /// <summary>按 HC 规则补齐进度事件；字段都齐时不重建对象。</summary>
+    /// <summary>按互联规则补齐进度事件；字段都齐时不重建对象。</summary>
     public TransferProgress Normalize(TransferProgress progress)
     {
         if (!string.Equals(progress.Direction, "send", StringComparison.OrdinalIgnoreCase))

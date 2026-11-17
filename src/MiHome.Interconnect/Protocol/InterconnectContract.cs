@@ -1,47 +1,20 @@
-using System.Security.Cryptography;
-using System.Text;
-
 namespace MiHome.Interconnect.Protocol;
 
 /// <summary>
-/// HyperConnect 互联 RPC 协议常量（唯一后端）。
+/// 互联 RPC 契约常量（方法 / 事件名由小米电脑管家后端映射实现）。
 /// <para>
-/// 以 HC 协议为准（<c>docs/hyperconnect/03-interconnect-rpc.md</c>）。
+/// 方法 / 事件名沿用历史契约（<c>docs/hyperconnect/03-interconnect-rpc.md</c> 仅作历史资料）。
 /// </para>
 /// </summary>
 public static class InterconnectProtocol
 {
-    public const string ServerName = "miclaw-desktop";
     public const string ProtocolVersion = "1.0.0";
-    public const string DefaultClientId = "continuity-runtime";
-    public const string MainClientId = "miclaw-desktop-main";
-
-    /// <summary>单帧上限 16 MiB（超过视为协议错误）。</summary>
-    public const int MaxFrameBytes = 16 * 1024 * 1024;
 
     public const int QueryTimeoutMs = 15_000;
     public const int CommandTimeoutMs = 30_000;
     public const int TaskStartTimeoutMs = 60_000;
-    public const int HelloTimeoutMs = 10_000;
     public const int PingTimeoutMs = 5_000;
-    public const int HandshakeTimeoutMs = 30_000;
     public const int HeartbeatIntervalMs = 15_000;
-    public const int EventSilenceLimitMs = 5 * 60_000;
-
-    public static readonly string[] ServerCapabilities = ["binary-channel", "interconnect-hosted-tools"];
-
-    public static readonly string[] HelloCapabilities = ["events", "tasks", "heartbeat"];
-
-    /// <summary>命名管道前缀：<c>\\.\pipe\miclaw-interconnect-&lt;md5(用户名)&gt;</c>。</summary>
-    public const string PipePrefix = @"\\.\pipe\miclaw-interconnect-";
-
-    /// <summary>按 HC 规则计算管道名（用户名 UTF-8 的 MD5 小写十六进制）。</summary>
-    public static string PipeNameFor(string? userName)
-    {
-        var user = userName ?? string.Empty;
-        var hash = MD5.HashData(Encoding.UTF8.GetBytes(user));
-        return PipePrefix + Convert.ToHexString(hash).ToLowerInvariant();
-    }
 }
 
 /// <summary>互联方法名（完整名，带 <c>interconnect.</c> 前缀）。</summary>
@@ -67,7 +40,7 @@ public static class InterconnectMethods
 
     /// <summary>
     /// 设备电量（XPM 扩展方法）：宿主用 <c>smartshare.deviceInfo.getDeviceBatteryLevel</c> 异步回
-    /// <c>interconnect.deviceBatteryChanged</c> 事件，HC 原生方法面里没有这一项。
+    /// <c>interconnect.deviceBatteryChanged</c> 事件，原生方法面里没有这一项。
     /// </summary>
     public const string GetDeviceBatteryLevel = "interconnect.getDeviceBatteryLevel";
 
@@ -135,10 +108,10 @@ public static class InterconnectMethods
     };
 
     /// <summary>
-    /// 历史方法面基线：HC 2.0.3.566（宿主 <c>MiPcContinuity</c> 1.0.0.100，2026-11-04）
+    /// 历史方法面基线：2026-11-04 采集
     /// <c>getPlatformStatus.supportedMethods</c> 自报的 31 个方法。
     /// <para>
-    /// HyperConnect 后端已于 2026-11-16 移除；当前后端（小米电脑管家 6.0.0.39）的真实方法面见
+    /// 当前后端（小米电脑管家 6.0.0.39）的真实方法面见
     /// <c>XpmInterconnectCaller.SupportedMethods</c>。此集合只保留作契约对照，
     /// 运行时判定一律以宿主自报的 <c>supportedMethods</c> 为准。
     /// </para>
@@ -158,8 +131,8 @@ public static class InterconnectMethods
     /// <summary>
     /// 契约里有、但该版本宿主实测回 <c>-32601 Method not found</c> 的方法（2026-11-04 逐个调用验证）。
     /// <para>
-    /// 这些常量保留是因为它们仍在 HC 的 JS 契约与 IPC 面里；出站调用一律走宽容路径返回 <c>null</c>，
-    /// 由界面显示"宿主未实现"，不当成错误。
+    /// 这些常量保留是为了与契约方法名对齐；出站调用一律走宽容路径返回 <c>null</c>，
+    /// 由界面显示「宿主未实现」，不当成错误。
     /// </para>
     /// </summary>
     public static readonly IReadOnlySet<string> HostUnimplementedBaseline = new HashSet<string>(StringComparer.Ordinal)
@@ -172,7 +145,7 @@ public static class InterconnectMethods
         CheckUpdate, SubmitFeedback, GetRemoteScreenAccessStatus,
     };
 
-    /// <summary>按 HC 契约返回调用超时（query 15s / command 30s / task 60s）。</summary>
+    /// <summary>按互联契约返回调用超时（query 15s / command 30s / task 60s）。</summary>
     public static int TimeoutFor(string method)
     {
         if (QueryMethods.Contains(method))
@@ -186,7 +159,7 @@ public static class InterconnectMethods
     }
 }
 
-/// <summary>互联事件名（HC 契约）。</summary>
+/// <summary>互联事件名（互联契约）。</summary>
 public static class InterconnectEvents
 {
     public const string DeviceListChanged = "interconnect.deviceListChanged";
