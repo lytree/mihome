@@ -78,11 +78,22 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
 
     private readonly string _hostPath = hostPath;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly XpmChildProcessPolicy _childProcesses = new(hostPath, log);
     private NamedPipeClientStream? _pipe;
     private int _sequence;
     private bool _disposed;
 
     public string HostPath => _hostPath;
+
+    /// <summary>
+    /// 是否允许宿主的投屏类子进程（<c>MiSmartShareHandoff</c> / <c>MiScreenShare</c>）存活。
+    /// 默认 <c>false</c>：设备互联、小米互传只用宿主，妙享桌面打开期间才由会话层放行。
+    /// </summary>
+    public bool MediaChildProcessesAllowed
+    {
+        get => _childProcesses.MediaAllowed;
+        set => _childProcesses.SetMediaAllowed(value);
+    }
 
     /// <summary>发一条 JSON-RPC 请求，返回 <c>result.data</c>；业务失败抛 <see cref="InterconnectException"/>。</summary>
     public async Task<JsonNode?> InvokeAsync(
@@ -184,6 +195,7 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
         {
             log?.Invoke("XPM：已连接 MiSmartShareHost 管道");
             _pipe = fast;
+            _childProcesses.Start();
             return fast;
         }
 
@@ -194,6 +206,8 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
         {
             log?.Invoke("XPM：已拉起 MiSmartShareHost 并连上管道");
             _pipe = started;
+            // 宿主启动时会派生投屏接力 / 音频子进程，连上就按「只留宿主」巡检。
+            _childProcesses.Start();
             return started;
         }
 
@@ -344,6 +358,9 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
         }
 
         _disposed = true;
+        await _childProcesses.StopAsync().ConfigureAwait(false);
+        // 会话收尾：本端不再持有投屏，媒体类子进程一律按「不放行」清理，避免宿主留着投屏画面。
+        _childProcesses.SetMediaAllowed(false);
         await DropPipeAsync().ConfigureAwait(false);
         _gate.Dispose();
     }

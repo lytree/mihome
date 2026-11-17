@@ -60,8 +60,23 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// 跨页面实例共享（妙享桌面页每次导航都会新建 VM，状态放这里才不会把用户已经打开的会话
     /// 误判成「设备端自动拉起」）。打开时置位、会话关闭时复位。
     /// </para>
+    /// <para>
+    /// 同时是「分功能放行」的开关：只有投屏期间才允许宿主派生投屏类子进程
+    /// （<c>MiSmartShareHandoff</c> / <c>MiScreenShare</c>），其余场景只保留 <c>MiSmartShareHost</c>。
+    /// </para>
     /// </summary>
-    public bool SharedDesktopRequested { get; set; }
+    public bool SharedDesktopRequested
+    {
+        get => _sharedDesktopRequested;
+        set
+        {
+            // 不做「值没变就跳过」：重连后是新的宿主客户端，旧值仍为 true 时也要把放行态带过去。
+            _sharedDesktopRequested = value;
+            _xpmClient?.MediaChildProcessesAllowed = value;
+        }
+    }
+
+    private bool _sharedDesktopRequested;
 
     public event Action? StateChanged;
 
@@ -413,6 +428,9 @@ public sealed class InterconnectSession : IAsyncDisposable
         Client = null;
         Backend = InterconnectBackend.None;
         StatusText = "尚未连接互联服务";
+
+        // 断开后旧会话的投屏请求一并失效，避免下次连接沿用「已请求过」把自动拉起的会话当成用户的。
+        _sharedDesktopRequested = false;
     }
 
     /// <summary>

@@ -136,6 +136,11 @@
     `InvokeJson(method: string, request: string)`，返回值是一个 JSON-RPC 2.0 文本。
     宿主没在跑时由我们拉起（它空闲会自己退出）：启动参数带 `--owner-pid <当前进程 PID>`，
     宿主随 MiHome 退出，**用户不需要启动小米电脑管家 UI**，也不会留下孤儿宿主。
+  - **只起宿主一个进程，投屏类子进程分功能放行**（2026-11-17）：默认只保留 `MiSmartShareHost.exe`；
+    宿主派生的 `MiSmartShareHandoff`（上一轮投屏接力）/ `MiScreenShare`（投屏渲染）只在妙享桌面打开期间
+    允许存活，门槛是 `XpmChildProcessPolicy`，放行开关由 `InterconnectSession.SharedDesktopRequested` 驱动。
+    `MiPCAudio` **不抑制**：实测宿主会立即重生，抑制只会变成击杀—重生循环；路径确认不了（`MainModule` 取不到）
+    的同名进程一律不动，避免误杀第三方进程。
   - XPM 的真实方法面（6.0.0.39 逐条实测，方法名就叫 `smartshare.xxx`）：
     设备列表 / 连接 `deviceCenter.getDeviceList`、`connection.connect/disconnectDevice{idhash}`、
     置顶 `devicepin.getDevicePinned/setDevicePinned`、
