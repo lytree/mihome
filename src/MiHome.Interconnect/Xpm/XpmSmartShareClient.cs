@@ -226,7 +226,7 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
     {
         try
         {
-            var process = Process.Start(new ProcessStartInfo(_hostPath)
+            var startInfo = new ProcessStartInfo(_hostPath)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -234,7 +234,13 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
                 // 让调用方的 stdout 永远不会结束（命令行探针 / CI 里表现为挂住）。
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-            });
+            };
+            // 宿主监视 owner 进程，owner 退出后自行退出：用户不需要启动小米电脑管家 UI，
+            // 也不会在 MiHome 关闭后留下一个只能靠官方客户端回收的孤儿宿主。
+            startInfo.ArgumentList.Add("--owner-pid");
+            startInfo.ArgumentList.Add(Environment.ProcessId.ToString());
+
+            var process = Process.Start(startInfo);
             if (process is null)
             {
                 log?.Invoke("XPM：拉起 MiSmartShareHost 失败（进程未启动）");

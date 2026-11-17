@@ -37,6 +37,10 @@
 4. **跨设备剪贴板**：开关、托盘图标、快捷键、原生回读状态
 
 - 支撑上述能力的协议与结构：帧编解码、JSON-RPC 服务端 / 客户端、原生宿主拉起与定位、设备历史、进度归一化
+- 互联运行环境管理（2026-11-17）：检测小米电脑管家的安装 / 版本、`MiSmartShareHost` 进程、
+  6 个常驻服务与 `MiService` 状态并提供一键刷新；清理**只允许调用独立产品自带的官方卸载器**
+  （小米互联服务 HyperConnect、AIService），**不得**删除小米电脑管家安装目录、不得改服务注册、
+  不得做通用系统清理 / 加速
 
 ### 属于米家设备控制（可以做）
 
@@ -130,7 +134,8 @@
     协议是 Apache Thrift TBinaryProtocol（strict、无 framing，只有 BCL 可用的手写编解码，
     见 `src/MiHome.Interconnect/Xpm/XpmSmartShareClient.cs`），服务方法
     `InvokeJson(method: string, request: string)`，返回值是一个 JSON-RPC 2.0 文本。
-    宿主没在跑时由我们拉起（它空闲会自己退出）。
+    宿主没在跑时由我们拉起（它空闲会自己退出）：启动参数带 `--owner-pid <当前进程 PID>`，
+    宿主随 MiHome 退出，**用户不需要启动小米电脑管家 UI**，也不会留下孤儿宿主。
   - XPM 的真实方法面（6.0.0.39 逐条实测，方法名就叫 `smartshare.xxx`）：
     设备列表 / 连接 `deviceCenter.getDeviceList`、`connection.connect/disconnectDevice{idhash}`、
     置顶 `devicepin.getDevicePinned/setDevicePinned`、
