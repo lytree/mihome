@@ -74,6 +74,9 @@
 ## 5.4 通知同步
 
 > **2026-11-03 口径收敛**：通知镜像（手机通知气泡同步到电脑）已明确不做，保留下表仅作逆向证据参考。
+> **2026-11-17 命名更正**：电脑管家侧产品名是「通知流转」（宿主 `appSetting.showNotification`，
+> 新命名空间 `settings.interconnect.notification-flow`），PC 端只有开关、不接收通知内容。
+> 实测与代价见 [xpm-smartshare-surface.md](../xpm-smartshare-surface.md) §5.1。
 
 | 能力 | 逆向来源 | 落点 |
 | --- | --- | --- |

@@ -5,7 +5,7 @@ using MiHome.Interconnect.Protocol;
 
 namespace MiHome.Desktop.Services;
 
-/// <summary>待确认的接收请求（<c>transferArrived</c> / 状态快照里的 waiting 任务）。</summary>
+/// <summary>待确认的接收请求（<c>transferArrived</c> / 方向为 <c>receive</c> 的 waiting 任务）。</summary>
 public sealed record PendingTransfer(string OperationId, string? DeviceId, int FileCount, string? FileName);
 
 /// <summary>
@@ -227,8 +227,8 @@ public sealed class FileTransferInbox : IDisposable
 
         // 事件里没有 transferArrived 时，用 receive/waiting 的进度补一条待确认请求。
         // 必须走 notify：否则用户停在别的页面时只会静默登记，手机端等不到确认而超时。
-        if (progress.Direction?.ToLowerInvariant() is not "receive"
-            || progress.Status?.ToLowerInvariant() is not ("waiting" or "pending"))
+        // 方向由 TransferIncomingPolicy 收口：发送任务也会停在 waiting，不能被当成对端请求。
+        if (!TransferIncomingPolicy.IsIncomingWaiting(progress))
         {
             return;
         }
@@ -302,10 +302,11 @@ public sealed class FileTransferInbox : IDisposable
         try
         {
             var status = await client.GetFileTransferStatusAsync().ConfigureAwait(true);
-            // 真实 getFileTransferStatus 的条目没有 direction（见 09-file-transfer.md §4.4），
-            // 只能按 status=waiting/pending 判定待确认的接收请求，不能再按 direction 过滤。
+            // 方向必须一起判：XPM 的接收任务 type=1（direction=receive），发送任务 type=0，
+            // 但两者的 state 0/1/2 都会映射成 waiting。只按 status 选会把本端自己的发送
+            // 当成对端请求弹出来（接受时又因为没有接收参数而失败），判定统一走策略。
             var waiting = status?.Transfers.FirstOrDefault(item =>
-                item.Status?.ToLowerInvariant() is "waiting" or "pending");
+                TransferIncomingPolicy.IsIncomingWaiting(item.Direction, item.Status));
 
             if (waiting is not null)
             {

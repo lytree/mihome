@@ -38,9 +38,29 @@
 
 - 支撑上述能力的协议与结构：帧编解码、JSON-RPC 服务端 / 客户端、原生宿主拉起与定位、设备历史、进度归一化
 - 互联运行环境管理（2026-11-17）：检测小米电脑管家的安装 / 版本、`MiSmartShareHost` 进程、
-  6 个常驻服务与 `MiService` 状态并提供一键刷新；清理**只允许调用独立产品自带的官方卸载器**
+  6 个常驻服务与 `MiService` 状态并提供一键刷新；**运行管理**只对核心服务与管家主服务做
+  启动 / 停止（`StartService` / `ControlService`，SYSTEM 身份需管理员权限）；普通权限被拒时由界面
+  「以管理员权限执行」按 `runas` 再拉一份自身（`--elevated-service-op`，见
+  `Services/ElevatedServiceRunner.cs`）只做启停后退出，**不另建提权 exe、不用 PowerShell `Stop-Service`**；
+  清理**只允许调用独立产品自带的官方卸载器**
   （小米互联服务 HyperConnect、AIService），**不得**删除小米电脑管家安装目录、不得改服务注册、
   不得做通用系统清理 / 加速
+- **防火墙入向放行（2026-11-17）**：互联的入向流量（互传的 TCP 端口、妙享桌面的 UDP 视频流）
+  按程序放行——没有放行规则时包在进入 socket 前就被丢；存在入向「阻止」规则时阻止优先于允许，
+  必须先删规则。只读检测与判定走 `HNetCfg.FwPolicy2`（普通权限即可），**增删规则只允许改三类**：
+  给宿主目录下 4 个互联程序（`MiSmartShareHost` / `MiScreenShare` / `MiSmartShareHandoff` / `MiPCAudio`）
+  补一条名字带 `MiHome.NET 互联放行` 前缀的入向允许规则、删除指向这些程序的入向阻止规则、
+  撤销本应用自己建的那几条放行规则；**不得**改防火墙开关、不碰别人的规则、不用 `netsh` / PowerShell。
+  提权同样按 `runas` 再拉一份自身（`--elevated-firewall-op allow|unblock|revoke|allow+unblock`，
+  见 `Services/InterconnectFirewall.cs`），做完把计数写回临时文件就退出。
+  检测、状态与全部按钮集中在「运行环境」页；妙享桌面卡片只保留「检测到拦截时」的修复入口
+- **默认以管理员权限运行（2026-11-17）**：`AppSettings.RunElevated`（「运行环境」页的勾选，
+  `SettingsStore` 落盘）打开后，启动时按 `runas` 拉起自身
+  （`--elevated-restart --wait-pid <父 PID>`，见 `Services/ElevatedRelaunch.cs`）：
+  父进程拉起后立刻 `ExitApplication()`，子进程等父进程退出（最多 20 秒）再抢单实例锁——否则会被
+  「已有实例」直接让路。**不要把 `app.manifest` 改成 `requireAdministrator`**：那会让资源管理器把文件
+  拖进窗口被 UIPI 拦掉（小米互传的拖拽发送直接不可用），HKCU 自启动项在登录时也弹不出 UAC。
+  单次操作仍走各自的 `--elevated-*` 提权开关，不做「重启后常驻管理员」之外的其它形态
 
 ### 属于米家设备控制（可以做）
 
@@ -94,6 +114,13 @@
 > **配套改动**：`NativeHostGuard` 不能再按「路径含 `\HyperConnect\`」判定官方客户端（现在宿主本来就是那个路径，
 > 否则系统安装版永远连不上），只看 `hyperConnect.exe` 进程是否在跑。
 
+> **2026-11-17 `PublishWindows` 不再产 zip**：运行包只交平铺目录
+> `artifacts/publish/windows/mihome-windows-<ver>-x64/`，脚本里不再有
+> `ZipFile.CreateFromDirectory`（留了一条反向断言：目录下出现 `*.zip` 就构建失败）。
+> 理由：本地交付只需要目录，压缩包等于把 40 MB 再复制一份；需要 zip 的只有 GitHub Release，
+> 由 `release.yml` 的 release 作业从上传的目录现打，包内根目录名与附件名仍保持一致。
+> CI / Release 的校验对象随之从「恰好一个 zip」改为「恰好一个目录」，别再按 zip 找产物。
+
 > **2026-11-04 互联口径收敛（6 → 4 项）**：互联侧只保留 4 项（小米互传、妙享桌面、设备互联、跨设备剪贴板）。
 > **屏幕镜像 / 键鼠共享**整项移出：HC 没有独立 RPC，旧 Thrift 门面与随包原生宿主已于 2026-11-04 整栈删除。
 > **屏幕扩展**整项移出（2026-11-04，驱动层风险优先）：要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
@@ -136,11 +163,6 @@
     `InvokeJson(method: string, request: string)`，返回值是一个 JSON-RPC 2.0 文本。
     宿主没在跑时由我们拉起（它空闲会自己退出）：启动参数带 `--owner-pid <当前进程 PID>`，
     宿主随 MiHome 退出，**用户不需要启动小米电脑管家 UI**，也不会留下孤儿宿主。
-  - **只起宿主一个进程，投屏类子进程分功能放行**（2026-11-17）：默认只保留 `MiSmartShareHost.exe`；
-    宿主派生的 `MiSmartShareHandoff`（上一轮投屏接力）/ `MiScreenShare`（投屏渲染）只在妙享桌面打开期间
-    允许存活，门槛是 `XpmChildProcessPolicy`，放行开关由 `InterconnectSession.SharedDesktopRequested` 驱动。
-    `MiPCAudio` **不抑制**：实测宿主会立即重生，抑制只会变成击杀—重生循环；路径确认不了（`MainModule` 取不到）
-    的同名进程一律不动，避免误杀第三方进程。
   - XPM 的真实方法面（6.0.0.39 逐条实测，方法名就叫 `smartshare.xxx`）：
     设备列表 / 连接 `deviceCenter.getDeviceList`、`connection.connect/disconnectDevice{idhash}`、
     置顶 `devicepin.getDevicePinned/setDevicePinned`、
@@ -190,8 +212,9 @@ dotnet run build/build.cs -- --description      # 列出全部 target
 
 - 全量测试只在用户明确要求时执行。
 - 改协议 / 编解码要有逐字节黄金向量或真实载荷形状的用例；改界面以编译通过 + 相关 VM 测试为准。
-- **发布只出 Windows 产物，且不发 nupkg**（2026-11-08 收敛）：`ci.yml` 不再跑非 Windows 的 CLI
-  发布冒烟（Linux 作业只做 restore → build → test，用来守跨平台可构建），`release.yml` 的 CLI 只发
-  `win-x64`；`Pack` target、`NUGET_API_KEY` 推送步骤与打包元数据已删，`Directory.Build.props` 里
-  `IsPackable=false` 兜底。原因是非 Windows / 跨架构产物在 CI 上只能交叉编译、跑不起来，发出去等于没验证过。
-  要恢复任一方向，先和用户确认，不要顺手加回来。
+- **发布只出 Windows 产物、且只发桌面端，不发 nupkg**（2026-11-08 / 2026-11-17 收敛）：`ci.yml` 不跑
+  非 Windows 的 CLI 发布冒烟（Linux 作业只做 restore → build → test，用来守跨平台可构建）；
+  `release.yml` **不再发 CLI**（`PublishCli` target 已删，`MiHome.Cli` 项目保留、可本地自行发布，但不进
+  Release 附件）；`Pack` target、`NUGET_API_KEY` 推送步骤与打包元数据已删，`Directory.Build.props` 里
+  `IsPackable=false` 兜底。原因是跨架构产物在 CI 上只能交叉编译、跑不起来，发出去等于没验证过；
+  发版只保留桌面端运行包。要恢复任一方向，先和用户确认，不要顺手加回来。

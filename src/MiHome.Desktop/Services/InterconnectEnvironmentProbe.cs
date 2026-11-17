@@ -7,6 +7,17 @@ namespace MiHome.Desktop.Services;
 /// <summary>单个 Windows 服务的安装 / 运行状态。</summary>
 public sealed record InterconnectServiceState(string Name, bool Installed, bool Running);
 
+/// <summary>单个服务的启动 / 停止结果；<paramref name="AccessDenied"/> 为真时说明只是权限不够。</summary>
+public sealed record ServiceOperationResult(string Name, bool Success, bool AccessDenied, string? Message)
+{
+    public static ServiceOperationResult Ok(string name) => new(name, true, false, null);
+
+    public static ServiceOperationResult Denied(string name, string action)
+        => new(name, false, true, $"{name}：需要管理员权限才能{action}");
+
+    public static ServiceOperationResult Failed(string name, string message) => new(name, false, false, message);
+}
+
 /// <summary>可独立卸载的小米组件（只认官方安装目录里的卸载程序）。</summary>
 public sealed record InterconnectProductInfo(
     string DisplayName,
@@ -58,8 +69,13 @@ public static class InterconnectEnvironmentProbe
 
     private const uint ScManagerConnect = 0x0001;
     private const uint ServiceQueryStatus = 0x0004;
+    private const uint ServiceStart = 0x0010;
+    private const uint ServiceStop = 0x0020;
+    private const uint ServiceControlStop = 0x00000001;
     private const int ScStatusProcessInfo = 0;
     private const uint ServiceRunning = 4;
+    private const int ErrorAccessDenied = 5;
+    private const int ErrorServiceNotActive = 1062;
 
     public static InterconnectEnvironment Probe()
     {
@@ -144,6 +160,88 @@ public static class InterconnectEnvironmentProbe
             .Where(item => File.Exists(item.Uninstaller))
             .Select(item => new InterconnectProductInfo(displayName, item.Version, item.Dir, item.Uninstaller))
             .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// 启动 / 停止一个服务（运行状态管理，不动服务注册）。
+    /// 成功返回 <see cref="ServiceOperationResult.Success"/>；失败返回可读原因，
+    /// 其中「拒绝访问」会被单独标成 <see cref="ServiceOperationResult.AccessDenied"/>，
+    /// 供界面走提权重试（见 <see cref="ElevatedServiceRunner"/>）。
+    /// 这些服务都是 SYSTEM 身份，非管理员会拿到「拒绝访问」。
+    /// </summary>
+    public static ServiceOperationResult SetServiceRunning(string name, bool start)
+    {
+        var action = start ? "启动" : "停止";
+        IntPtr manager = IntPtr.Zero;
+        IntPtr service = IntPtr.Zero;
+        try
+        {
+            manager = OpenSCManagerW(null, null, ScManagerConnect);
+            if (manager == IntPtr.Zero)
+            {
+                return ServiceOperationResult.Failed(
+                    name, $"无法打开服务管理器（错误 {Marshal.GetLastWin32Error()}）");
+            }
+
+            service = OpenServiceW(manager, name, start ? ServiceStart : ServiceStop | ServiceQueryStatus);
+            if (service == IntPtr.Zero)
+            {
+                var code = Marshal.GetLastWin32Error();
+                return code == ErrorAccessDenied
+                    ? ServiceOperationResult.Denied(name, action)
+                    : ServiceOperationResult.Failed(name, $"{name}：无法打开服务（错误 {code}）");
+            }
+
+            if (start)
+            {
+                if (StartServiceW(service, 0, null))
+                {
+                    return ServiceOperationResult.Ok(name);
+                }
+
+                var code = Marshal.GetLastWin32Error();
+                return code switch
+                {
+                    ErrorAccessDenied => ServiceOperationResult.Denied(name, action),
+                    ErrorServiceNotActive => ServiceOperationResult.Ok(name),
+                    _ => ServiceOperationResult.Failed(name, $"{name}：启动失败（错误 {code}）"),
+                };
+            }
+
+            var status = default(ServiceStatusProcess);
+            if (!QueryServiceStatusEx(
+                    service, ScStatusProcessInfo, ref status, Marshal.SizeOf<ServiceStatusProcess>(), out _)
+                || status.CurrentState != ServiceRunning)
+            {
+                // 查不到状态或本来就没在跑：不需要再发控制码（会返回 1062 未激活）。
+                return ServiceOperationResult.Ok(name);
+            }
+
+            if (ControlService(service, ServiceControlStop, ref status))
+            {
+                return ServiceOperationResult.Ok(name);
+            }
+
+            var stopCode = Marshal.GetLastWin32Error();
+            return stopCode switch
+            {
+                ErrorAccessDenied => ServiceOperationResult.Denied(name, action),
+                ErrorServiceNotActive => ServiceOperationResult.Ok(name),
+                _ => ServiceOperationResult.Failed(name, $"{name}：停止失败（错误 {stopCode}）"),
+            };
+        }
+        finally
+        {
+            if (service != IntPtr.Zero)
+            {
+                CloseServiceHandle(service);
+            }
+
+            if (manager != IntPtr.Zero)
+            {
+                CloseServiceHandle(manager);
+            }
+        }
     }
 
     private static InterconnectServiceState ProbeService(string name)
@@ -231,4 +329,10 @@ public static class InterconnectEnvironmentProbe
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool CloseServiceHandle(IntPtr handle);
+
+    [DllImport("advapi32.dll", EntryPoint = "StartServiceW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool StartServiceW(IntPtr service, int argumentCount, string[]? arguments);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool ControlService(IntPtr service, uint control, ref ServiceStatusProcess status);
 }

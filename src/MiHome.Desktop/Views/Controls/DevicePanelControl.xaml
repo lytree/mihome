@@ -4,195 +4,192 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:mvvm="using:MiHome.Desktop.Mvvm"
     mc:Ignorable="d">
+
+    <UserControl.Resources>
+        <mvvm:DeviceTypeGlyphConverter x:Key="DeviceTypeGlyph" />
+    </UserControl.Resources>
 
     <Border Style="{StaticResource ShellCardStyle}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- 顶部：设备切换（名称 + 类型/在线态 + 下拉）+ 设为常用 -->
+            <!-- 顶部：分组标题 + 台数 + 刷新（原「设备名 + 下拉箭头」整块去掉，列表直接摊在下面） -->
             <Grid
                 Grid.Row="0"
-                Margin="20,14,16,0"
-                ColumnSpacing="10">
+                Margin="20,14,12,0"
+                ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Button
-                    HorizontalAlignment="Left"
-                    HorizontalContentAlignment="Left"
-                    Style="{StaticResource ShellNavButtonStyle}"
-                    ToolTipService.ToolTip="切换设备">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <StackPanel VerticalAlignment="Center" Spacing="1">
-                        <TextBlock Style="{StaticResource ShellSubtitleStyle}" Text="{Binding CurrentDeviceName}" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{Binding SelectedDeviceSummary}"
-                            TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <FontIcon
-                        VerticalAlignment="Center"
-                        FontSize="12"
-                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        Glyph="&#xE70D;" />
-                </StackPanel>
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Style="{StaticResource ShellSectionTitleStyle}"
+                    Text="设备" />
 
-                <Button.Flyout>
-                    <Flyout Placement="BottomEdgeAlignedLeft">
-                        <Grid Width="320" RowSpacing="6">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <TextBlock
-                                Margin="12,0,12,0"
-                                Style="{StaticResource ShellSectionTitleStyle}"
-                                Text="{Binding DeviceCountText}" />
-
-                            <!-- 条目：名称 / 能力两行分层，右侧「圆点 + 在线态」；
-                                 选中改用整行强调色调（不用 ListView 默认的左侧竖条） -->
-                            <ListView
-                                Grid.Row="1"
-                                Padding="0"
-                                MaxHeight="248"
-                                ItemsSource="{Binding Devices}"
-                                SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
-                                SelectionMode="Single">
-                                <ListView.Resources>
-                                    <x:Boolean x:Key="ListViewItemSelectionIndicatorVisualEnabled">False</x:Boolean>
-                                    <SolidColorBrush
-                                        x:Key="ListViewItemBackgroundSelected"
-                                        Color="{ThemeResource SystemAccentColor}"
-                                        Opacity="0.10" />
-                                    <SolidColorBrush
-                                        x:Key="ListViewItemBackgroundSelectedPointerOver"
-                                        Color="{ThemeResource SystemAccentColor}"
-                                        Opacity="0.14" />
-                                    <SolidColorBrush
-                                        x:Key="ListViewItemBackgroundSelectedPressed"
-                                        Color="{ThemeResource SystemAccentColor}"
-                                        Opacity="0.18" />
-                                </ListView.Resources>
-                                <ListView.ItemContainerStyle>
-                                    <Style TargetType="ListViewItem">
-                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                        <Setter Property="MinHeight" Value="0" />
-                                        <Setter Property="Padding" Value="0" />
-                                        <Setter Property="Margin" Value="0,1" />
-                                    </Style>
-                                </ListView.ItemContainerStyle>
-                                <ListView.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Padding="12,8" ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-
-                                            <StackPanel Spacing="3">
-                                                <TextBlock
-                                                    Style="{StaticResource ShellBodyStyle}"
-                                                    Text="{Binding DisplayName}"
-                                                    TextTrimming="CharacterEllipsis" />
-                                                <TextBlock
-                                                    Style="{StaticResource CaptionStyle}"
-                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                    Text="{Binding CapabilitiesText}"
-                                                    TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-
-                                            <Grid Grid.Column="1" VerticalAlignment="Center">
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="5"
-                                                    Visibility="{Binding IsOnline, Converter={StaticResource BoolToVisibility}}">
-                                                    <Ellipse
-                                                        Width="6"
-                                                        Height="6"
-                                                        VerticalAlignment="Center"
-                                                        Fill="{ThemeResource ShellStatusOnlineBrush}" />
-                                                    <TextBlock
-                                                        FontSize="12"
-                                                        Foreground="{ThemeResource ShellStatusOnlineBrush}"
-                                                        Text="在线" />
-                                                </StackPanel>
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="5"
-                                                    Visibility="{Binding IsOnline, Converter={StaticResource InverseBoolToVisibility}}">
-                                                    <Ellipse
-                                                        Width="6"
-                                                        Height="6"
-                                                        VerticalAlignment="Center"
-                                                        Fill="{ThemeResource TextFillColorTertiaryBrush}" />
-                                                    <TextBlock
-                                                        FontSize="12"
-                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                        Text="离线" />
-                                                </StackPanel>
-                                            </Grid>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-
-                            <!-- 底部操作区：与条目内容左对齐，用一条 1px 分隔线拉开层次 -->
-                            <Border
-                                Grid.Row="2"
-                                Padding="12,8,12,0"
-                                BorderBrush="{ThemeResource ShellDividerBrush}"
-                                BorderThickness="0,1,0,0">
-                                <StackPanel Orientation="Horizontal" Spacing="4">
-                                    <Button
-                                        Command="{Binding RefreshCommand}"
-                                        Content="刷新"
-                                        Style="{StaticResource ShellGhostButtonStyle}" />
-                                    <Button
-                                        Command="{Binding RemoveCommand}"
-                                        Content="移除"
-                                        IsEnabled="{Binding CanRemoveDevice}"
-                                        Style="{StaticResource ShellGhostButtonStyle}" />
-                                    <Button
-                                        Command="{Binding AddDeviceCommand}"
-                                        Content="扫码添加"
-                                        IsEnabled="{Binding CanAddDeviceQr}"
-                                        Style="{StaticResource ShellGhostButtonStyle}" />
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-                    </Flyout>
-                </Button.Flyout>
-            </Button>
-
-                <Button
+                <TextBlock
                     Grid.Column="1"
                     VerticalAlignment="Center"
-                    Command="{Binding SwitchCommand}"
-                    Style="{StaticResource ShellPillActionButtonStyle}"
-                    ToolTipService.ToolTip="把当前设备设为常用"
-                    Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon
-                            VerticalAlignment="Center"
-                            FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Glyph="&#xE734;" />
-                        <TextBlock Text="设为常用" />
-                    </StackPanel>
+                    Style="{StaticResource CaptionStyle}"
+                    Text="{Binding DeviceCountText}" />
+
+                <Button
+                    Grid.Column="2"
+                    Padding="8,4"
+                    Command="{Binding RefreshCommand}"
+                    Style="{StaticResource ShellGhostButtonStyle}"
+                    ToolTipService.ToolTip="重新拉取设备列表">
+                    <FontIcon FontSize="12" Glyph="&#xE72C;" />
                 </Button>
             </Grid>
 
+            <!--
+                设备列表：对齐电脑管家外壳的形态（DeviceCenterListPage）——每台一张小卡，
+                当前设备用整行强调色调，hover 时行内浮出「设为常用」。
+                滚动交给 ListView 自己的 ScrollViewer：台数多时列表内部滚，不挤掉下面的示意图。
+            -->
+            <StackPanel
+                Grid.Row="1"
+                Margin="12,6,12,0"
+                Spacing="2"
+                Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibility}}">
+
+                <ListView
+                    x:Name="DeviceList"
+                    MaxHeight="252"
+                    Padding="0"
+                    ItemsSource="{Binding Devices}"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                    SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+                    SelectionMode="Single">
+                    <ListView.Resources>
+                        <!-- 选中不用默认的左侧竖条，改成整行强调色调（与外壳的连接态高亮同一套观感） -->
+                        <x:Boolean x:Key="ListViewItemSelectionIndicatorVisualEnabled">False</x:Boolean>
+                        <SolidColorBrush
+                            x:Key="ListViewItemBackgroundSelected"
+                            Color="{ThemeResource SystemAccentColor}"
+                            Opacity="0.10" />
+                        <SolidColorBrush
+                            x:Key="ListViewItemBackgroundSelectedPointerOver"
+                            Color="{ThemeResource SystemAccentColor}"
+                            Opacity="0.14" />
+                        <SolidColorBrush
+                            x:Key="ListViewItemBackgroundSelectedPressed"
+                            Color="{ThemeResource SystemAccentColor}"
+                            Opacity="0.18" />
+                    </ListView.Resources>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="Margin" Value="0,1" />
+                            <Setter Property="CornerRadius" Value="10" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid
+                                Padding="10,7"
+                                ColumnSpacing="10"
+                                PointerEntered="OnDeviceRowPointerEntered"
+                                PointerExited="OnDeviceRowPointerExited">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- 品类图标：外壳用产品图，我们只有类型字段，用同一套 Fluent 字形兜底 -->
+                                <Border
+                                    Width="30"
+                                    Height="30"
+                                    VerticalAlignment="Center"
+                                    Background="{ThemeResource ShellIllustrationFillBrush}"
+                                    CornerRadius="15">
+                                    <FontIcon
+                                        FontSize="13"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Glyph="{Binding Type, Converter={StaticResource DeviceTypeGlyph}}" />
+                                </Border>
+
+                                <StackPanel
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Spacing="2">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Ellipse
+                                            Width="6"
+                                            Height="6"
+                                            VerticalAlignment="Center"
+                                            Fill="{ThemeResource ShellStatusOnlineBrush}"
+                                            Visibility="{Binding IsOnline, Converter={StaticResource BoolToVisibility}}" />
+                                        <Ellipse
+                                            Width="6"
+                                            Height="6"
+                                            VerticalAlignment="Center"
+                                            Fill="{ThemeResource TextFillColorTertiaryBrush}"
+                                            Visibility="{Binding IsOnline, Converter={StaticResource InverseBoolToVisibility}}" />
+                                        <TextBlock
+                                            Style="{StaticResource ShellBodyStyle}"
+                                            Text="{Binding DisplayName}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                    </StackPanel>
+                                    <TextBlock
+                                        Style="{StaticResource CaptionStyle}"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Text="{Binding CapabilitiesText}"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="NoWrap" />
+                                </StackPanel>
+
+                                <!--
+                                    设为常用：位置常驻（各行文字宽度才一致），平时透明且不参与命中测试，
+                                    行 hover 时由 code-behind 浮出；已是常用（设备 Selected）的那行不浮出。
+                                -->
+                                <Button
+                                    Grid.Column="2"
+                                    Padding="8,3"
+                                    VerticalAlignment="Center"
+                                    Click="OnPinDeviceClick"
+                                    Content="设为常用"
+                                    FontSize="12"
+                                    IsHitTestVisible="False"
+                                    Opacity="0"
+                                    Style="{StaticResource ShellGhostButtonStyle}"
+                                    Tag="RowPin" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <!-- 列表底部操作：宿主不支持的能力直接不出现（不摆永远灰着的按钮） -->
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Button
+                        Command="{Binding RemoveCommand}"
+                        Content="移除"
+                        Style="{StaticResource ShellGhostButtonStyle}"
+                        Visibility="{Binding CanRemoveDevice, Converter={StaticResource BoolToVisibility}}" />
+                    <Button
+                        Command="{Binding AddDeviceCommand}"
+                        Content="扫码添加"
+                        Style="{StaticResource ShellGhostButtonStyle}"
+                        Visibility="{Binding CanAddDeviceQr, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </StackPanel>
+
             <!-- 设备示意图 / 空状态 -->
-            <Grid Grid.Row="1" Margin="20,8">
+            <Grid Grid.Row="2" Margin="20,8">
                 <!-- 手机 -->
                 <Grid
                     HorizontalAlignment="Center"
@@ -294,11 +291,20 @@
                 </StackPanel>
             </Grid>
 
-            <!-- 设备动作：快捷能力 + 设置入口（设为常用在标题行，状态行在页头） -->
+            <!-- 当前设备的动作：快捷能力 + 设置入口（「设为常用」已移到列表行内） -->
             <StackPanel
-                Grid.Row="2"
+                Grid.Row="3"
                 Margin="20,0,20,16"
                 Spacing="8">
+                <!-- 所选设备的一行摘要（名称 · 类型 · 在线 · 电量）：原来挂在页头下拉按钮上，列表化后落到这里 -->
+                <TextBlock
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource CaptionStyle}"
+                    Text="{Binding SelectedDeviceSummary}"
+                    TextAlignment="Center"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap" />
+
                 <!-- 手机快捷能力 -->
                 <StackPanel
                     HorizontalAlignment="Center"

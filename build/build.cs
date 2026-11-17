@@ -10,11 +10,11 @@
 //   dotnet run build/build.cs -- --target=Ci        # CI 构建测试作业：构建 + 测试
 //   dotnet run build/build.cs -- --target=BuildDesktop
 //   dotnet run build/build.cs -- --target=PublishDesktop --app-version=1.2.3
-//   dotnet run build/build.cs -- --target=PublishWindows --app-version=1.2.3  # Windows 运行包：平铺目录（exe 与 dll 同级）
-//   dotnet run build/build.cs -- --target=PublishCli --runtime=win-x64 --app-version=1.2.3
+//   dotnet run build/build.cs -- --target=PublishWindows --app-version=1.2.3  # Windows 运行包：平铺目录（exe 与 dll 同级），不产 zip
 //   dotnet run build/build.cs -- --description      # 列出全部 target
 //
-// 只发 Windows 产物：发布链路上不产 nupkg、也不出非 Windows 的 CLI（2026-11-08）。
+// 只发 Windows 产物，且发版链路上只出桌面端（2026-11-17 起不再发 CLI）：
+// CLI 项目保留、可本地自行 dotnet publish，但不进脚本 target，也不进 Release 附件。
 //
 // 注意：file-based app 是 .NET 10 的特性，跑这个脚本需要 SDK 10（CI 各作业装的都是 10.0.x）。
 
@@ -163,32 +163,6 @@ Task("Test")
         });
     });
 
-Task("PublishCli")
-    .Description("发布 CLI 自包含单文件（win-x64；非 Windows 产物已移出发布范围）")
-    .Does(() =>
-    {
-        if (runtime != "win-x64")
-        {
-            throw new CakeException(
-                $"PublishCli 固定使用 win-x64（2026-11-08 起只发 Windows 产物），当前 --runtime={runtime}");
-        }
-
-        var output = $"{artifacts}/publish/cli";
-
-        DotNetPublish("src/MiHome.Cli", new DotNetPublishSettings
-        {
-            Configuration = configuration,
-            Runtime = runtime,
-            SelfContained = true,
-            OutputDirectory = output,
-            ArgumentCustomization = args => WithVersion(args)
-                .Append("-p:PublishSingleFile=true")
-                .Append("-p:IncludeNativeLibrariesForSelfExtract=true"),
-        });
-
-        Information($"CLI 产物：{output}");
-    });
-
 Task("PublishDesktop")
     .Description("发布桌面端（WinUI 3，win-x64，框架依赖）")
     .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 WinUI 3 发布")
@@ -261,7 +235,7 @@ int PruneEmptyDirectories(string directory)
 }
 
 Task("PublishWindows")
-    .Description("发布 Windows 桌面端运行包（平铺目录：exe、dll 与 WinUI 资源同级，不做 apphost 改写）")
+    .Description("发布 Windows 桌面端运行包（平铺目录：exe、dll 与 WinUI 资源同级；只出目录，不产 zip）")
     .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
     .IsDependentOn("PublishDesktop")
     .Does(() =>
@@ -275,7 +249,6 @@ Task("PublishWindows")
         var packageName = $"mihome-windows-{displayVersion}-x64";
         var parent = $"{artifacts}/publish/windows";
         var output = $"{parent}/{packageName}";
-        var archive = $"{parent}/{packageName}.zip";
 
         CleanDirectory(parent);
         CreateDirectory(output);
@@ -324,17 +297,21 @@ Task("PublishWindows")
             throw new CakeException($"运行包里不允许遗留脚本：{string.Join(", ", leftoverScripts)}");
         }
 
-        // 6) 打包前清理产物里的空文件夹（目录与 zip 都不留空目录）
+        // 6) 打包前清理产物里的空文件夹（目录里不留空目录）
         var pruned = PruneEmptyDirectories(output);
         Information($"清理空目录：{pruned} 个");
 
+        // 7) 不再产出 zip（2026-11-17）：运行包只交「平铺目录」这一份产物。
+        //    压缩包由发布流水线按需从目录现打，脚本自己不再重复一份 40MB 的副本。
+        //    这里反向断言：万一哪天又把打包逻辑加回来，构建直接失败。
+        var archives = System.IO.Directory.GetFiles(parent, "*.zip", SearchOption.AllDirectories);
+        if (archives.Length > 0)
+        {
+            throw new CakeException(
+                $"PublishWindows 不再产 zip，但目录里出现了：{string.Join(", ", archives.Select(System.IO.Path.GetFileName))}");
+        }
+
         Information($"Windows 运行包目录：{output}");
-        System.IO.Compression.ZipFile.CreateFromDirectory(
-            output,
-            archive,
-            System.IO.Compression.CompressionLevel.Fastest,
-            includeBaseDirectory: true);
-        Information($"Windows 运行包压缩文件：{archive}");
     });
 
 // CI 的「构建与测试」作业：跨平台，不含 WinUI 3（那两个项目在各自作业里编）

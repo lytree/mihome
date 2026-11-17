@@ -409,6 +409,42 @@ public sealed class InterconnectClient
         => CommandReceiptAsync(
             InterconnectMethods.OpenFileTransferFolder, new JsonObject(), cancellationToken);
 
+    /// <summary>读互传接收目录（XPM <c>midrop.getDownloadFolder</c>）；宿主没给时返回 <c>null</c>。</summary>
+    public async Task<string?> GetFileTransferFolderAsync(CancellationToken cancellationToken = default)
+    {
+        var data = await CallAsync(InterconnectMethods.GetFileTransferFolder, null, cancellationToken)
+            .ConfigureAwait(false);
+        var folder = data?["folder"]?.ToString();
+        return string.IsNullOrWhiteSpace(folder) ? null : folder;
+    }
+
+    /// <summary>改互传接收目录（XPM <c>midrop.setDownloadFolder</c>）。</summary>
+    public Task<NativeReceipt> SetFileTransferFolderAsync(
+        string folder,
+        CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.SetFileTransferFolder,
+            new JsonObject { ["folder"] = folder },
+            cancellationToken);
+
+    /// <summary>读本机在小米互传里显示的名称（XPM <c>midrop.getDeviceName</c>）。</summary>
+    public async Task<string?> GetLocalDeviceNameAsync(CancellationToken cancellationToken = default)
+    {
+        var data = await CallAsync(InterconnectMethods.GetLocalDeviceName, null, cancellationToken)
+            .ConfigureAwait(false);
+        var name = data?["name"]?.ToString();
+        return string.IsNullOrWhiteSpace(name) ? null : name;
+    }
+
+    /// <summary>改本机在小米互传里显示的名称（XPM <c>midrop.setDeviceName</c>）。</summary>
+    public Task<NativeReceipt> SetLocalDeviceNameAsync(
+        string name,
+        CancellationToken cancellationToken = default)
+        => CommandReceiptAsync(
+            InterconnectMethods.SetLocalDeviceName,
+            new JsonObject { ["name"] = name },
+            cancellationToken);
+
     /// <summary>恢复妙享桌面三个快捷键默认值（XPM <c>desktop.resetShortcuts</c>）。</summary>
     public Task<NativeReceipt> ResetSharedDesktopShortcutsAsync(
         CancellationToken cancellationToken = default)

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 
@@ -120,11 +121,21 @@ public sealed class TrayIconService : IDisposable
     /// <summary>等 UI 线程算完菜单项的上限：超时也要出菜单，不能让右键点了没反应。</summary>
     private static readonly TimeSpan MenuBuildTimeout = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// 退出时等托盘线程收尾的上限。**故意很短**：退出是用户可见的操作，
+    /// 不能让 UI 线程陪着托盘线程一起卡（上一版给了 2 秒，用户看到窗口 2 秒不动会再点一次退出）。
+    /// 图标本身在 <see cref="Dispose"/> 里已经先摘掉了，线程慢一点不影响观感。
+    /// </summary>
+    private static readonly TimeSpan TeardownWait = TimeSpan.FromMilliseconds(300);
+
     private readonly Func<IReadOnlyList<TrayMenuEntry>> _menuBuilder;
     private readonly Action _openMain;
     private readonly DispatcherQueue? _uiQueue;
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new(false);
+
+    /// <summary>托盘线程把窗口 / 图标 / 窗口类都收干净后置位（线程本体的退出可能还要一会儿）。</summary>
+    private readonly ManualResetEventSlim _teardown = new(false);
     private readonly WndProc _wndProc;
     private readonly ConcurrentQueue<BalloonRequest> _balloons = new();
 
@@ -132,8 +143,11 @@ public sealed class TrayIconService : IDisposable
     private IntPtr _window;
     private IntPtr _icon;
     private bool _ownsIcon;
-    private bool _added;
-    private bool _available;
+
+    /// <summary>图标是否已挂到通知区域（0 = 未挂）。托盘线程写，UI 线程退出时也会摘。</summary>
+    private int _added;
+
+    private volatile bool _available;
     private uint _taskbarCreatedMessage;
     private volatile bool _disposed;
 
@@ -184,6 +198,11 @@ public sealed class TrayIconService : IDisposable
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// **不在 UI 线程上长时间等待**：先直接摘掉图标（<c>NIM_DELETE</c> 只按 hWnd + uID 定位，
+    /// 任何线程都能调），再给托盘线程一个很短的收尾窗口。上一版在这里 <c>Join(2s)</c>，
+    /// 退出时窗口会僵住 2 秒、图标也还在——用户以为「点了没反应」，于是再点一次退出。
+    /// </remarks>
     public void Dispose()
     {
         if (_disposed)
@@ -193,20 +212,28 @@ public sealed class TrayIconService : IDisposable
 
         _disposed = true;
 
+        // 先摘图标：托盘线程可能正卡在菜单 / 构建菜单上，等它自己收尾的话图标会一直留着
+        RemoveIconDirect();
+        _available = false;
+
         var window = _window;
         if (window != IntPtr.Zero)
         {
             PostMessageW(window, WmClose, IntPtr.Zero, IntPtr.Zero);
         }
 
-        if (_thread.IsAlive && !_thread.Join(TimeSpan.FromSeconds(2)))
+        var stopwatch = Stopwatch.StartNew();
+        if (_thread.IsAlive && !_teardown.Wait(TeardownWait))
         {
-            // 线程还卡在消息循环里（比如菜单正开着）：此时不能 Dispose 等待锁，
-            // 否则它稍后 SignalReady 会撞上已释放对象，后台线程抛异常直接带走整个进程
-            AppLog.Warn("托盘线程未在 2 秒内退出");
+            // 线程还卡着（最常见是菜单正开着）：它是后台线程，进程退出时会被一起收走，
+            // 这里只记一笔，绝不阻塞 UI。此时不能 Dispose 等待锁，否则它稍后 SignalReady
+            // 会撞上已释放对象，后台线程抛异常直接带走整个进程。
+            AppLog.Warn($"托盘线程未在 {TeardownWait.TotalMilliseconds:0} 毫秒内完成收尾（已先摘图标，不阻塞退出）");
             return;
         }
 
+        AppLog.Write($"托盘线程已收尾（{stopwatch.ElapsedMilliseconds} ms）");
+        _teardown.Dispose();
         _ready.Dispose();
     }
 
@@ -282,13 +309,16 @@ public sealed class TrayIconService : IDisposable
                 DispatchMessageW(ref message);
             }
 
-            // 收尾必须在窗口所属线程上做：NIM_DELETE / DestroyWindow 都认线程
+            // 收尾必须在窗口所属线程上做：DestroyWindow 认线程（图标本体已经在 Dispose 里先摘过了）
+            AppLog.Write("托盘消息循环结束，开始收尾");
             RemoveIcon();
             if (_window != IntPtr.Zero)
             {
                 DestroyWindow(_window);
                 _window = IntPtr.Zero;
             }
+
+            AppLog.Write("托盘线程收尾完成");
         }
         catch (Exception ex)
         {
@@ -296,6 +326,9 @@ public sealed class TrayIconService : IDisposable
         }
         finally
         {
+            // 这几步的耗时决定 Dispose 要不要等：STA 线程退出时 COM 卸载、类注销都可能慢一拍，
+            // 记一行时间点，排「托盘线程未在 300 毫秒内退出」时有据可查。
+            var stopwatch = Stopwatch.StartNew();
             ReleaseIcon();
 
             if (_className.Length > 0)
@@ -306,6 +339,11 @@ public sealed class TrayIconService : IDisposable
 
             // 初始化就失败时也要放开等锁，否则构造方要白等满 5 秒
             SignalReady();
+            AppLog.Write($"托盘线程资源已释放（{stopwatch.ElapsedMilliseconds} ms）");
+
+            // 收尾完成的信号要在 finally 里发：Dispose 等的是「窗口 / 图标已清干净」，
+            // 不是线程本体退出（STA 线程退出时运行时还会做些自己的清理，几百毫秒起步）。
+            _teardown.Set();
         }
     }
 
@@ -353,7 +391,7 @@ public sealed class TrayIconService : IDisposable
             return false;
         }
 
-        _added = true;
+        _added = 1;
 
         // 版本 4：气泡走系统 toast、右键统一成 WM_CONTEXTMENU，且需要显式开 NIF_SHOWTIP 才显示提示
         data.uVersion = NotifyIconVersion4;
@@ -393,15 +431,28 @@ public sealed class TrayIconService : IDisposable
 
     private void RemoveIcon()
     {
-        if (!_added)
+        RemoveIconDirect();
+    }
+
+    /// <summary>
+    /// 直接摘掉图标。<c>NIM_DELETE</c> 只按 <c>hWnd + uID</c> 定位，不需要在窗口所属线程上调用，
+    /// 所以退出时由 UI 线程先摘一次——托盘线程若正卡在菜单上，图标就不会一直留在通知区域。
+    /// </summary>
+    private void RemoveIconDirect()
+    {
+        // 谁先摘到算谁的：退出时 UI 线程与托盘线程可能同时收尾，重复 NIM_DELETE 会打无谓的失败日志
+        if (Interlocked.Exchange(ref _added, 0) == 0)
         {
             return;
         }
 
-        _added = false;
         _available = false;
+
         var data = CreateData();
-        Shell_NotifyIconW(NimDelete, ref data);
+        if (!Shell_NotifyIconW(NimDelete, ref data))
+        {
+            AppLog.Warn($"托盘图标摘除失败（错误码 {Marshal.GetLastWin32Error()}）");
+        }
     }
 
     private void ReleaseIcon()
@@ -426,7 +477,7 @@ public sealed class TrayIconService : IDisposable
     {
         try
         {
-            _added = false;
+            Interlocked.Exchange(ref _added, 0);
             _available = AddIcon();
         }
         catch (Exception ex)
@@ -515,8 +566,57 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    /// <summary>
+    /// 让托盘菜单的宿主窗口拿到前台。
+    /// <para>
+    /// **为什么需要**：<c>TrackPopupMenu</c> 的宿主窗口不是前台窗口时，菜单是「非激活」的——
+    /// 第一次点击只把菜单关掉（返回 0），不会选中菜单项。用户看到的就是「退出要点两次」。
+    /// </para>
+    /// <para>
+    /// 用户点托盘图标时前台属于资源管理器，我们没收到这次输入，单靠 <c>SetForegroundWindow</c>
+    /// 常被前台锁拒绝；临时 <c>AttachThreadInput</c> 到自己与前台线程，借它的输入状态把窗口推上前台，
+    /// 推完立即断开（共享输入队列不能常驻）。
+    /// </para>
+    /// </summary>
+    private void ActivateOwnerWindow()
+    {
+        if (_window == IntPtr.Zero || GetForegroundWindow() == _window)
+        {
+            return;
+        }
+
+        var foreground = GetForegroundWindow();
+        var foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
+        var ownThread = GetCurrentThreadId();
+        var attached = false;
+
+        if (foregroundThread != 0 && foregroundThread != ownThread)
+        {
+            attached = AttachThreadInput(ownThread, foregroundThread, true);
+        }
+
+        var activated = SetForegroundWindow(_window);
+
+        if (attached)
+        {
+            AttachThreadInput(ownThread, foregroundThread, false);
+        }
+
+        if (!activated || GetForegroundWindow() != _window)
+        {
+            AppLog.Warn("托盘菜单取不到前台：菜单可能处于非激活状态（第一次点击只会关掉菜单）");
+        }
+    }
+
     private void ShowMenu()
     {
+        // 退出过程中不再弹菜单：托盘线程一进 TrackPopupMenu 就出不来，
+        // 会让「点了退出但图标还在」的时间被拉长（上一版退出要等它 2 秒就是这个原因）。
+        if (_disposed)
+        {
+            return;
+        }
+
         var menu = CreatePopupMenu();
         if (menu == IntPtr.Zero)
         {
@@ -525,6 +625,7 @@ public sealed class TrayIconService : IDisposable
         }
 
         var actions = new Dictionary<int, Action>();
+        var labels = new Dictionary<int, string>();
         try
         {
             var entries = BuildMenuEntries();
@@ -556,6 +657,7 @@ public sealed class TrayIconService : IDisposable
 
                 var command = id++;
                 AppendMenuW(menu, flags, command, entry.Text);
+                labels[command] = entry.Text;
 
                 if (entry.IsEnabled && entry.Invoke is not null)
                 {
@@ -564,7 +666,7 @@ public sealed class TrayIconService : IDisposable
             }
 
             GetCursorPos(out var cursor);
-            SetForegroundWindow(_window);
+            ActivateOwnerWindow();
             var chosen = TrackPopupMenu(
                 menu,
                 TpmRightButton | TpmReturnCmd,
@@ -577,8 +679,17 @@ public sealed class TrayIconService : IDisposable
             // 菜单收起后给窗口补一条消息：否则菜单会「粘」在屏幕上
             PostMessageW(_window, WmNull, IntPtr.Zero, IntPtr.Zero);
 
+            if (chosen == 0 && actions.Count > 0)
+            {
+                // 有可点项却回 0：菜单开着但没选中任何一项（点空白处关掉也会走到这里）。
+                // 若用户是「点了菜单项却没反应」，这条就是证据：菜单处于非激活状态时，
+                // 第一次点击只做激活、不选中。只在排障时关心，所以记 Info。
+                AppLog.Write("托盘菜单关闭但未选中任何项");
+            }
+
             if (actions.TryGetValue(chosen, out var action))
             {
+                AppLog.Write($"托盘菜单选择：{labels.GetValueOrDefault(chosen, chosen.ToString())}");
                 InvokeOnUi(action);
             }
         }
@@ -821,6 +932,18 @@ public sealed class TrayIconService : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
 
     [DllImport("user32.dll")]
     private static extern int TrackPopupMenu(

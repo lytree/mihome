@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
+using MiHome.Interconnect.PcBusiness;
 using MiHome.Interconnect.Protocol;
 using MiHome.Interconnect.Xpm;
 
@@ -22,6 +23,12 @@ public sealed class InterconnectSession : IAsyncDisposable
     private XpmSmartShareClient? _xpmClient;
     private XpmHostLocation? _xpmLocation;
     private bool _disposed;
+
+    /// <summary>
+    /// 电脑管家「界面业务」账号客户端：连 <c>mi_pc_business_thrift</c> 调 <c>get_login_info</c>。
+    /// 这是管家 WPF 外壳自己取账号的方式，不依赖 Thrift 宿主是否已连接。
+    /// </summary>
+    private readonly PcBusinessAccountClient _pcAccount = new();
 
     /// <summary>当前互联后端；未连接时为 <see cref="InterconnectBackend.None"/>。</summary>
     public InterconnectBackend Backend { get; private set; } = InterconnectBackend.None;
@@ -60,23 +67,8 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// 跨页面实例共享（妙享桌面页每次导航都会新建 VM，状态放这里才不会把用户已经打开的会话
     /// 误判成「设备端自动拉起」）。打开时置位、会话关闭时复位。
     /// </para>
-    /// <para>
-    /// 同时是「分功能放行」的开关：只有投屏期间才允许宿主派生投屏类子进程
-    /// （<c>MiSmartShareHandoff</c> / <c>MiScreenShare</c>），其余场景只保留 <c>MiSmartShareHost</c>。
-    /// </para>
     /// </summary>
-    public bool SharedDesktopRequested
-    {
-        get => _sharedDesktopRequested;
-        set
-        {
-            // 不做「值没变就跳过」：重连后是新的宿主客户端，旧值仍为 true 时也要把放行态带过去。
-            _sharedDesktopRequested = value;
-            _xpmClient?.MediaChildProcessesAllowed = value;
-        }
-    }
-
-    private bool _sharedDesktopRequested;
+    public bool SharedDesktopRequested { get; set; }
 
     public event Action? StateChanged;
 
@@ -285,6 +277,34 @@ public sealed class InterconnectSession : IAsyncDisposable
         return true;
     }
 
+    /// <summary>
+    /// 读取小米电脑管家的账号态（登录与否 + 当前账号 uid）。
+    /// <para>
+    /// 未连接时返回 <c>null</c>；宿主不提供昵称 / 头像（<c>getAccountInfo</c> 等一律 method not found），
+    /// 能拿到的只有 uid，它和米家 <c>auth.json</c> 的 <c>userId</c> 是同一个值。
+    /// </para>
+    /// </summary>
+    public async Task<AccountStatus?> GetAccountStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var client = Client;
+        if (client is null || !IsConnected)
+        {
+            return null;
+        }
+
+        return await client.GetAccountStatusAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 按电脑管家 WPF 外壳的同一条链路读账号：<c>mi_pc_business_thrift</c> 的 <c>get_login_info</c>。
+    /// <para>
+    /// 返回昵称 / 头像地址 / uid 三件套；管家主机没运行、未登录或回包非法时返回 <c>null</c>，
+    /// 由调用方回退到 Thrift 宿主的 <c>interconnect.getAccountStatus</c>（那里只有登录态与 uid）。
+    /// </para>
+    /// </summary>
+    public async Task<PcAccountInfo?> GetPcAccountAsync(CancellationToken cancellationToken = default)
+        => await _pcAccount.GetLoginInfoAsync(cancellationToken).ConfigureAwait(false);
+
     /// <summary>强制重连（设置页「重新连接」）。</summary>
     public async Task ReconnectAsync(CancellationToken cancellationToken = default)
     {
@@ -335,6 +355,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         }
 
         _disposed = true;
+        await _pcAccount.DisposeAsync().ConfigureAwait(false);
         await DisposeHostAsync().ConfigureAwait(false);
     }
 
@@ -428,9 +449,6 @@ public sealed class InterconnectSession : IAsyncDisposable
         Client = null;
         Backend = InterconnectBackend.None;
         StatusText = "尚未连接互联服务";
-
-        // 断开后旧会话的投屏请求一并失效，避免下次连接沿用「已请求过」把自动拉起的会话当成用户的。
-        _sharedDesktopRequested = false;
     }
 
     /// <summary>

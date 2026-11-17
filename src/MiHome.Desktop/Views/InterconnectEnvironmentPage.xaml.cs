@@ -1,10 +1,11 @@
+using MiHome.Desktop.Services;
 using MiHome.Desktop.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>「运行环境」页：小米电脑管家安装 / 宿主 / 服务监测，检查更新与官方卸载入口。</summary>
+/// <summary>「运行环境」页：小米电脑管家安装 / 宿主 / 服务监测、防火墙入向放行、检查更新与官方卸载入口。</summary>
 public sealed partial class InterconnectEnvironmentPage : Page
 {
     public InterconnectEnvironmentPage()
@@ -47,6 +48,32 @@ public sealed partial class InterconnectEnvironmentPage : Page
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
             await uninstall();
+        }
+    }
+
+    /// <summary>以管理员权限重启：确认后拉起提权实例，再让当前进程正常退出（见 <see cref="ElevatedRelaunch"/>）。</summary>
+    private async void OnRestartElevatedClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "以管理员权限重启",
+            Content = "程序会先退出，再以管理员权限重新打开（会弹一次 UAC），窗口消失几秒属正常；"
+                      + "设置、登录态与互联会话都会自动恢复。\n\n"
+                      + "提示：管理员权限运行时，从资源管理器把文件拖进窗口会被系统（UIPI）拦掉，小米互传请用「选择文件」。",
+            PrimaryButtonText = "重启",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        if (ViewModel.TryRestartElevated())
+        {
+            App.Current.ExitApplication();
         }
     }
 }

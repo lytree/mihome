@@ -281,7 +281,7 @@ public sealed class XpmCallbackServer : IAsyncDisposable
     public static (string Topic, JsonNode? Payload)? TranslateEvent(
         string method,
         JsonNode? parameters,
-        Func<string, string>? directionOf = null)
+        Func<string, string?>? directionOf = null)
     {
         string Direction(string? taskId)
             => directionOf?.Invoke(taskId ?? string.Empty) ?? "send";
@@ -295,6 +295,14 @@ public sealed class XpmCallbackServer : IAsyncDisposable
                 if (string.IsNullOrEmpty(taskId))
                 {
                     return null;
+                }
+
+                // 宿主对本端自己发起的任务也会发 taskArrived：只有明确是「发送」时才按进度处理，
+                // 否则界面会显示成「发给自己」并让用户点接收 / 拒绝，把这次发送弄失败。
+                if (directionOf?.Invoke(taskId) == "send")
+                {
+                    return Progress(taskId, task?["deviceId"], "running", task?["fileCount"],
+                        null, null, null, "send");
                 }
 
                 return (InterconnectEvents.TransferArrived, new JsonObject

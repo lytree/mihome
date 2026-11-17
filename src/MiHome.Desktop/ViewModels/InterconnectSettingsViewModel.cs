@@ -21,6 +21,8 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     private string _notificationText = "未发送测试通知";
     private string _receiveDirectoryText = "尚未读取";
     private string _downloadDirectoryText = "尚未读取";
+    private string _localDeviceNameText = string.Empty;
+    private string _fileTransferSettingsStatus = string.Empty;
     private string _featureSettingsStatus = "尚未读取功能设置";
     private bool _sharedDesktopTaskbarEntryEnabled;
     private bool _applyingFeatureSettings;
@@ -37,6 +39,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         TestNotificationCommand = TrackAsync(TestNotificationAsync, () => IsAvailable, ShowError);
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsReconnecting, ShowError);
         OpenReceiveFolderCommand = TrackAsync(OpenReceiveFolderAsync, () => !IsReconnecting, ShowError);
+        SaveLocalDeviceNameCommand = TrackAsync(SaveLocalDeviceNameAsync, () => !IsReconnecting, ShowError);
         SaveClipboardShortcutCommand = TrackAsync(SaveClipboardShortcutAsync, () => !IsReconnecting, ShowError);
         SaveSharedDesktopShortcutsCommand = TrackAsync(
             SaveSharedDesktopShortcutsAsync, () => !IsReconnecting, ShowError);
@@ -120,6 +123,20 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
         private set => SetProperty(ref _downloadDirectoryText, value);
     }
 
+    /// <summary>本机在小米互传里显示的名称（可编辑，来源于 <c>midrop.getDeviceName</c>）。</summary>
+    public string LocalDeviceNameText
+    {
+        get => _localDeviceNameText;
+        set => SetProperty(ref _localDeviceNameText, value);
+    }
+
+    /// <summary>接收目录 / 本机名称的最近一次保存结果。</summary>
+    public string FileTransferSettingsStatus
+    {
+        get => _fileTransferSettingsStatus;
+        private set => SetProperty(ref _fileTransferSettingsStatus, value);
+    }
+
     /// <summary>功能设置的最近一次读取结果。</summary>
     public string FeatureSettingsStatus
     {
@@ -129,6 +146,9 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
 
     /// <summary>打开接收目录（宿主给的路径，不自己拼）。</summary>
     public ICommand OpenReceiveFolderCommand { get; }
+
+    /// <summary>保存本机在小米互传里显示的名称（<c>midrop.setDeviceName</c>）。</summary>
+    public ICommand SaveLocalDeviceNameCommand { get; }
 
     /// <summary>原生「打开剪贴板面板」快捷键，如 <c>Alt+V</c>（XPM state=10）。</summary>
     public string ClipboardShortcutText
@@ -275,6 +295,7 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
             var settings = await client.GetFeatureSettingsAsync().ConfigureAwait(true);
             ApplyFeatureSettings(settings);
             FeatureSettingsStatus = "功能设置已同步（getFeatureSettings）";
+            await RefreshDeviceNameAsync(client).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
@@ -348,9 +369,83 @@ public sealed class InterconnectSettingsViewModel : ObservableObject
     }
 
     /// <summary>优先让宿主打开接收目录（目录由宿主配置），失败再回退到本地路径。</summary>
-    private async Task OpenReceiveFolderAsync()
+    /// <summary>读本机互传名称；老版本宿主没有这个方法时保持空，不打扰用户。</summary>
+    private async Task RefreshDeviceNameAsync(InterconnectClient client)
+    {
+        try
+        {
+            LocalDeviceNameText = await client.GetLocalDeviceNameAsync().ConfigureAwait(true) ?? string.Empty;
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            LocalDeviceNameText = string.Empty;
+        }
+    }
+
+    /// <summary>保存本机在小米互传里显示的名称（<c>midrop.setDeviceName</c>）。</summary>
+    private async Task SaveLocalDeviceNameAsync()
     {
         var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected)
+        {
+            FileTransferSettingsStatus = "未连接互联服务，无法保存本机名称";
+            return;
+        }
+
+        var name = LocalDeviceNameText.Trim();
+        if (name.Length == 0)
+        {
+            FileTransferSettingsStatus = "本机名称不能为空";
+            return;
+        }
+
+        try
+        {
+            var receipt = await client.SetLocalDeviceNameAsync(name).ConfigureAwait(true);
+            FileTransferSettingsStatus = receipt.Accepted
+                ? $"已保存本机名称：{name}"
+                : $"保存失败：{receipt.Reason ?? "宿主拒绝"}";
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            FileTransferSettingsStatus = $"保存失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>改互传接收目录（设置页的目录选择器调用，<c>midrop.setDownloadFolder</c>）。</summary>
+    public async Task<bool> SetReceiveFolderAsync(string folder)
+    {
+        var client = AppServices.Interconnect.Client;
+        if (client is null || !AppServices.Interconnect.IsConnected)
+        {
+            FileTransferSettingsStatus = "未连接互联服务，无法修改接收目录";
+            return false;
+        }
+
+        try
+        {
+            var receipt = await client.SetFileTransferFolderAsync(folder).ConfigureAwait(true);
+            if (!receipt.Accepted)
+            {
+                FileTransferSettingsStatus = $"设置接收目录失败：{receipt.Reason ?? "宿主拒绝"}";
+                return false;
+            }
+
+            // 宿主可能把路径规范化（去尾斜杠、换真实大小写），回读一次显示真实值
+            var actual = await client.GetFileTransferFolderAsync().ConfigureAwait(true);
+            ReceiveDirectoryText = string.IsNullOrWhiteSpace(actual) ? folder : actual!;
+            FileTransferSettingsStatus = $"接收目录已改为：{ReceiveDirectoryText}";
+            return true;
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            FileTransferSettingsStatus = $"设置接收目录失败：{ex.Message}";
+            return false;
+        }
+    }
+
+    private async Task OpenReceiveFolderAsync()
+    {        var client = AppServices.Interconnect.Client;
         if (client is not null && AppServices.Interconnect.IsConnected)
         {
             try

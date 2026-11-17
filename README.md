@@ -279,9 +279,10 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 dotnet run build/build.cs -- --target=PublishDesktop
 
 # 桌面端运行包（唯一布局，2026-11-04 起不再随包 CLI）：
-# 平铺目录——exe 与 dll 同级，apphost 内嵌路径保持原样，不做任何改写
+# 平铺目录——exe 与 dll 同级，apphost 内嵌路径保持原样，不做任何改写；
+# 2026-11-17 起只交目录、脚本自己不再打 zip（压缩包由发布流水线按需现打）
 dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
-# 不传 --app-version 时包名会是 mihome-windows-local-x64（本地试手用，别拿去发）；
+# 不传 --app-version 时目录名会是 mihome-windows-local-x64（本地试手用，别拿去发）；
 # CI 会自己初始化版本（见 §5），所以 CI 产出永远带版本号。
 ```
 
@@ -386,7 +387,7 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 | 页面 | 内容 |
 | --- | --- |
 | **首页** | 本机名 + 小米互传 / 妙享桌面两张卡片（纯跳转，无通讯） |
-| **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（下拉切换在线/能力位、刷新、移除、扫码添加、设为常用、**响铃查找 / 停止响铃**、**电量（列表或 `deviceInfo.getDeviceBatteryLevel` 回读）**）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转） |
+| **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（设备列表：每台一张小卡、当前设备整行强调色、行内 hover 出「设为常用」、刷新、移除、扫码添加、**响铃查找 / 停止响铃**、**电量（列表或 `deviceInfo.getDeviceBatteryLevel` 回读）**）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转） |
 | **设备互联** | 只读的能力清单（设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板）+ 互联会话状态。~~五个本地开关~~ 已于 2026-11-04 移除：原生侧没有对应 `setFeatureSetting` 键，拨了不起作用 |
 | **小米互传** | 接收范围、保存位置、目标设备、传输列表与进度（真实 `count/transfers` 形状：文件名/文件数/体积/失败原因）、**发送（文件选择器或窗口拖拽）**、取消传输、收件接受/拒绝/取消接收、到达与完成弹系统通知 |
 | **妙享桌面** | 任务栏入口（`desktop.get/setTaskbarSwitch`）、**优先局域网互联（`get/setCanSupportWlan`）**、**投屏标题栏显示（`get/setTitleState`）**、**三个快捷键可编辑 / 回读 / 恢复默认（`get/updateShortcutKey{state:1/2/3}` + `checkShortcut` 冲突校验 + `resetShortcuts`）**、自动隐藏标题栏、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口）、**最近应用**（`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
@@ -682,8 +683,8 @@ dotnet test
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
-| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishWindows` 校验平铺布局（exe/dll 同级 / 根目录不许有脚本 / 不许残留 `bin/` 或 `native-interconnect/`），最后把带版本号的运行包 zip 作为附件上传 |
-| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ win-x64 自包含 CLI + Windows 运行包（`PublishWindows`，平铺目录）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishWindows` 校验平铺布局（exe/dll 同级 / 根目录不许有脚本 / 不许残留 `bin/` 或 `native-interconnect/` / 脚本不该再产 zip），最后把带版本号的运行包**目录**作为附件上传 |
+| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ Windows 运行包（`PublishWindows`，平铺目录）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release（2026-11-17 起不再附带 CLI） |
 
 **只发 Windows 产物，也不再发 nupkg**（2026-11-08 收敛）：非 Windows 的 CLI
 （linux-x64 / linux-arm64 / osx-arm64 / osx-x64）与 `MiHome.Core` / `MiHome.Ble` 的 nuget 包整项移出——
@@ -699,28 +700,32 @@ git push origin v0.3.0
 
 - **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
   `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
-- 产物命名：`mihome-<版本>-win-x64.zip`（CLI，单文件自包含，解压即用）、
-  `mihome-windows-<版本>-x64.zip`（Windows 运行包，平铺目录，框架依赖），
-  以及 `SHA256SUMS.txt`。
-- 桌面端与 CLI 在**同一个 GitHub Release** 发布，但各自独立打包（GitHub 上不合并成完整运行包）；
-  Windows 运行包**与本地跑的是同一种布局**（`PublishWindows`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**）：
+- 产物命名：`mihome-windows-<版本>-x64.zip`（Windows 运行包，平铺目录，框架依赖），
+  以及 `SHA256SUMS.txt`。**2026-11-17 起 Release 只发桌面端**，CLI 不再随发版。
+- Windows 运行包**与本地跑的是同一种布局**（`PublishWindows`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**）：
   `artifacts/publish/windows/mihome-windows-<版本>-x64/`，`mihome-desktop.exe` 与
   `mihome-desktop.dll` 以及其余 dll 同级（**2026-11-12 起从「根启动器 + bin/」回到平铺**），
   WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`）也在根目录，
   另带 `LICENSE` 与 `README-WINDOWS.txt`；apphost 内嵌路径保持原样，**不再做任何改写**
   （原 `PatchAppHost` / `build/AppHostPatcher.cs` 已删）。构建时会校验 exe 与 dll 同级、
   拒绝根目录出现 `.cmd` / `.ps1` 中转脚本、拒绝残留 `bin/` 与 `native-interconnect/`；
-  产物同名 `.zip`，Release 上直接复用这一个 zip。
+  **`PublishWindows` 只交这个目录，不再自己打 zip**（2026-11-17），
+  Release 附件里的 `mihome-windows-<版本>-x64.zip` 由 release 作业从该目录现打。
 - 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
   互联 / 妙享桌面需要另行安装**小米电脑管家**；缺失时**不回退进程内 Mock**，
   界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。
-- 流水线会用 `mihome --version` 自检产物版本是否等于 tag，避免「发出去的包还是上个版本」。
+- 流水线会用桌面端程序集的 `ProductVersion`（形如 `0.4.0+<sha>`）自检产物版本是否等于 tag，
+  避免「发出去的包还是上个版本」。
 - 不再发布到 nuget.org（2026-11-08）：`Pack` target 与 `NUGET_API_KEY` 推送步骤一并删除，
-  Release 附件只剩两个 zip 与 `SHA256SUMS.txt`。
+  Release 附件只剩一个 zip 与 `SHA256SUMS.txt`。
 
 本地复现核心发布命令（不需要 Docker）：
 
 ```bash
+# 与 release.yml 的 desktop 作业一致
+dotnet run build/build.cs -- --target=PublishWindows --app-version=0.4.0
+
+# CLI 项目仍保留（可本地自行发布），但 2026-11-17 起不进发布链路、不进 Release 附件
 dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/cli
 ```

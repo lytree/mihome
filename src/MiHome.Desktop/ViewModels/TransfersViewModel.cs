@@ -743,9 +743,10 @@ public sealed class TransfersViewModel : ObservableObject
         // 完成通知统一由 FileTransferInbox 推送（应用级常驻，不依赖本页是否打开）。
 
         // 等待确认的接收任务：事件里没有 arrived 时，用 waiting/pending 补一条待确认请求。
-        // 状态快照里的条目没有 direction（见 09-file-transfer.md §4.4），不能按 direction 过滤，
-        // 否则手机 / 平板发起的接收会一直停在 waiting 而弹不出确认。
-        if (progress.Status?.ToLowerInvariant() is "waiting" or "pending")
+        // **必须同时看方向**：本端发起的发送任务也会停在 waiting（等对端接手），只看状态的话
+        // 发送方自己会弹出「xxx 请求发送 N 个文件」，点接受必然失败（该任务没有接收参数），
+        // 界面上就是「文件传给了自己」。方向由判定统一收口，见 TransferIncomingPolicy。
+        if (TransferIncomingPolicy.IsIncomingWaiting(progress))
         {
             AppServices.TransferInbox.Adopt(
                 progress.OperationId,

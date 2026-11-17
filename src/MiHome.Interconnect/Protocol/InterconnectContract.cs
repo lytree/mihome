@@ -68,6 +68,18 @@ public static class InterconnectMethods
     /// <summary>打开接收文件夹（XPM <c>midrop.downloadFileExplorer</c>，由宿主决定真实目录）。</summary>
     public const string OpenFileTransferFolder = "interconnect.openFileTransferFolder";
 
+    /// <summary>读取互传接收目录（XPM <c>midrop.getDownloadFolder</c>）。</summary>
+    public const string GetFileTransferFolder = "interconnect.getFileTransferFolder";
+
+    /// <summary>设置互传接收目录（XPM <c>midrop.setDownloadFolder</c>，载荷 <c>{folder}</c>）。</summary>
+    public const string SetFileTransferFolder = "interconnect.setFileTransferFolder";
+
+    /// <summary>读取本机在小米互传里显示的名称（XPM <c>midrop.getDeviceName</c>）。</summary>
+    public const string GetLocalDeviceName = "interconnect.getLocalDeviceName";
+
+    /// <summary>设置本机在小米互传里显示的名称（XPM <c>midrop.setDeviceName</c>，载荷 <c>{name}</c>）。</summary>
+    public const string SetLocalDeviceName = "interconnect.setLocalDeviceName";
+
     /// <summary>恢复妙享桌面三个快捷键默认值（XPM <c>desktop.resetShortcuts</c>）。</summary>
     public const string ResetSharedDesktopShortcuts = "interconnect.resetSharedDesktopShortcuts";
 

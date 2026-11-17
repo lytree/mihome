@@ -33,6 +33,11 @@ public sealed class XpmPayloadMapperTests
         {"statuses":[{"deviceId":3546743164,"event":"","state":2,"task":{"channel":159,"deviceId":3546743164,"fileCount":2,"nounce":33776,"taskId":500,"taskType":1},"taskId":500,"type":1}]}
         """;
 
+    /// <summary><c>midrop.getCachedDeviceList</c>：uint 设备号 + idhash 的对应关系。</summary>
+    private const string CachedDeviceListPayload = """
+        {"devices":[{"address":0,"busyWithMe":false,"canUseWlan":true,"deviceId":"D367017C","id":3546743164,"idhash":"D367017C"}]}
+        """;
+
     [Fact]
     public void MapDevices_KeepsNativeHexIdAndCapabilities()
     {
@@ -232,6 +237,23 @@ public sealed class XpmPayloadMapperTests
         Assert.Equal("D367017C", payload["deviceId"]!.GetValue<string>());
         Assert.Equal(3, payload["fileCount"]!.GetValue<int>());
         Assert.Equal("a.jpg", payload["fileName"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void TranslateEvent_TaskArrived_OutgoingTask_EmitsProgressNotArrival()
+    {
+        // 宿主对本端自己发起的任务也发 taskArrived：不能弹成对端请求（界面会显示「发给自己」）。
+        var translated = XpmCallbackServer.TranslateEvent(
+            "smartshare.midrop.event.taskArrived",
+            JsonNode.Parse(
+                """{"task":{"taskId":500,"deviceId":3546743164,"fileCount":3,"taskType":0}}"""),
+            _ => "send");
+
+        Assert.NotNull(translated);
+        Assert.Equal(InterconnectEvents.TransferProgress, translated!.Value.Topic);
+        var payload = translated.Value.Payload!;
+        Assert.Equal("send", payload["direction"]!.GetValue<string>());
+        Assert.Equal("running", payload["status"]!.GetValue<string>());
     }
 
     [Fact]
@@ -671,6 +693,52 @@ public sealed class XpmPayloadMapperTests
         Assert.Equal(
             1,
             fake.Calls.Count(call => call.Method == "smartshare.midrop.task.progress.get"));
+    }
+
+    [Fact]
+    public async Task SendFileTransfer_UsesNumericMidropDeviceId()
+    {
+        // 宿主对 deviceId 是字符串的请求也回 ok，但任务落到本机（界面显示「发给自己」），
+        // 所以换号后必须传数字。
+        var fake = new FakeXpmClient()
+            .Map("smartshare.midrop.getCachedDeviceList", CachedDeviceListPayload)
+            .Map("smartshare.midrop.createSendTask", """{"ok":true}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        await caller.CallAsync(
+            InterconnectMethods.SendFileTransfer,
+            new JsonObject
+            {
+                ["deviceId"] = "D367017C",
+                ["filePaths"] = new JsonArray { @"C:\temp\a.jpg" },
+            },
+            null,
+            CancellationToken.None);
+
+        var send = fake.Calls.Single(call => call.Method == "smartshare.midrop.createSendTask");
+        Assert.Equal(System.Text.Json.JsonValueKind.Number, send.Parameters!["deviceId"]!.GetValueKind());
+        Assert.Equal(3546743164u, send.Parameters["deviceId"]!.GetValue<uint>());
+    }
+
+    [Fact]
+    public async Task SendFileTransfer_ThrowsReadableError_WhenMidropDeviceMissing()
+    {
+        var fake = new FakeXpmClient()
+            .Map("smartshare.midrop.getCachedDeviceList", """{"devices":[]}""");
+        var caller = new XpmInterconnectCaller(fake);
+
+        var ex = await Assert.ThrowsAsync<InterconnectException>(() => caller.CallAsync(
+            InterconnectMethods.SendFileTransfer,
+            new JsonObject
+            {
+                ["deviceId"] = "D367017C",
+                ["filePaths"] = new JsonArray { @"C:\temp\a.jpg" },
+            },
+            null,
+            CancellationToken.None));
+
+        Assert.Contains("互传通道", ex.Message);
+        Assert.DoesNotContain(fake.Calls, call => call.Method == "smartshare.midrop.createSendTask");
     }
 
     /// <summary>记录调用并返回预置载荷的 XPM 宿主替身（未预置的方法按 -32601 处理）。</summary>

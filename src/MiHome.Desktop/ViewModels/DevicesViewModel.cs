@@ -30,8 +30,6 @@ public sealed class DevicesViewModel : ObservableObject
     private bool _isRinging;
     private InterconnectDevice? _selectedDevice;
 
-    /// <summary>正在重建设备列表（<see cref="ApplyDevices"/>）；期间下拉列表回写的 null 选择要忽略。</summary>
-    private bool _rebuildingDevices;
     private string _statusMessage = "正在加载设备…";
     private bool _isBusy;
     private bool _qrActive;
@@ -47,12 +45,6 @@ public sealed class DevicesViewModel : ObservableObject
     private bool _hasActiveTransfer;
     private bool _isSending;
 
-    /// <summary>设备列表定时刷新间隔：设备上下线没有稳定推送，只能定时问一次。</summary>
-    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(10);
-
-    /// <summary>页面卸载时取消定时刷新。</summary>
-    private readonly CancellationTokenSource _refreshCancellation = new();
-
     public DevicesViewModel()
     {
         Devices = [];
@@ -65,12 +57,10 @@ public sealed class DevicesViewModel : ObservableObject
         _hc.DeviceBatteryChanged += OnDeviceBatteryChanged;
 
         RefreshCommand = TrackAsync(RefreshAsync, () => !IsBusy, ShowError);
-        SwitchCommand = TrackAsync(PinAsync, () => HasSelectedDevice && !IsBusy, ShowError);
         RemoveCommand = TrackAsync(RemoveAsync, () => HasSelectedDevice && !IsBusy, ShowError);
         AddDeviceCommand = TrackAsync(AddDeviceAsync, () => !IsBusy, ShowError);
         CancelAddDeviceCommand = TrackAsync(CancelAddDeviceAsync, () => IsQrActive, ShowError);
         RingCommand = TrackAsync(ToggleRingAsync, () => CanRing && !IsBusy, ShowError);
-        _ = RunPeriodicRefreshAsync(_refreshCancellation.Token);
     }
 
     public ObservableCollection<InterconnectDevice> Devices { get; }
@@ -216,60 +206,123 @@ public sealed class DevicesViewModel : ObservableObject
         private set => SetProperty(ref _isSending, value);
     }
 
+    /// <summary>
+    /// 当前设备。
+    /// <para>
+    /// 设备模型（<see cref="InterconnectDevice"/>）是不可变对象，宿主每次刷新都换一批新实例，
+    /// 下拉列表在实例被替换的那一下还会把 <c>SelectedItem</c> 回写成 <c>null</c>。
+    /// 所以这里必须先按 **id** 判断是「同一台换了实例」还是「用户真的换了 / 设备没了」：
+    /// 前者只换引用，不重跑切设备副作用（清传输状态、重置响铃、通知子 VM），
+    /// 否则列表每刷新一次右侧就跟着闪一次。
+    /// </para>
+    /// </summary>
     public InterconnectDevice? SelectedDevice
     {
         get => _selectedDevice;
         set
         {
-            // Devices.Clear() 会让下拉列表把 SelectedItem 回写成 null；重建期间挡掉这个回写，
-            // 否则设备列表每次刷新（宿主 event 很频繁）都会把用户刚选中的设备清空，
-            // 表现为「点平板 → 又跳回未连接 / 手机」。重建完成后由 ApplyDevices 按 id 还原。
-            if (_rebuildingDevices && value is null)
+            // 同一台设备换了实例：只换引用（能力位、在线态可能在快照里变了，功能项清单会重算）
+            if (value is not null &&
+                _selectedDevice is not null &&
+                DeviceIdCodec.AreEquivalent(_selectedDevice.Id, value.Id))
             {
+                BindSelectedDevice(value, switchDevice: false);
                 return;
             }
 
-            var previousId = _selectedDevice?.Id;
-            if (SetProperty(ref _selectedDevice, value))
+            // 列表回写的 null：设备还在列表里（只是换了实例）就还原成同一台，不当作「取消选择」
+            if (value is null && _selectedDevice is not null && FindDevice(_selectedDevice.Id) is { } rebound)
             {
-                // 只在真的换了一台设备时记一行：列表刷新会换新实例，不能按引用判断。
-                if (value is not null && !DeviceIdCodec.AreEquivalent(previousId, value.Id))
-                {
-                    AppLog.Write($"切换当前设备：{value.DisplayName}（{value.Id}）");
-                }
-
-                OnPropertyChanged(nameof(SelectedDeviceSummary));
-                OnPropertyChanged(nameof(CurrentDeviceName));
-                OnPropertyChanged(nameof(FileTransferHint));
-                OnPropertyChanged(nameof(HasSelectedDevice));
-                OnPropertyChanged(nameof(DeviceKindText));
-                OnPropertyChanged(nameof(IsPadDevice));
-                OnPropertyChanged(nameof(IsPhoneDevice));
-                OnPropertyChanged(nameof(ShowPhoneHero));
-                OnPropertyChanged(nameof(ShowPadHero));
-                OnPropertyChanged(nameof(ShowEmptyState));
-                OnPropertyChanged(nameof(CanSendFiles));
-                OnPropertyChanged(nameof(CanRing));
-                OnPropertyChanged(nameof(BatteryStatusText));
-                OnPropertyChanged(nameof(HasBattery));
-                IsRinging = false;
-                RefreshFeatures();
-                // 传输状态是「按设备」的，换设备后不沿用上一台的结果
-                TransferStatusText = string.Empty;
-                TransferPercent = 0;
-                HasActiveTransfer = false;
-
-                // 概览上的「妙享桌面 / 最近应用 / 互传」跟着左侧选中的设备走，避免两边各选一台。
-                // 明确交给子 VM「跟随」而不是只在列表里找一下：目标不支持对应能力时子 VM 会清空选中并说明，
-                // 不会继续停留在上一台设备上（否则界面显示已切换，右侧操作仍打到旧设备）。
-                Screen.FollowPageDevice(value);
-                Transfers.FollowPageDevice(value);
-
-                if (value is not null)
-                {
-                    _ = RefreshBatteryAsync(value);
-                }
+                BindSelectedDevice(rebound, switchDevice: false);
+                return;
             }
+
+            BindSelectedDevice(value, switchDevice: true);
+        }
+    }
+
+    /// <summary>按 id 在设备列表里找同一台（宿主 idhash 大小写有时不一致）。</summary>
+    private InterconnectDevice? FindDevice(string? id)
+    {
+        if (id is null)
+        {
+            return null;
+        }
+
+        foreach (var device in Devices)
+        {
+            if (DeviceIdCodec.AreEquivalent(device.Id, id))
+            {
+                return device;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 落地选中设备并广播派生属性。
+    /// <paramref name="switchDevice"/> 为 <c>false</c> 表示「同一台设备换了个快照实例」，
+    /// 不动按设备保存的运行态；为 <c>true</c> 才是真的切设备。
+    /// </summary>
+    private void BindSelectedDevice(InterconnectDevice? value, bool switchDevice)
+    {
+        if (ReferenceEquals(_selectedDevice, value))
+        {
+            return;
+        }
+
+        var previousId = _selectedDevice?.Id;
+        _selectedDevice = value;
+        OnPropertyChanged(nameof(SelectedDevice));
+
+        // 只在真的换了一台设备时记一行：列表刷新会换新实例，不能按引用判断。
+        if (value is not null && !DeviceIdCodec.AreEquivalent(previousId, value.Id))
+        {
+            AppLog.Write($"切换当前设备：{value.DisplayName}（{value.Id}）");
+        }
+
+        OnPropertyChanged(nameof(SelectedDeviceSummary));
+        OnPropertyChanged(nameof(CurrentDeviceName));
+        OnPropertyChanged(nameof(FileTransferHint));
+        OnPropertyChanged(nameof(HasSelectedDevice));
+        OnPropertyChanged(nameof(DeviceKindText));
+        OnPropertyChanged(nameof(IsPadDevice));
+        OnPropertyChanged(nameof(IsPhoneDevice));
+        OnPropertyChanged(nameof(ShowPhoneHero));
+        OnPropertyChanged(nameof(ShowPadHero));
+        OnPropertyChanged(nameof(ShowEmptyState));
+        OnPropertyChanged(nameof(CanSendFiles));
+        OnPropertyChanged(nameof(CanRing));
+        OnPropertyChanged(nameof(BatteryStatusText));
+        OnPropertyChanged(nameof(HasBattery));
+
+        if (!switchDevice)
+        {
+            // 同一台设备的新快照：新实例照旧转给子 VM（它们内部按 id 找设备，同 id 不会重写状态行），
+            // 但「切设备」才清的那几项（传输进度、响铃、过程提示）保持不动——这正是之前闪烁的来源。
+            Screen.FollowPageDevice(value);
+            Transfers.FollowPageDevice(value);
+            RefreshFeatures();
+            return;
+        }
+
+        IsRinging = false;
+        RefreshFeatures();
+        // 传输状态是「按设备」的，换设备后不沿用上一台的结果
+        TransferStatusText = string.Empty;
+        TransferPercent = 0;
+        HasActiveTransfer = false;
+
+        // 概览上的「妙享桌面 / 最近应用 / 互传」跟着左侧选中的设备走，避免两边各选一台。
+        // 明确交给子 VM「跟随」而不是只在列表里找一下：目标不支持对应能力时子 VM 会清空选中并说明，
+        // 不会继续停留在上一台设备上（否则界面显示已切换，右侧操作仍打到旧设备）。
+        Screen.FollowPageDevice(value);
+        Transfers.FollowPageDevice(value);
+
+        if (value is not null)
+        {
+            _ = RefreshBatteryAsync(value);
         }
     }
 
@@ -310,8 +363,6 @@ public sealed class DevicesViewModel : ObservableObject
 
     public ICommand RefreshCommand { get; }
 
-    public ICommand SwitchCommand { get; }
-
     public ICommand RemoveCommand { get; }
 
     public ICommand AddDeviceCommand { get; }
@@ -321,47 +372,15 @@ public sealed class DevicesViewModel : ObservableObject
     /// <summary>响铃 / 停止响铃（XPM <c>deviceRing.*</c>）。</summary>
     public ICommand RingCommand { get; }
 
-    /// <summary>页面卸载时解绑事件并停掉定时刷新（页面每次导航都会新建）。</summary>
+    /// <summary>页面卸载时解绑事件（页面每次导航都会新建）。</summary>
     public void Detach()
     {
-        _refreshCancellation.Cancel();
         _hc.DevicesChanged -= OnDevicesChanged;
         _hc.StateChanged -= OnSessionStateChanged;
         _hc.AddDeviceQrStatusChanged -= OnAddDeviceQrStatus;
         _hc.TransferProgressReceived -= OnTransferProgress;
         _hc.RingStatusChanged -= OnRingStatusChanged;
         _hc.DeviceBatteryChanged -= OnDeviceBatteryChanged;
-    }
-
-    /// <summary>
-    /// 定时刷新设备列表：列表不落本地文件，设备离线 / 重新上线只靠下一次轮询刷新。
-    /// 计时器在后台线程，刷新必须回到 UI 线程（集合与属性都在 UI 线程上）。
-    /// </summary>
-    private async Task RunPeriodicRefreshAsync(CancellationToken token)
-    {
-        using var timer = new PeriodicTimer(RefreshInterval);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
-            {
-                if (!_hc.IsConnected)
-                {
-                    continue;
-                }
-
-                AppServices.Post(() =>
-                {
-                    if (!IsBusy)
-                    {
-                        _ = RefreshAsync();
-                    }
-                });
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // 页面卸载
-        }
     }
 
     private void OnSessionStateChanged()
@@ -526,12 +545,12 @@ public sealed class DevicesViewModel : ObservableObject
             var previousId = SelectedDevice?.Id;
             var devices = await client.ListDevicesAsync().ConfigureAwait(true);
 
-            // 只认原生此刻返回的列表：不落本地文件，离线设备靠定时刷新重新发现。
+            // 只认原生此刻返回的列表：不落本地文件，设备上下线靠用户手动点「刷新」重新发现。
             ApplyDevices(devices);
 
             var remembered = AppServices.Settings.RememberedDeviceId;
-            SelectedDevice = (previousId is null ? null : Devices.FirstOrDefault(d => d.Id == previousId))
-                ?? (remembered is null ? null : Devices.FirstOrDefault(d => d.Id == remembered))
+            SelectedDevice = (previousId is null ? null : FindDevice(previousId))
+                ?? (remembered is null ? null : FindDevice(remembered))
                 ?? Devices.FirstOrDefault(d => d.Selected)
                 ?? Devices.FirstOrDefault(d => d.IsOnline)
                 ?? Devices.FirstOrDefault();
@@ -556,11 +575,14 @@ public sealed class DevicesViewModel : ObservableObject
         }
     }
 
-    /// <summary>设为常用 = <c>switchDevice</c>（切换当前互联设备）。</summary>
-    private async Task PinAsync()
+    /// <summary>
+    /// 设为常用 = <c>switchDevice</c>（切换当前互联设备）。
+    /// <para>入口在设备列表每行 hover 出来的「设为常用」（与电脑管家外壳一致，按行操作），
+    /// 所以这里收设备参数，而不是只认 <see cref="SelectedDevice"/>。</para>
+    /// </summary>
+    public async Task PinDeviceAsync(InterconnectDevice? device)
     {
         var client = _hc.Client;
-        var device = SelectedDevice;
         if (client is null || !_hc.IsConnected || device is null)
         {
             StatusMessage = _hc.LastError ?? _hc.StatusText;
@@ -725,51 +747,152 @@ public sealed class DevicesViewModel : ObservableObject
         StatusMessage = "已取消扫码添加";
     }
 
+    /// <summary>
+    /// 应用宿主返回的设备快照。
+    /// <para>
+    /// **不要 <c>Clear</c> 再逐条 <c>Add</c>**：下拉列表会整批销毁重建，打开着的列表会闪成空白，
+    /// 选中项也会被冲掉。这里按 id 增量对齐——内容没变就完全不动集合（一次
+    /// <c>CollectionChanged</c> 都不发），只有真的新增 / 消失 / 内容变化时才改对应条目。
+    /// </para>
+    /// </summary>
     private void ApplyDevices(IReadOnlyList<InterconnectDevice> devices)
     {
-        // 必须在清空前记下当前设备 id：Devices.Clear() 会让下拉列表回写 null 选择，
-        // 清空之后再读 SelectedDevice 就拿不到用户选的那台了。
-        var previousId = SelectedDevice?.Id;
-
-        _rebuildingDevices = true;
-        try
+        var desired = new List<InterconnectDevice>(devices.Count);
+        var batteryChanged = false;
+        foreach (var device in devices)
         {
-            Devices.Clear();
-            foreach (var device in devices)
+            if (device.BatteryLevel is not null)
             {
-                if (device.BatteryLevel is not null)
+                var battery = new DeviceBattery
                 {
-                    _batteries[device.Id] = new DeviceBattery
-                    {
-                        DeviceId = device.Id,
-                        Level = device.BatteryLevel,
-                        Charging = device.Charging,
-                    };
-                }
+                    DeviceId = device.Id,
+                    Level = device.BatteryLevel,
+                    Charging = device.Charging,
+                };
 
-                if (!_hiddenDeviceIds.Contains(device.Id))
+                // DeviceBattery 是 record，直接按值比较，避免每轮刷新都触发一次文案通知
+                if (!_batteries.TryGetValue(device.Id, out var previous) || previous != battery)
                 {
-                    Devices.Add(device);
+                    _batteries[device.Id] = battery;
+                    batteryChanged = true;
                 }
             }
-        }
-        finally
-        {
-            _rebuildingDevices = false;
+
+            if (!_hiddenDeviceIds.Contains(device.Id))
+            {
+                desired.Add(device);
+            }
         }
 
-        OnPropertyChanged(nameof(DeviceCountText));
-        OnPropertyChanged(nameof(HasDevices));
-
-        if (previousId is not null)
+        if (ReconcileDevices(desired))
         {
-            // 列表刷新会换一批新实例：按 id 还原，大小写差异也要认（宿主 idhash 有时大小写不一致）；
-            // 设备真的不在了（被移除 / 掉线剔除）就清空。
-            SelectedDevice = Devices.FirstOrDefault(d => DeviceIdCodec.AreEquivalent(d.Id, previousId));
+            OnPropertyChanged(nameof(DeviceCountText));
+            OnPropertyChanged(nameof(HasDevices));
+
+            // 选中那台可能刚换了实例：ViewModel 里的引用跟上，界面绑定的还是同一台
+            if (_selectedDevice is not null &&
+                FindDevice(_selectedDevice.Id) is { } current &&
+                !ReferenceEquals(current, _selectedDevice))
+            {
+                BindSelectedDevice(current, switchDevice: false);
+            }
+        }
+
+        if (batteryChanged)
+        {
+            OnPropertyChanged(nameof(BatteryStatusText));
+            OnPropertyChanged(nameof(HasBattery));
+            OnPropertyChanged(nameof(SelectedDeviceSummary));
         }
 
         RefreshFeatures();
     }
+
+    /// <summary>
+    /// 把 <see cref="Devices"/> 对齐到 <paramref name="desired"/>，算法照抄电脑管家 WPF 外壳
+    /// <c>DeviceCenterListViewModel.SynchronizeDeviceCollection</c>（6.0.0.39 反编译）：逐位比对，
+    /// 同内容直接跳过；同 id 在后面的就 <c>Move</c> 上来（顺带补一次内容替换）；找不到才 <c>Insert</c>；
+    /// 最后把多出来的尾部裁掉。全程不 <c>Clear</c>，容器、滚动位置与选中项都留着。
+    /// <para>外壳那边条目是稳定的 <c>DeviceModel</c>（引用相等即内容相等），我们的是不可变快照，
+    /// 所以「相等」换成 <see cref="IsSameDevice"/> 的逐字段比较。</para>
+    /// <para>返回集合是否真的变了：返回 <c>false</c> 时连一次 <c>CollectionChanged</c> 都没发生。</para>
+    /// </summary>
+    private bool ReconcileDevices(IReadOnlyList<InterconnectDevice> desired)
+    {
+        var changed = false;
+
+        for (var i = 0; i < desired.Count; i++)
+        {
+            var target = desired[i];
+            if (i < Devices.Count && IsSameDevice(Devices[i], target))
+            {
+                continue;
+            }
+
+            var existing = IndexOfDevice(target.Id, i + 1);
+            if (existing >= 0)
+            {
+                Devices.Move(existing, i);
+                if (!IsSameDevice(Devices[i], target))
+                {
+                    // 位置对齐了但快照内容变了：单条 replace，容器复用而不是整列重建
+                    Devices[i] = target;
+                }
+            }
+            else if (i < Devices.Count && DeviceIdCodec.AreEquivalent(Devices[i].Id, target.Id))
+            {
+                // 同位是同一台的旧快照：原位替换（外壳靠引用相等跳过这一步，我们不行）
+                Devices[i] = target;
+            }
+            else
+            {
+                Devices.Insert(i, target);
+            }
+
+            changed = true;
+        }
+
+        // 宿主不再上报的设备（以及对齐后多出来的旧条目）从尾部裁掉
+        while (Devices.Count > desired.Count)
+        {
+            Devices.RemoveAt(Devices.Count - 1);
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    private int IndexOfDevice(string id, int startIndex)
+    {
+        for (var i = startIndex; i < Devices.Count; i++)
+        {
+            if (DeviceIdCodec.AreEquivalent(Devices[i].Id, id))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// 两份设备快照是否等价（决定能不能沿用原实例）。只比界面会读到的字段：
+    /// 宿主快照里那些一会儿一变、界面根本不显示的项不该让下拉列表重建。
+    /// </summary>
+    private static bool IsSameDevice(InterconnectDevice left, InterconnectDevice right)
+        => string.Equals(left.Id, right.Id, StringComparison.Ordinal) &&
+           string.Equals(left.DisplayName, right.DisplayName, StringComparison.Ordinal) &&
+           string.Equals(left.Type, right.Type, StringComparison.Ordinal) &&
+           string.Equals(left.CapabilitiesText, right.CapabilitiesText, StringComparison.Ordinal) &&
+           left.Capabilities == right.Capabilities &&
+           left.Online == right.Online &&
+           left.Selected == right.Selected &&
+           left.SameAccount == right.SameAccount &&
+           left.InterconnectEligible == right.InterconnectEligible &&
+           left.BatteryLevel == right.BatteryLevel &&
+           left.Charging == right.Charging &&
+           left.LastSeenAt == right.LastSeenAt &&
+           left.RecentApps.SequenceEqual(right.RecentApps, StringComparer.Ordinal);
 
     /// <summary>
     /// 重建功能项清单：能力位决定"可用 / 对方未开放"，宿主有没有对应方法决定"原生未实现"。
@@ -777,13 +900,19 @@ public sealed class DevicesViewModel : ObservableObject
     /// </summary>
     private void RefreshFeatures()
     {
-        Features.Clear();
         var client = _hc.Client;
         Func<string, bool>? implemented =
             client is null ? null : method => client.IsHostImplemented(method);
-        foreach (var feature in DeviceFeatureCatalog.Describe(SelectedDevice, implemented))
+        var desired = DeviceFeatureCatalog.Describe(SelectedDevice, implemented);
+
+        // 清单没变就别碰集合：ItemsControl 跟着重建同样会闪，而设备列表每几秒刷一次。
+        if (!desired.SequenceEqual(Features))
         {
-            Features.Add(feature);
+            Features.Clear();
+            foreach (var feature in desired)
+            {
+                Features.Add(feature);
+            }
         }
 
         OnPropertyChanged(nameof(HasFeatures));

@@ -1,9 +1,13 @@
+using MiHome.Interconnect.Client;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 
 namespace MiHome.Desktop.Views.Controls;
 
-/// <summary>互联页左侧的设备面板（设备名 / 类型 / 示意图 + 常用 / 扫码添加入口）。</summary>
+/// <summary>
+/// 互联页左侧的设备面板：设备列表（每台一张小卡，对齐电脑管家外壳的形态）+ 所选设备示意图 + 快捷能力。
+/// </summary>
 public sealed partial class DevicePanelControl : UserControl
 {
     public DevicePanelControl() => InitializeComponent();
@@ -23,4 +27,45 @@ public sealed partial class DevicePanelControl : UserControl
     /// <summary>响铃查找 / 停止响铃。</summary>
     private void OnRingClick(object sender, RoutedEventArgs e)
         => (DataContext as ViewModels.DevicesViewModel)?.RingCommand.Execute(null);
+
+    /// <summary>按行「设为常用」= <c>switchDevice</c>（原页头那枚胶囊按钮，现在跟着设备行走）。</summary>
+    private void OnPinDeviceClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: InterconnectDevice device })
+        {
+            _ = (DataContext as ViewModels.DevicesViewModel)?.PinDeviceAsync(device);
+        }
+    }
+
+    private void OnDeviceRowPointerEntered(object sender, PointerRoutedEventArgs e)
+        => SetRowPinVisible(sender, visible: true);
+
+    private void OnDeviceRowPointerExited(object sender, PointerRoutedEventArgs e)
+        => SetRowPinVisible(sender, visible: false);
+
+    /// <summary>
+    /// 行内「设为常用」位置常驻但平时透明，hover 进这一行才浮出来（外壳同样是 hover 才显示置顶操作）。
+    /// 按钮在 DataTemplate 里取不到名字，用 <c>Tag="RowPin"</c> 认人；
+    /// 已经是常用（设备 <c>Selected</c>）的那行没有这条操作，不浮出。
+    /// </summary>
+    private static void SetRowPinVisible(object sender, bool visible)
+    {
+        if (sender is not Panel row)
+        {
+            return;
+        }
+
+        var selectable = row.DataContext is not InterconnectDevice { Selected: true };
+        foreach (var child in row.Children)
+        {
+            if (child is not Button { Tag: "RowPin" } pin)
+            {
+                continue;
+            }
+
+            var show = visible && selectable;
+            pin.Opacity = show ? 1 : 0;
+            pin.IsHitTestVisible = show;
+        }
+    }
 }

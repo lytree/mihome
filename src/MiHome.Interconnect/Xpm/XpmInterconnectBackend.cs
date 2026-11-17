@@ -54,6 +54,10 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     private const string DesktopTitleGet = "smartshare.desktop.getTitleState";
     private const string DesktopTitleSet = "smartshare.desktop.setTitleState";
     private const string OpenReceiveFolder = "smartshare.midrop.downloadFileExplorer";
+    private const string DownloadFolderGet = "smartshare.midrop.getDownloadFolder";
+    private const string DownloadFolderSet = "smartshare.midrop.setDownloadFolder";
+    private const string DeviceNameGet = "smartshare.midrop.getDeviceName";
+    private const string DeviceNameSet = "smartshare.midrop.setDeviceName";
 
     /// <summary>原生「打开剪贴板面板」快捷键的状态槽位（妙享桌面用 1/2/3）。</summary>
     private const int ClipboardShortcutState = 10;
@@ -93,6 +97,10 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         InterconnectMethods.StopRing,
         InterconnectMethods.GetDeviceBatteryLevel,
         InterconnectMethods.OpenFileTransferFolder,
+        InterconnectMethods.GetFileTransferFolder,
+        InterconnectMethods.SetFileTransferFolder,
+        InterconnectMethods.GetLocalDeviceName,
+        InterconnectMethods.SetLocalDeviceName,
         InterconnectMethods.ResetSharedDesktopShortcuts,
         InterconnectMethods.OpenSharedDesktop,
         InterconnectMethods.GetSharedDesktopStatus,
@@ -134,6 +142,14 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
             InterconnectMethods.GetDeviceBatteryLevel => await DeviceBatteryAsync(parameters, cancellationToken)
                 .ConfigureAwait(false),
             InterconnectMethods.OpenFileTransferFolder => await OpenFileTransferFolderAsync(cancellationToken)
+                .ConfigureAwait(false),
+            InterconnectMethods.GetFileTransferFolder => await GetFileTransferFolderAsync(cancellationToken)
+                .ConfigureAwait(false),
+            InterconnectMethods.SetFileTransferFolder => await SetFileTransferFolderAsync(parameters, cancellationToken)
+                .ConfigureAwait(false),
+            InterconnectMethods.GetLocalDeviceName => await GetLocalDeviceNameAsync(cancellationToken)
+                .ConfigureAwait(false),
+            InterconnectMethods.SetLocalDeviceName => await SetLocalDeviceNameAsync(parameters, cancellationToken)
                 .ConfigureAwait(false),
             InterconnectMethods.ResetSharedDesktopShortcuts => await ResetSharedDesktopShortcutsAsync(
                 cancellationToken).ConfigureAwait(false),
@@ -310,21 +326,42 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     /// <summary>
     /// 账号态：<c>miAccount.getLoginStatus</c> 只在部分版本回 <c>loggedIn</c>，
     /// 拿不到时用 <c>devicepin.getPinnedDevices</c> 的 <c>AccountNotReady</c> 兜底。
+    /// <para>
+    /// 账号 uid 只在后者的 <c>currentAccountId</c> 里：6.0.0.39 实测
+    /// <c>getLoginStatus</c> 只回 <c>{"ok":true}</c>，而 <c>getPinnedDevices</c> 回
+    /// <c>{"accounts":[],"currentAccountId":"2218394416"}</c>，与米家 <c>auth.json</c> 的
+    /// <c>userId</c> 是同一个值。宿主没有 <c>getAccountInfo</c> / <c>getUserInfo</c>
+    /// （都回 <c>method not found</c>），所以昵称 / 头像拿不到，只能拿 uid。
+    /// </para>
     /// </summary>
     private async Task<JsonNode?> AccountAsync(CancellationToken cancellationToken)
     {
+        // 某些版本会在登录态里带 uid；带了就先留着，下面 pinned 再兜一次。
+        var userId = string.Empty;
+        var loginStatusKnown = false;
+
         try
         {
             var status = await client.InvokeAsync(
                 "smartshare.miAccount.getLoginStatus", null, null, cancellationToken).ConfigureAwait(false);
+
+            userId = Text(status?["userId"]) ?? Text(status?["accountId"]) ?? string.Empty;
+
             if (status?["loggedIn"] is JsonValue loggedIn && loggedIn.TryGetValue<bool>(out var logged))
             {
-                return new JsonObject
+                loginStatusKnown = true;
+                if (!logged)
                 {
-                    ["loggedIn"] = logged,
-                    ["source"] = "xpm",
-                    ["tokenAvailable"] = logged,
-                };
+                    // 明确回「未登录」时不用再问 pinned，省一次往返。
+                    return new JsonObject
+                    {
+                        ["loggedIn"] = false,
+                        ["source"] = "xpm",
+                        ["tokenAvailable"] = false,
+                        ["userId"] = string.Empty,
+                        ["reason"] = "AccountNotReady",
+                    };
+                }
             }
         }
         catch (InterconnectException ex) when (ex.Code == InterconnectErrors.MethodNotFound)
@@ -333,13 +370,16 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
 
         try
         {
-            await client.InvokeAsync(
+            var pinned = await client.InvokeAsync(
                 "smartshare.devicepin.getPinnedDevices", null, null, cancellationToken).ConfigureAwait(false);
+
             return new JsonObject
             {
                 ["loggedIn"] = true,
                 ["source"] = "xpm",
                 ["tokenAvailable"] = true,
+                // 当前账号 uid：多账号机器上就是「正在用的那个」。
+                ["userId"] = Text(pinned?["currentAccountId"]) ?? userId,
             };
         }
         catch (InterconnectException ex) when (ex.Code == InterconnectErrors.AccountRequired)
@@ -349,6 +389,8 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
                 ["loggedIn"] = false,
                 ["source"] = "xpm",
                 ["tokenAvailable"] = false,
+                // 登录态已知为真却拿不到账号：保留已解析到的 uid（没有就是空串）。
+                ["userId"] = loginStatusKnown ? userId : string.Empty,
                 ["reason"] = "AccountNotReady",
             };
         }
@@ -533,11 +575,20 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         }
 
         var midropId = await ResolveMidropDeviceIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        if (midropId is null)
+        {
+            // 拿不到宿主的 uint 设备号时不能退回 idhash 字符串：宿主会照单全收，
+            // 但任务实际落到本机（界面显示「发给自己」），对端收不到也永远传不出字节。
+            throw new InterconnectException(
+                InterconnectErrors.FeatureNotSupported,
+                $"小米电脑管家没有找到 {deviceId} 的互传通道，请确认对方已开启小米互传并与本机在同一网络");
+        }
+
         await client.InvokeAsync(
             "smartshare.midrop.createSendTask",
             new JsonObject
             {
-                ["deviceId"] = midropId,
+                ["deviceId"] = midropId.Value,
                 ["files"] = files,
                 ["selectedParentDir"] = CommonParentDirectory(paths),
                 // 3 = 文件选择器来源（官方客户端 CreateMiDropSendTaskAsync(…, 3, …)）。
@@ -1040,7 +1091,14 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         return new JsonObject { ["accepted"] = true, ["key"] = key, ["value"] = value?.DeepClone() };
     }
 
-    private async Task<string> ResolveMidropDeviceIdAsync(string deviceId, CancellationToken cancellationToken)
+    /// <summary>
+    /// 把 <c>deviceCenter</c> 的 8 位 idhash 换成 <c>midrop</c> 的 uint 设备号；找不到返回 <c>null</c>。
+    /// <para>
+    /// 必须返回数字：宿主对 <c>deviceId</c> 是字符串的请求同样回 <c>ok:true</c>，
+    /// 但任务会落到本机（界面显示「发给自己」），对端收不到文件。
+    /// </para>
+    /// </summary>
+    private async Task<uint?> ResolveMidropDeviceIdAsync(string deviceId, CancellationToken cancellationToken)
     {
         try
         {
@@ -1050,7 +1108,8 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
             {
                 foreach (var item in devices)
                 {
-                    if (Text(item?["id"]) is not { Length: > 0 } numeric)
+                    if (Text(item?["id"]) is not { Length: > 0 } numeric
+                        || !uint.TryParse(numeric, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
                     {
                         continue;
                     }
@@ -1059,17 +1118,17 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
                         || MatchesDeviceId(item?["deviceId"], deviceId)
                         || MatchesDeviceId(item?["id"], deviceId))
                     {
-                        return numeric;
+                        return value;
                     }
                 }
             }
         }
         catch (InterconnectException ex)
         {
-            log?.Invoke($"XPM 互传设备缓存不可用（{ex.Code}），沿用设备号 {deviceId}");
+            log?.Invoke($"XPM 互传设备缓存不可用（{ex.Code}），无法发送到 {deviceId}");
         }
 
-        return deviceId;
+        return null;
     }
 
     private static bool MatchesDeviceId(JsonNode? candidate, string deviceId)
@@ -1112,14 +1171,16 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
             _taskDevice[taskId] = device;
         }
 
-        var type = Int(task?["taskType"]);
+        // taskArrived 的任务对象用 taskType 标方向，部分版本用 type：两个都认，
+        // 否则本端自己发起的任务会被当成对端请求（界面显示成「发给自己」）。
+        var type = Int(task?["taskType"]) ?? Int(task?["type"]);
         if (type is 0 or 1)
         {
             _taskDirection[taskId] = type == 1 ? "receive" : "send";
         }
         else if (assumeReceive)
         {
-            // taskArrived 一定是对端发来的文件（原生在 taskType=None 时也按接收处理）。
+            // 拿不到方向字段时才按「对端发来的文件」处理。
             _taskDirection[taskId] = "receive";
         }
 
@@ -1198,9 +1259,12 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         }
     }
 
-    /// <summary>某个任务的方向（事件里没有 <c>type</c> 时用缓存补齐）；未知按发送处理。</summary>
-    public string DirectionOf(string? taskId)
-        => taskId is not null && _taskDirection.TryGetValue(taskId, out var direction) ? direction : "send";
+    /// <summary>
+    /// 某个任务的方向；未知返回 <c>null</c>（调用方自己决定默认值）。
+    /// 这里不能把「未知」直接降级成 <c>send</c>：<c>taskArrived</c> 要靠它区分本端发起与对端发起。
+    /// </summary>
+    public string? DirectionOf(string? taskId)
+        => taskId is not null && _taskDirection.TryGetValue(taskId, out var direction) ? direction : null;
 
     public XpmPendingReceive? TryGetPending(string? taskId)
         => taskId is not null && _pendingReceives.TryGetValue(taskId, out var pending) ? pending : null;
@@ -1313,6 +1377,62 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     private async Task<JsonNode?> ResetSharedDesktopShortcutsAsync(CancellationToken cancellationToken)
     {
         await client.InvokeAsync(DesktopShortcutsReset, null, null, cancellationToken).ConfigureAwait(false);
+        return Receipt();
+    }
+
+    /// <summary>读互传接收目录（<c>midrop.getDownloadFolder</c>）。</summary>
+    private async Task<JsonNode?> GetFileTransferFolderAsync(CancellationToken cancellationToken)
+    {
+        var data = await client.InvokeAsync(DownloadFolderGet, null, null, cancellationToken).ConfigureAwait(false);
+        return new JsonObject { ["folder"] = Text(data?["downloadFolder"]) ?? string.Empty };
+    }
+
+    /// <summary>改互传接收目录（<c>midrop.setDownloadFolder</c>，载荷 <c>{downloadFolder}</c>）。</summary>
+    private async Task<JsonNode?> SetFileTransferFolderAsync(
+        JsonObject? parameters,
+        CancellationToken cancellationToken)
+    {
+        var folder = Text(parameters?["folder"]);
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            throw new InterconnectException(
+                InterconnectErrors.InvalidParams, "setFileTransferFolder 需要 folder");
+        }
+
+        await client.InvokeAsync(
+            DownloadFolderSet,
+            new JsonObject { ["downloadFolder"] = folder },
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return Receipt();
+    }
+
+    /// <summary>读本机在互传里显示的名称（<c>midrop.getDeviceName</c>）。</summary>
+    private async Task<JsonNode?> GetLocalDeviceNameAsync(CancellationToken cancellationToken)
+    {
+        var data = await client.InvokeAsync(DeviceNameGet, null, null, cancellationToken).ConfigureAwait(false);
+        return new JsonObject { ["name"] = Text(data?["deviceName"]) ?? string.Empty };
+    }
+
+    /// <summary>改本机在互传里显示的名称（<c>midrop.setDeviceName</c>，载荷 <c>{deviceName}</c>）。</summary>
+    private async Task<JsonNode?> SetLocalDeviceNameAsync(
+        JsonObject? parameters,
+        CancellationToken cancellationToken)
+    {
+        var name = Text(parameters?["name"]);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new InterconnectException(
+                InterconnectErrors.InvalidParams, "setLocalDeviceName 需要 name");
+        }
+
+        await client.InvokeAsync(
+            DeviceNameSet,
+            new JsonObject { ["deviceName"] = name },
+            null,
+            cancellationToken).ConfigureAwait(false);
+
         return Receipt();
     }
 

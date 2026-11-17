@@ -148,6 +148,11 @@ getFileTransferStatus/respondToTransfer/cancelReceiveTransfer/requestAddDeviceQr
   不能看 `count`。
 - 真实条目**没有** `direction`（发送/接收方向在状态表里缺失），UI 用 `send` 作为默认并靠
   `transferProgress` 事件纠正。
+  > 只适用于旧 HyperConnect 宿主（`MiPcContinuity.exe`）。**现行 XPM 后端**（小米电脑管家
+  > `MiSmartShareHost.exe`）的 `midrop.task.status.get` 每条都带 `type`（0 = 发送 / 1 = 接收，
+  > 与 `receive:bool` 同义），见 [../xpm-smartshare-surface.md](../xpm-smartshare-surface.md) §2.1。
+  > 因此「等确认的接收请求」必须**按方向过滤**（`TransferIncomingPolicy`），不能只看
+  > `status == waiting`：发送任务也会停在 waiting。
 
 ### 4.5 `fileType` 推断
 

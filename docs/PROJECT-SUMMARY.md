@@ -133,7 +133,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 | 工作流 | 触发 | 内容 |
 | --- | --- | --- |
 | ci.yml | push main / PR / 手动 | Ubuntu+Windows 双平台 restore→build→test（Linux 侧只守跨平台可构建，不发包）；desktop 单独 Windows 作业（构建 + PublishDesktop / PublishWindows 冒烟） |
-| release.yml | push tag `v*` | 全量测试 → win-x64 自包含 CLI + win-x64 桌面端（各自独立打包）→ 归档 + SHA256SUMS → 同一个 GitHub Release；tag 是版本唯一真相。**只发 Windows 产物、不发 nupkg**（2026-11-08） |
+| release.yml | push tag `v*` | 全量测试 → win-x64 桌面端运行包（`PublishWindows`，平铺目录）→ 归档 + SHA256SUMS → GitHub Release；tag 是版本唯一真相。**只发 Windows 产物、不发 nupkg**（2026-11-08），**不再附带 CLI**（2026-11-17） |
 
 ---
 
@@ -203,6 +203,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 | 文件 | 位置 | 内容 |
 | --- | --- | --- |
 | `auth.json` | `%APPDATA%\mihome` | 凭据 + OAuth 扩展字段（明文 token，等同账号权限） |
+| （不落盘）小米电脑管家账号 | — | 运行时经 `smartshare.devicepin.getPinnedDevices` 的 `currentAccountId` 读当前 uid（与米家 `userId` 同值），只用于展示与比对；宿主不提供 token，也不提供昵称 / 头像（`getAccountInfo` / `getUserInfo` 均为 method not found） |
 | `settings.db` / `logs/desktop-YYYYMMDD.log` | `%LOCALAPPDATA%\MiHome.NET` | Desktop 设置库（EF Core + SQLite）与 Serilog 日志（按天滚动，保留 7 天，单文件 10 MB） |
 | `miot-spec-cache/{urn}.json` | `%LOCALAPPDATA%\mihome` | 规格缓存（带 format/version 校验） |
 | `src/MiHome.Core/Data/*.json`（3 个） | 嵌入资源 | device_customizes（677）、translation_languages（9 语言/1793 词条）、custom_templates（16） |

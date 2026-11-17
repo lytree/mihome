@@ -355,16 +355,19 @@ public sealed class ScreenViewModel : ObservableObject
     /// </summary>
     private void RefreshFirewallDiagnostics()
     {
-        var check = FirewallGuard.CheckSharedDesktop();
-        HasFirewallBlock = check.IsBlocked;
-        FirewallBlockMessage = check.Message;
+        var status = InterconnectFirewall.Check();
+        HasFirewallBlock = BlockedScreenShareCount(status) > 0;
+        FirewallBlockMessage = HasFirewallBlock
+            ? $"Windows 防火墙有入向「阻止」规则指向 MiScreenShare.exe"
+              + $"（生效配置：{InterconnectFirewall.DescribeProfiles(status.CurrentProfiles)}）。"
+              + "妙享桌面窗口能打开、也能操作，但手机画面会一直空白，需要先删掉这条规则。"
+            : string.Empty;
     }
 
     /// <summary>提权（UAC）清理拦截规则，成功后复检并把结果写回状态栏。</summary>
     private async Task RepairFirewallAsync()
     {
-        var check = FirewallGuard.CheckSharedDesktop();
-        if (!check.IsBlocked)
+        if (BlockedScreenShareCount(InterconnectFirewall.Check()) == 0)
         {
             RefreshFirewallDiagnostics();
             StatusMessage = "未发现拦截妙享桌面的防火墙规则";
@@ -375,19 +378,33 @@ public sealed class ScreenViewModel : ObservableObject
         try
         {
             StatusMessage = "正在申请管理员权限清理防火墙拦截规则…";
-            var result = await FirewallGuard.RemoveBlockRulesAsync().ConfigureAwait(true);
+            var outcome = await InterconnectFirewall
+                .RunElevatedAsync(FirewallElevatedAction.Unblock)
+                .ConfigureAwait(true);
             RefreshFirewallDiagnostics();
-            if (result.Succeeded && !HasFirewallBlock)
+
+            if (outcome.Cancelled)
             {
-                StatusMessage = "已删除防火墙拦截规则，请重新点「打开」连接妙享桌面";
-                AppLog.Write("妙享桌面：已清理防火墙拦截规则");
+                StatusMessage = "已取消管理员授权，拦截规则未修改";
+                return;
+            }
+
+            if (outcome.Error is { Length: > 0 } error)
+            {
+                StatusMessage = error;
+                AppLog.Write($"妙享桌面：清理防火墙拦截规则未完成（{error}）");
+                return;
+            }
+
+            if (!HasFirewallBlock)
+            {
+                StatusMessage = $"已删除 {outcome.Unblocked} 条防火墙拦截规则，请重新点「打开」连接妙享桌面";
+                AppLog.Write($"妙享桌面：已清理防火墙拦截规则（{outcome.Unblocked} 条）");
             }
             else
             {
-                StatusMessage = HasFirewallBlock
-                    ? $"{result.Message}；规则仍在，画面会继续空白"
-                    : result.Message;
-                AppLog.Write($"妙享桌面：清理防火墙拦截规则未完成（{result.Message}）");
+                StatusMessage = "拦截规则仍在，画面会继续空白；可在「运行环境」页重新处理防火墙规则";
+                AppLog.Write("妙享桌面：清理后仍检测到拦截规则");
             }
         }
         finally
@@ -395,6 +412,11 @@ public sealed class ScreenViewModel : ObservableObject
             IsBusy = false;
         }
     }
+
+    /// <summary>入向拦截规则里指向 <c>MiScreenShare.exe</c> 的条数（只关心妙享桌面的画面流）。</summary>
+    private static int BlockedScreenShareCount(FirewallInboundStatus status)
+        => status.BlockedPrograms.Count(program =>
+            string.Equals(Path.GetFileName(program), "MiScreenShare.exe", StringComparison.OrdinalIgnoreCase));
 
     private Task ResetShortcutsAsync()
     {

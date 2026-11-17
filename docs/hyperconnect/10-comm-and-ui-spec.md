@@ -161,16 +161,32 @@ XAML Page ──► ViewModel ──► AppServices（进程内单例）
 
 | 功能项 | 界面格式 | 通讯调用（方法 · 载荷 → 返回） | 事件回写 | 代码 |
 | --- | --- | --- | --- | --- |
-| 设备下拉（切换选择） | 标题行按钮 → Flyout：设备数 + 单选列表（名称 / `CapabilitiesText` / 在线态） | `interconnect.listDevices` · 无参 → `InterconnectDevice[]` | `interconnect.deviceListChanged` · `{devices:[…]}` | `DevicesViewModel.RefreshAsync` |
-| 刷新 | Flyout 底部按钮 | 同上（重拉） | — | `RefreshCommand` |
-| 移除 | Flyout 底部按钮，成功后同时删本地历史 | `interconnect.removeDevice` · `{deviceId}` → `OperationResult` | 重拉列表 | `RemoveAsync` + `DeviceHistoryStore.Remove("default", id)` |
-| 扫码添加 | 页内内联卡片（`IsQrActive` 可见）；状态 `waiting/scanned/confirming/success/cancelled/expired/failed` | `interconnect.requestAddDeviceQr` · 无参 → **实测只回 `{sessionId,expiresAt,refreshAfterMs}`，`qr` 为空**；二维码改由事件下发，不能要求响应里带 qr | `interconnect.addDeviceQrStatusChanged` · `{sessionId,status,expiresAt?,qr?{kind,value},deviceId?,device?{id,name},error?{code,message}}`；按 `sessionId` 过滤；事件可能先于响应到达（VM 先缓存） | `DevicesViewModel.AddDeviceAsync` / `ApplyQrStatus` |
+| 设备列表（切换选择） | **页内常驻列表**（2026-11-17 由「页头下拉 Flyout」改成电脑管家外壳的列表形态）：每台一张小卡 = 品类字形 + 名称 + 在线圆点 + `CapabilitiesText`，选中行整行强调色调；台数多时列表内部滚动（`MaxHeight=252`） | `interconnect.listDevices` · 无参 → `InterconnectDevice[]` | `interconnect.deviceListChanged` · `{devices:[…]}` | `DevicesViewModel.RefreshAsync` / `ApplyDevices` |
+| 刷新 | 列表标题行右侧图标按钮（`ShellGhostButtonStyle`，字形 `E72C`） | 同上（重拉） | — | `RefreshCommand` |
+| 移除 | 列表底部按钮，宿主实现了 `removeDevice` 才出现，成功后同时删本地历史 | `interconnect.removeDevice` · `{deviceId}` → `OperationResult` | 重拉列表 | `RemoveAsync` + `DeviceHistoryStore.Remove("default", id)` |
+| 扫码添加 | 列表底部按钮（宿主实现了 `requestAddDeviceQr` 才出现）+ 页内内联卡片（`IsQrActive` 可见）；状态 `waiting/scanned/confirming/success/cancelled/expired/failed` | `interconnect.requestAddDeviceQr` · 无参 → **实测只回 `{sessionId,expiresAt,refreshAfterMs}`，`qr` 为空**；二维码改由事件下发，不能要求响应里带 qr | `interconnect.addDeviceQrStatusChanged` · `{sessionId,status,expiresAt?,qr?{kind,value},deviceId?,device?{id,name},error?{code,message}}`；按 `sessionId` 过滤；事件可能先于响应到达（VM 先缓存） | `DevicesViewModel.AddDeviceAsync` / `ApplyQrStatus` |
 | 取消扫码 | 对话框取消 | `interconnect.cancelAddDeviceQr` · `{sessionId}` | 同左（`cancelled`） | `CancelAddDeviceAsync` |
-| 设置为常用 | 胶囊按钮（`ShellPillActionButtonStyle`） | `interconnect.switchDevice` · `{deviceId}`；成功后写 `settings.RememberedDeviceId` | 重拉列表 | `SwitchAsync` |
+| 设置为常用 | **行内按钮**：hover 到某一行才浮出（`Tag="RowPin"` + `PointerEntered/Exited` 控制 Opacity / 命中测试），已是常用（设备 `Selected`）的那行不显示 | `interconnect.switchDevice` · `{deviceId}`；成功后写 `settings.RememberedDeviceId` | 重拉列表 | `DevicesViewModel.PinDeviceAsync` |
 | 响铃查找 | **无入口**：宿主未实现 `ringDevice` / `stopRing`（2026-11-04 实测 `-32601`），界面不提供按钮 | 无 | `interconnect.ringStatusChanged`（未建模） | — |
 | 设备互联设置 | 胶囊按钮 → `SelectNav("connect")` | 无 | — | `DevicePanelControl.OnConnectSettingsClick` |
 | 能力卡片 › 小米互传 | **卡片本身就是发送入口**：拖文件到卡片（`AllowDrop` + 高亮）或点「选择文件」→ 发到当前选中设备；卡片内含进度条与状态行；「查看全部传输记录 ›」才跳互传页 | `interconnect.sendFileTransfer` · `{deviceId,filePaths[]}`（校验走 `TransferDropPolicy`，与互传页同一条规则） | `interconnect.transferProgress`（按 `deviceId` 过滤到当前设备；`Percent` 0-1 → 进度条 0-100） | `CapabilityCardsControl` + `DevicesViewModel.SendFilesAsync` |
 | 能力卡片 › 妙享桌面 | 整卡点击跳「妙享桌面」页 | 无（读当前设备能力位） | — | `CapabilityCardsControl` |
+
+> **设备列表只做增量对齐（2026-11-17）**：`DevicesViewModel.ApplyDevices` 不再 `Clear()` + 逐条 `Add`。
+> 宿主每 5 秒兜底轮询、回调侧也会推 `deviceListChanged`，整批重建会让打开着的下拉列表闪成空白，
+> 选中项也会被 `SelectedItem` 回写成 `null`。现在按 id（`DeviceIdCodec.Normalize`）比对：
+> 同 id 同内容**完全不动集合**（一次 `CollectionChanged` 都不发），只有新增 / 消失 / 内容变化才 `Insert` / `RemoveAt` / 单条 replace；
+> 选中设备换实例时走 `BindSelectedDevice(..., switchDevice: false)`，只换引用、不重跑「切设备」副作用
+> （清传输进度、重置响铃、重写子 VM 状态行）——那些副作用也是「点下拉就闪」的一部分。
+> `RefreshFeatures` 同理，`DeviceFeature` 是 record，清单等价时跳过重建。
+>
+> **算法与外壳一致（2026-11-17 反编译确认）**：`XiaomiPCManager.dll`（6.0.0.39）的
+> `ControlCenter.ViewModels.DeviceCenterListViewModel.SynchronizeDeviceCollection` 就是这么写的——
+> 逐位比对、`Move`、`Insert`、尾部裁剪，全程不 `Clear`；外壳那边条目是稳定的 `DeviceModel`
+> （引用相等即内容相等），我们的是不可变快照，所以「相等」换成 `IsSameDevice` 的逐字段比较。
+> 另外确认：**外壳 39 个 BAML 里没有任何 `ComboBox`**，设备切换是 `DeviceCenterListPage` 的
+> `ItemsControl` + 单条 `DeviceCenterListItemControl`（连接态写在条目上，不是选中态）；
+> 互联那页本身在 WebView2 里（`dist/static/js/main.js`），也是列表形态。
 
 ### 10.5.4 小米互传 `TransfersPage`
 

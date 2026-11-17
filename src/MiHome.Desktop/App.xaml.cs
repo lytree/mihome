@@ -127,6 +127,45 @@ public partial class App : Application
         AppLog.Write("OnLaunched 开始");
         AppLog.Write($"运行日志目录：{AppLog.LogDirectory}");
 
+        // 提权进程：由「运行环境」页通过 runas 拉起的第二份 MiHome，只做一件事就退出。
+        // 必须放在单实例检查之前：它本来就该和主实例并存，
+        // 走 SingleInstanceGuard 会被当成「已有实例」直接让路，前台拿不到任何结果。
+        // ① 防火墙放行 / 清拦截 / 撤销放行（见 InterconnectFirewall）
+        if (InterconnectFirewall.TryRunFromCommandLine(Environment.GetCommandLineArgs()) is { } firewallExitCode)
+        {
+            AppLog.Write($"提权防火墙操作结束（退出码 {firewallExitCode}）");
+            Environment.Exit(firewallExitCode);
+            return;
+        }
+
+        // ② 互联核心服务的启动 / 停止（见 ElevatedServiceRunner）
+        if (ElevatedServiceRunner.TryRunFromCommandLine(Environment.GetCommandLineArgs()) is { } elevatedExitCode)
+        {
+            AppLog.Write($"提权服务操作结束（退出码 {elevatedExitCode}）");
+            Environment.Exit(elevatedExitCode);
+            return;
+        }
+
+        // 提权重启实例：上一份进程还握着单实例锁、剪贴板热键与宿主管道，等它让出来再继续。
+        ElevatedRelaunch.WaitForPredecessor(Environment.GetCommandLineArgs());
+
+        // 设置要在单实例检查之前读：默认提权开关决定这次启动是不是要换成管理员实例。
+        Settings = SettingsStore.Load();
+
+        // 默认以管理员权限运行：设置里开了、且当前不是管理员，就拉一份提权实例后退出自己
+        // （见 ElevatedRelaunch：不用 manifest 的 requireAdministrator，避免拖拽被 UIPI 拦掉）。
+        if (Settings.RunElevated && !ElevatedServiceRunner.IsElevated())
+        {
+            if (ElevatedRelaunch.TryStart(out _))
+            {
+                AppLog.Write("默认以管理员权限运行：已拉起管理员实例，本进程退出");
+                Exit();
+                return;
+            }
+
+            AppLog.Warn("默认提权没有生效（已取消 UAC 或拉起失败），本次按普通权限启动");
+        }
+
         // 单实例：第二个实例抢不到剪贴板热键（1409），还会撞上原生宿主单实例，
         // 并让命名管道被前一个实例占着——之后它拉起的宿主永远握手不回来。直接让路。
         if (!SingleInstanceGuard.TryAcquire())
@@ -136,7 +175,6 @@ public partial class App : Application
             return;
         }
 
-        Settings = SettingsStore.Load();
         Hub = new DeviceHub(Settings);
         AppLog.Write($"设置已加载：数据目录 {SettingsStore.DataDirectory}，已有凭据={Hub.HasCredentials}");
 
@@ -437,8 +475,10 @@ public partial class App : Application
     /// 退出应用（托盘菜单、关窗直退、单实例让路都走这里）。
     /// </summary>
     /// <remarks>
-    /// 顺序有意为之：先摘托盘图标 → 停本机定时器 → 关窗口 → 再等互联收尾。
-    /// 互联收尾最多等两秒，若在窗口还开着的时候等，用户会以为「点了退出没反应」。
+    /// 顺序有意为之：**先关窗口**（用户点完退出要立刻有反应）→ 摘托盘图标 → 停本机定时器 →
+    /// 再等互联收尾。上一版把「摘图标」放在最前面，托盘线程若正卡在菜单上会把 UI 线程拖住 2 秒，
+    /// 窗口在这 2 秒里既不动也不消失，用户会以为没点上、再点一次退出。
+    /// 互联收尾最多等两秒，此时窗口已经关掉，对用户不可见。
     /// </remarks>
     public void ExitApplication()
     {
@@ -450,7 +490,11 @@ public partial class App : Application
         _exiting = true;
         AppLog.Write("用户退出应用");
 
-        // 先摘图标：退出过程中不该在任务栏留一个点不动的托盘项
+        // 先把窗口关掉：后面的收尾对用户不可见，不能让窗口挂在那里等
+        _window?.AllowClose();
+        _window?.Close();
+
+        // 再摘图标：托盘线程有很短的收尾窗口，绝不阻塞退出（见 TrayIconService.Dispose）
         _tray?.Dispose();
         _tray = null;
 
@@ -459,10 +503,6 @@ public partial class App : Application
         History?.Dispose();
         Automation?.Dispose();
         AppServices.TransferInbox.ArrivalPending -= OnTransferArrivalPending;
-
-        // 先把窗口关掉，后面的等待对用户不可见
-        _window?.AllowClose();
-        _window?.Close();
 
         try
         {

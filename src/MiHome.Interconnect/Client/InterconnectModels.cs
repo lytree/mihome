@@ -345,10 +345,11 @@ public sealed class AccountStatus
     public bool TokenAvailable { get; init; }
 
     /// <summary>
-    /// 当前小米账号 uid（原生回 <c>userId</c>，本机实测是纯数字串 <c>2218394416</c>）。
+    /// 当前小米账号 uid（纯数字串，如 <c>2218394416</c>）。
     /// <para>
-    /// 用来给互联的本地设备历史选账号分组：<c>device-history.json</c> 按 uid 分组，
-    /// 换过账号的机器上混着别人的设备，不按 uid 过滤会列出不相干的手机。
+    /// XPM 后端从 <c>smartshare.devicepin.getPinnedDevices</c> 的 <c>currentAccountId</c> 取，
+    /// 与米家 <c>auth.json</c> 里的 <c>userId</c> 是同一个小米账号的同值；宿主未登录时为空串。
+    /// 换过账号的机器上靠它区分「当前这批设备属于哪个账号」。
     /// </para>
     /// </summary>
     public string UserId { get; init; } = string.Empty;

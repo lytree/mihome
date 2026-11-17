@@ -134,6 +134,13 @@ public sealed class AppSettings
     /// <summary>点最小化按钮时也收进托盘（而不是留在任务栏）。</summary>
     public bool MinimizeToTrayOnMinimize { get; set; } = true;
 
+    /// <summary>
+    /// 启动时以管理员权限运行：拉起一份提权实例后退出当前进程（见 <see cref="ElevatedRelaunch"/>）。
+    /// 打开后防火墙规则与 SYSTEM 服务都不再逐项弹 UAC；代价是从资源管理器拖文件进窗口会被
+    /// UIPI 拦掉、登录时若同时开了自启会弹一次 UAC。
+    /// </summary>
+    public bool RunElevated { get; set; }
+
     /// <summary>启动时直接以托盘图标后台运行，不弹主窗口（未登录时仍会正常显示登录框）。</summary>
     public bool StartMinimizedToTray { get; set; }
 
