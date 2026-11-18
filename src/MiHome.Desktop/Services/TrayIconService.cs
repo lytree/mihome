@@ -4,38 +4,24 @@ using System.Runtime.InteropServices;
 
 namespace MiHome.Desktop.Services;
 
-/// <summary>托盘右键菜单的一项，由调用方在弹出前按当前状态现算。</summary>
+/// <summary>托盘右键菜单的一项（官方 <c>TrayPopupWindow.MenuItem</c> 的等价物）。</summary>
 public sealed record TrayMenuEntry
 {
     /// <summary>菜单文案。</summary>
     public string Text { get; init; } = string.Empty;
 
-    /// <summary>点击后执行的动作；为 <c>null</c> 时是纯展示项。</summary>
+    /// <summary>点击后执行的动作。</summary>
     public Action? Invoke { get; init; }
 
     /// <summary>是否是分隔线。</summary>
     public bool IsSeparator { get; init; }
 
-    /// <summary>是否显示勾选标记（开关类菜单项用）。</summary>
-    public bool IsChecked { get; init; }
-
-    /// <summary>是否可点（<c>false</c> 时灰显）。</summary>
-    public bool IsEnabled { get; init; } = true;
-
     /// <summary>分隔线。</summary>
     public static TrayMenuEntry Separator => new() { IsSeparator = true };
 
     /// <summary>可点的动作项。</summary>
-    public static TrayMenuEntry Action(string text, Action invoke, bool isEnabled = true)
-        => new() { Text = text, Invoke = invoke, IsEnabled = isEnabled };
-
-    /// <summary>带勾选的开关项。</summary>
-    public static TrayMenuEntry Toggle(string text, bool isChecked, Action invoke)
-        => new() { Text = text, IsChecked = isChecked, Invoke = invoke };
-
-    /// <summary>灰显的状态展示项（不响应点击）。</summary>
-    public static TrayMenuEntry Status(string text)
-        => new() { Text = text, IsEnabled = false };
+    public static TrayMenuEntry Action(string text, Action invoke)
+        => new() { Text = text, Invoke = invoke };
 }
 
 /// <summary>

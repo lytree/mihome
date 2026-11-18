@@ -190,6 +190,27 @@ public partial class App : Application
     public void ShowMainWindow() => _window?.RestoreFromTray();
 
     /// <summary>
+    /// 主窗口页内导航（概览卡片、设备行等页内入口共用）：直接切主窗口左侧导航，
+    /// 不经过 <see cref="InterconnectHost"/> 栈——控制中心浮层隐藏后注册可能还在栈顶，
+    /// 走全局转发会把页面开进看不见的浮层里。
+    /// </summary>
+    public static void NavigateMain(string tag)
+    {
+        if (Current is not App app)
+        {
+            return;
+        }
+
+        if (!app.Dispatcher.CheckAccess())
+        {
+            app.Dispatcher.BeginInvoke(() => NavigateMain(tag));
+            return;
+        }
+
+        app._window?.Navigate(tag);
+    }
+
+    /// <summary>
     /// 第一次收进托盘时说明一次：否则用户会以为程序已经退出了。
     /// </summary>
     public void ShowTrayHintOnce()
@@ -203,7 +224,7 @@ public partial class App : Application
         SettingsStore.Save(Settings);
         _tray?.ShowBalloon(
             "MiHome 仍在运行",
-            "右键托盘图标可以打开主界面、切换跨设备剪贴板或退出。");
+            "右键托盘图标可以打开主界面、设置或退出。");
     }
 
     /// <summary>打开托盘控制中心（328×568 浮层，分屏贴托盘图标）。</summary>
@@ -225,126 +246,18 @@ public partial class App : Application
         _controlCenter.ShowNearTray();
     }
 
-    /// <summary>托盘菜单：显示 / 隐藏主界面（按当前可见性决定）。</summary>
-    private void ToggleMainWindow()
-    {
-        if (_window is null)
-        {
-            return;
-        }
-
-        if (_window.IsVisibleToUser)
-        {
-            _window.HideToTray();
-        }
-        else
-        {
-            _window.RestoreFromTray();
-        }
-    }
-
-    /// <summary>托盘菜单：先把窗口叫出来，再切到指定导航页。</summary>
-    private void ShowPage(string tag)
-    {
-        ShowMainWindow();
-        SelectNav(tag);
-    }
-
     /// <summary>托盘右键菜单：自绘浮层（官方 TrayPopupWindow 形态），按屏幕光标坐标贴边弹出。</summary>
     private static void ShowTrayMenu(IReadOnlyList<TrayMenuEntry> entries, int x, int y)
         => Views.TrayMenuWindow.ShowMenu(entries, x, y);
 
-    /// <summary>托盘右键菜单：按当前可见性与剪贴板开关现算。</summary>
-    private IReadOnlyList<TrayMenuEntry> BuildTrayMenu()
+    /// <summary>托盘右键菜单：与官方 <c>TrayPopupWindow</c> 相同的三项（打开主界面 / 设置 / 退出）。</summary>
+    private IReadOnlyList<TrayMenuEntry> BuildTrayMenu() => new[]
     {
-        var visible = _window?.IsVisibleToUser == true;
-        var entries = new List<TrayMenuEntry>
-        {
-            TrayMenuEntry.Action(visible ? "隐藏主界面" : "打开主界面", ToggleMainWindow),
-            TrayMenuEntry.Action("控制中心", ShowControlCenter),
-            TrayMenuEntry.Action("设备互联", () => ShowPage("ihome")),
-            TrayMenuEntry.Action("运行环境", () => ShowPage("environment")),
-            TrayMenuEntry.Action("设置", OpenSettings),
-            TrayMenuEntry.Separator,
-        };
-
-        var clipboard = AppServices.Clipboard;
-        entries.Add(TrayMenuEntry.Toggle(
-            "跨设备剪贴板",
-            clipboard.Confirmed.Enabled,
-            () => _ = ToggleClipboardFromTrayAsync()));
-
-        entries.Add(TrayMenuEntry.Separator);
-        entries.Add(TrayMenuEntry.Status(visible ? "后台运行：主界面已打开" : "后台运行：托盘常驻中"));
-        entries.Add(TrayMenuEntry.Toggle("开机自启动", StartupRegistrar.IsEnabled(), ToggleAutoStartFromTray));
-        entries.Add(TrayMenuEntry.Toggle("启动时最小化到托盘", Settings.StartMinimizedToTray, ToggleStartMinimizedFromTray));
-        entries.Add(TrayMenuEntry.Toggle("关闭窗口时收进托盘", Settings.MinimizeToTray, ToggleCloseToTray));
-        entries.Add(TrayMenuEntry.Toggle("最小化时收进托盘", Settings.MinimizeToTrayOnMinimize, ToggleMinimizeToTray));
-
-        entries.Add(TrayMenuEntry.Separator);
-        entries.Add(TrayMenuEntry.Action("退出", ExitApplication));
-        return entries;
-    }
-
-    /// <summary>托盘里切开机自启动：写 HKCU Run，失败用气泡说明原因。</summary>
-    private void ToggleAutoStartFromTray()
-    {
-        var enabled = !StartupRegistrar.IsEnabled();
-        var applied = StartupRegistrar.Apply(enabled);
-        Settings.AutoStart = applied && enabled;
-        ApplySettings();
-        _tray?.ShowBalloon(
-            "开机自启动",
-            applied
-                ? enabled ? "已开启：登录 Windows 后自动在托盘后台运行" : "已关闭开机自启动"
-                : "设置失败：注册表写入被拒绝",
-            isError: !applied);
-    }
-
-    private void ToggleStartMinimizedFromTray()
-    {
-        Settings.StartMinimizedToTray = !Settings.StartMinimizedToTray;
-        ApplySettings();
-        _tray?.ShowBalloon(
-            "启动时最小化到托盘",
-            Settings.StartMinimizedToTray ? "已开启：下次启动直接后台运行" : "已关闭：下次启动显示主窗口");
-    }
-
-    private void ToggleCloseToTray()
-    {
-        Settings.MinimizeToTray = !Settings.MinimizeToTray;
-        ApplySettings();
-        _tray?.ShowBalloon(
-            "关闭窗口",
-            Settings.MinimizeToTray ? "关闭窗口后将收进托盘继续运行" : "关闭窗口将直接退出程序");
-    }
-
-    private void ToggleMinimizeToTray()
-    {
-        Settings.MinimizeToTrayOnMinimize = !Settings.MinimizeToTrayOnMinimize;
-        ApplySettings();
-        _tray?.ShowBalloon(
-            "最小化窗口",
-            Settings.MinimizeToTrayOnMinimize ? "最小化时会收进托盘" : "最小化时留在任务栏");
-    }
-
-    /// <summary>托盘里直接切剪贴板同步；结果用气泡反馈，失败不静默。</summary>
-    private async Task ToggleClipboardFromTrayAsync()
-    {
-        try
-        {
-            var enabled = await AppServices.Clipboard.ToggleAsync();
-            _tray?.ShowBalloon(
-                "跨设备剪贴板",
-                enabled ? "已开启：内容会在常用设备之间同步" : "已关闭",
-                isError: false);
-        }
-        catch (Exception ex) when (ex is MiHome.Interconnect.InterconnectException or IOException or TimeoutException)
-        {
-            AppLog.Warn($"托盘切换跨设备剪贴板失败：{ex.Message}");
-            _tray?.ShowBalloon("跨设备剪贴板", $"切换失败：{ex.Message}", isError: true);
-        }
-    }
+        TrayMenuEntry.Action("打开主界面", ShowMainWindow),
+        TrayMenuEntry.Action("设置", OpenSettings),
+        TrayMenuEntry.Separator,
+        TrayMenuEntry.Action("退出", ExitApplication),
+    };
 
     /// <summary>回到主窗口并打开设置页。</summary>
     public void OpenSettings()

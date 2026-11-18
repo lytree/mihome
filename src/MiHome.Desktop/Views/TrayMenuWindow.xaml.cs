@@ -2,25 +2,48 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
-using System.Windows.Media;
+using System.Windows.Threading;
 using MiHome.Desktop.Services;
 
 namespace MiHome.Desktop.Views;
 
 /// <summary>
-/// 托盘右键菜单：复刻官方 <c>TrayPopupWindow</c> 的自绘形态（透明窗 + 140 宽菜单项），
-/// 但保留本项目的开关项（勾选）与状态项（灰显）。
+/// 托盘右键菜单：逐项复刻官方 <c>TrayPopupWindow</c>（透明窗 + 实心底色面板，无描边 / 投影；
+/// 菜单项 140×32、圆角 4、12 号 MiSans；分隔线 1px，左右 8、上下 4）。
 /// </summary>
 /// <remarks>
-/// 位置按屏幕光标算（右键菜单跟着托盘图标走），窗口带 10 的透明外边距给投影，
-/// 因此落位时要减掉这圈边距；点窗口外由 <see cref="OnDeactivated"/> 收起。
+/// 落位与官方 <c>TrayPopupWindowPlacement</c> / <c>TrayPopupWindowBoundsCalculator</c> 一致：
+/// 按物理像素算，右溢出翻到光标左侧、上溢出翻到光标下方，再夹进光标所在显示器的边界。
+/// 窗口先以透明态预置位，布局完成后再用原生 <c>SetWindowPos</c> 落位并淡入。
+/// 点窗口外由 <see cref="OnDeactivated"/> 收起。
 /// </remarks>
 public sealed partial class TrayMenuWindow : Window
 {
+    private const int GwlExStyle = -20;
+    private const int WsExToolWindow = 0x80;
+    private const int WsExAppWindow = 0x40000;
+
+    /// <summary>DWMWA_WINDOW_CORNER_PREFERENCE。</summary>
+    private const int DwmWindowCornerPreference = 33;
+
+    /// <summary>DWMWCP_ROUND。</summary>
+    private const int DwmWindowCornerRound = 2;
+
+    private const uint SwpNoSize = 1u;
+    private const uint SwpNoZOrder = 4u;
+    private const uint SwpNoActivate = 16u;
+    private const uint SwpNoOwnerZOrder = 512u;
+
+    private const uint MonitorDefaultToNearest = 2u;
+
+    /// <summary>DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2。</summary>
+    private static readonly IntPtr PerMonitorAwareV2 = new(-4);
+
     /// <summary>同时只留一个菜单：再点右键时先把上一个关掉。</summary>
     private static TrayMenuWindow? _open;
 
     private bool _closing;
+    private bool _suppressDeactivated;
 
     /// <summary>按菜单项创建浮层（由 <see cref="ShowMenu"/> 负责显示与定位）。</summary>
     public TrayMenuWindow(IReadOnlyList<TrayMenuEntry> entries)
@@ -36,13 +59,13 @@ public sealed partial class TrayMenuWindow : Window
         };
     }
 
-    /// <summary>在屏幕坐标 <paramref name="x"/>/<paramref name="y"/>（物理像素，鼠标位置）附近弹出菜单。</summary>
+    /// <summary>在屏幕坐标 <paramref name="x"/>/<paramref name="y"/>（物理像素，鼠标位置）弹出菜单。</summary>
     public static void ShowMenu(IReadOnlyList<TrayMenuEntry> entries, int x, int y)
     {
         _open?.CloseSafely();
         var window = new TrayMenuWindow(entries);
         _open = window;
-        window.ShowNear(x, y);
+        window.ShowAtPosition(x, y);
     }
 
     private void BuildMenuItems(IReadOnlyList<TrayMenuEntry> entries)
@@ -51,16 +74,17 @@ public sealed partial class TrayMenuWindow : Window
         {
             if (entry.IsSeparator)
             {
-                MenuItems.Children.Add(new Border
+                var separator = new Border
                 {
                     Height = 1,
                     Margin = new Thickness(8, 4, 8, 4),
-                    Background = (Brush)FindResource("TrayPopupSeparatorBrush"),
-                });
+                };
+                separator.SetResourceReference(Border.BackgroundProperty, "TrayPopupSeparatorBrush");
+                MenuItems.Children.Add(separator);
                 continue;
             }
 
-            if (string.IsNullOrEmpty(entry.Text))
+            if (string.IsNullOrWhiteSpace(entry.Text))
             {
                 continue;
             }
@@ -68,23 +92,18 @@ public sealed partial class TrayMenuWindow : Window
             var button = new Button
             {
                 Style = (Style)FindResource("TrayMenuItemStyle"),
-                Content = CreateItemContent(entry),
-                IsEnabled = entry.IsEnabled,
-                // 状态项不参与命中测试，避免出现悬停底色
-                IsHitTestVisible = entry.IsEnabled,
-                // 勾选项要占满整行，右侧的对勾才能贴到行的右边而不是压在文字上
-                HorizontalContentAlignment = entry.IsChecked
-                    ? HorizontalAlignment.Stretch
-                    : HorizontalAlignment.Left,
+                Content = entry.Text,
             };
 
-            if (entry.IsEnabled && entry.Invoke is not null)
+            if (entry.Invoke is { } invoke)
             {
-                var invoke = entry.Invoke;
+                // 与官方一致：先关菜单，关得掉才执行动作（避免已在关闭流程里重复触发）
                 button.Click += (_, _) =>
                 {
-                    CloseSafely();
-                    invoke();
+                    if (CloseSafely())
+                    {
+                        invoke();
+                    }
                 };
             }
 
@@ -92,69 +111,187 @@ public sealed partial class TrayMenuWindow : Window
         }
     }
 
-    /// <summary>菜单项内容：纯文字，或「文字 + 右侧勾」。</summary>
-    private FrameworkElement CreateItemContent(TrayMenuEntry entry)
+    /// <summary>官方 ShowAtPosition：透明预置位 → 显示 → 布局后落位并淡入 → 渲染后再校一次位置。</summary>
+    private void ShowAtPosition(int x, int y)
     {
-        var text = new TextBlock
-        {
-            Text = entry.Text,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
+        _suppressDeactivated = true;
+        Opacity = 0;
 
-        if (!entry.IsChecked)
+        var previousContext = EnterPerMonitorV2();
+        IntPtr handle;
+        try
         {
-            return text;
+            handle = new WindowInteropHelper(this).EnsureHandle();
+            SetPhysicalPosition(handle, x, y);
+            Show();
+        }
+        finally
+        {
+            RestoreDpiContext(previousContext);
         }
 
-        var grid = new Grid();
-        grid.Children.Add(text);
-        grid.Children.Add(new System.Windows.Shapes.Path
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
-            Data = Geometry.Parse("M1,4.2 L3.6,6.8 L8,1.4"),
-            Stroke = (Brush)FindResource("AccentBrush"),
-            StrokeThickness = 1.4,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            Width = 9,
-            Height = 8,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        return grid;
+            if (_closing)
+            {
+                return;
+            }
+
+            UpdateLayout();
+            if (!ApplyPlacement(handle, x, y))
+            {
+                _suppressDeactivated = false;
+                CloseSafely();
+                return;
+            }
+
+            if (_closing)
+            {
+                return;
+            }
+
+            Activate();
+            if (!IsActive)
+            {
+                ForceForeground();
+            }
+
+            Opacity = 1;
+            _suppressDeactivated = false;
+
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+            {
+                if (!_closing)
+                {
+                    ApplyPlacement(handle, x, y);
+                }
+            }));
+        }));
     }
 
-    /// <summary>落位：右边缘贴光标右侧、底边贴光标上方；上方不够就翻到下方，并夹进工作区。</summary>
-    private void ShowNear(int x, int y)
+    /// <inheritdoc />
+    /// <remarks>
+    /// 与官方 <c>OnSourceInitialized</c> 一致：工具窗口样式（不进 Alt+Tab）并请求 DWM 圆角。
+    /// </remarks>
+    protected override void OnSourceInitialized(EventArgs e)
     {
-        Show();
-        UpdateLayout();
+        base.OnSourceInitialized(e);
 
-        var dpi = VisualTreeHelper.GetDpi(this);
-        var cursor = new Point(x / dpi.DpiScaleX, y / dpi.DpiScaleY);
-        var work = SystemParameters.WorkArea;
+        var handle = new WindowInteropHelper(this).Handle;
+        var exStyle = GetWindowLongW(handle, GwlExStyle);
+        exStyle |= WsExToolWindow;
+        exStyle &= ~WsExAppWindow;
+        SetWindowLongW(handle, GwlExStyle, exStyle);
 
-        // 窗口整体比卡片大 20（四周各 10 的透明边距），落位时按卡片边缘对齐
-        const double shadowMargin = 10;
-        var left = cursor.X - ActualWidth + shadowMargin + 4;
-        var top = cursor.Y - ActualHeight + shadowMargin + 4;
+        var preference = DwmWindowCornerRound;
+        DwmSetWindowAttribute(handle, DwmWindowCornerPreference, ref preference, sizeof(int));
+    }
 
-        left = Math.Max(work.Left, Math.Min(left, work.Right - ActualWidth));
-        top = Math.Max(work.Top, Math.Min(top, work.Bottom - ActualHeight));
-
-        Left = left;
-        Top = top;
-        Activate();
-        if (!IsActive)
+    /// <summary>预置位：先把窗口挪到光标处（此时还是透明的），避免出现在屏幕左上角闪一下。</summary>
+    private static bool SetPhysicalPosition(IntPtr handle, int x, int y)
+    {
+        var previousContext = EnterPerMonitorV2();
+        try
         {
-            ForceForeground();
+            return handle != IntPtr.Zero && SetWindowPos(handle, IntPtr.Zero, x, y, 0, 0, PlacementFlags);
+        }
+        finally
+        {
+            RestoreDpiContext(previousContext);
         }
     }
+
+    /// <summary>按光标所在显示器计算最终落位并应用（官方 Apply 的逻辑）。</summary>
+    private static bool ApplyPlacement(IntPtr handle, int pointerX, int pointerY)
+    {
+        var previousContext = EnterPerMonitorV2();
+        try
+        {
+            if (handle == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            var monitor = MonitorFromPoint(new NativePoint(pointerX, pointerY), MonitorDefaultToNearest);
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (monitor == IntPtr.Zero || !GetMonitorInfoW(monitor, ref info))
+            {
+                return false;
+            }
+
+            if (!GetWindowRect(handle, out var rect))
+            {
+                return false;
+            }
+
+            var width = rect.Right - rect.Left;
+            var height = rect.Bottom - rect.Top;
+            var bounds = CalculateBounds(info.Monitor, pointerX, pointerY, width, height);
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                return false;
+            }
+
+            return SetWindowPos(handle, IntPtr.Zero, bounds.X, bounds.Y, 0, 0, PlacementFlags);
+        }
+        finally
+        {
+            RestoreDpiContext(previousContext);
+        }
+    }
+
+    /// <summary>官方 <c>TrayPopupWindowBoundsCalculator.Calculate</c>：右翻 / 上翻，再夹进显示器。</summary>
+    private static (int X, int Y, int Width, int Height) CalculateBounds(
+        NativeRect monitor, int pointerX, int pointerY, int popupWidth, int popupHeight)
+    {
+        if (monitor.Right <= monitor.Left || monitor.Bottom <= monitor.Top || popupWidth <= 0 || popupHeight <= 0)
+        {
+            return default;
+        }
+
+        var monitorWidth = (long)monitor.Right - monitor.Left;
+        var monitorHeight = (long)monitor.Bottom - monitor.Top;
+
+        var x = (long)pointerX;
+        if (x + popupWidth > monitor.Right)
+        {
+            x = (long)pointerX - popupWidth;
+        }
+
+        x = ClampToMonitor(x, popupWidth, monitor.Left, monitorWidth);
+
+        var y = (long)pointerY - popupHeight;
+        if (y < monitor.Top)
+        {
+            y = pointerY;
+        }
+
+        if (y + popupHeight > monitor.Bottom)
+        {
+            y = (long)monitor.Bottom - popupHeight;
+        }
+
+        y = ClampToMonitor(y, popupHeight, monitor.Top, monitorHeight);
+
+        return (checked((int)x), checked((int)y), popupWidth, popupHeight);
+    }
+
+    private static long ClampToMonitor(long position, int popupLength, int monitorStart, long monitorLength)
+    {
+        if (popupLength >= monitorLength)
+        {
+            return monitorStart;
+        }
+
+        return Math.Clamp(position, monitorStart, monitorStart + monitorLength - popupLength);
+    }
+
+    /// <summary>落位用 <c>SetWindowPos</c> 不激活窗口，激活单独走 WPF 的 <see cref="Window.Activate"/>。</summary>
+    private const uint PlacementFlags = SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder;
 
     /// <summary>
-    /// 托盘右键时前台属于资源管理器，WPF 的 <see cref="Window.Activate"/> 常被前台锁拒绝；
-    /// 临时共享输入队列把菜单窗口推上前台再断开（与官方托盘菜单同样的处理），
-    /// 否则点菜单外不会收起、第一下点击只做激活。
+    /// 托盘右键时前台属于资源管理器，WPF 的 <see cref="Window.Activate"/> 可能被前台锁拒绝；
+    /// 临时共享输入队列把菜单窗口推上前台再断开，否则点菜单外不会收起。
     /// </summary>
     private void ForceForeground()
     {
@@ -182,31 +319,106 @@ public sealed partial class TrayMenuWindow : Window
         }
     }
 
-    private void OnDeactivated(object? sender, EventArgs e) => CloseSafely();
+    private void OnDeactivated(object? sender, EventArgs e)
+    {
+        if (!_closing && !_suppressDeactivated)
+        {
+            CloseSafely();
+        }
+    }
 
-    private void CloseSafely()
+    /// <summary>关得掉返回 <c>true</c>；已经在关闭流程里返回 <c>false</c>。</summary>
+    private bool CloseSafely()
     {
         if (_closing)
         {
-            return;
+            return false;
         }
 
         _closing = true;
         try
         {
             Close();
+            return true;
         }
         catch (InvalidOperationException)
         {
             // 窗口已经在关闭流程里，忽略即可
+            return false;
         }
     }
+
+    private static IntPtr EnterPerMonitorV2() => SetThreadDpiAwarenessContext(PerMonitorAwareV2);
+
+    private static void RestoreDpiContext(IntPtr previous)
+    {
+        if (previous != IntPtr.Zero)
+        {
+            SetThreadDpiAwarenessContext(previous);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+
+        public NativePoint(int x, int y)
+        {
+            X = x;
+            Y = y;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect WorkArea;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfo monitorInfo);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr handle, out NativeRect rect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLongW(IntPtr handle, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLongW(IntPtr handle, int index, int value);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr handle, int attribute, ref int value, int size);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
@@ -215,5 +427,5 @@ public sealed partial class TrayMenuWindow : Window
     private static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
 
     [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
+    private static extern bool SetForegroundWindow(IntPtr handle);
 }
