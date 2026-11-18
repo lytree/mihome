@@ -8,13 +8,10 @@ public static class Router
     /// <summary>按导航 Tag 创建页面。</summary>
     public static FrameworkElement Create(string tag) => tag switch
     {
-        "ihome" => new InterconnectOverviewPage(),
         "environment" => new InterconnectEnvironmentPage(),
-        "scenes" => new ScenesPage(),
-        "automation" => new AutomationPage(),
         "notifications" => new NotificationsPage(),
         "logs" => new LogsPage(),
         "settings" => new SettingsPage(),
-        _ => new DevicesPage(),
+        _ => new InterconnectOverviewPage(),
     };
 }

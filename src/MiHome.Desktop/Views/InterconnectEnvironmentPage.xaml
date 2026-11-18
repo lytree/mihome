@@ -56,6 +56,9 @@
                          Text="{Binding XpmInstallText}" />
               <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
                          Text="{Binding XpmAccountText}" />
+              <Button Content="登录小米账号" Margin="0,8,0,0" HorizontalAlignment="Left"
+                      Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding LoginPcAccountCommand}" />
               <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
                          Text="{Binding HostProcessText}" />
 

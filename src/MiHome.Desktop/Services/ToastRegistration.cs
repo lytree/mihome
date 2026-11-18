@@ -17,7 +17,7 @@ internal static class ToastRegistration
     /// <summary>本应用的 AppUserModelID（与快捷方式里写入的一致）。</summary>
     public const string AppUserModelId = "MiHome.NET.Desktop";
 
-    private const string ShortcutName = "米家桌面控制台.lnk";
+    private const string ShortcutName = "小米互联.lnk";
 
     private static bool _done;
 
@@ -66,7 +66,7 @@ internal static class ToastRegistration
         var link = (IShellLinkW)(object)new ShellLink();
         link.SetPath(exe);
         link.SetArguments(string.Empty);
-        link.SetDescription("米家桌面控制台");
+        link.SetDescription("小米互联");
         link.SetIconLocation(exe, 0);
 
         var store = (IPropertyStore)link;

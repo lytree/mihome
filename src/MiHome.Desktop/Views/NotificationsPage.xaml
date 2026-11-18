@@ -19,7 +19,7 @@
 
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="通知" Style="{StaticResource PageTitleTextStyle}" />
-            <TextBlock Text="互传到达 / 完成、设备事件与告警、定时和自动化执行结果都记录在这里"
+            <TextBlock Text="互传到达 / 完成、设备上下线与系统提示都记录在这里"
                        Style="{StaticResource CaptionTextStyle}" Margin="0,4,0,0" />
           </StackPanel>
 
@@ -105,7 +105,7 @@
                               HorizontalAlignment="Center" />
             <TextBlock Text="还没有通知" Style="{StaticResource SectionTitleTextStyle}"
                        HorizontalAlignment="Center" Margin="0,10,0,0" />
-            <TextBlock Text="收到小米互传、设备告警，或定时 / 自动化执行完成后，通知会出现在这里。"
+            <TextBlock Text="收到小米互传、设备上下线通知后，通知会出现在这里。"
                        Style="{StaticResource SecondaryTextStyle}" HorizontalAlignment="Center"
                        Margin="0,8,0,0" TextAlignment="Center" MaxWidth="440" />
           </StackPanel>

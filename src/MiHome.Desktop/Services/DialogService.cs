@@ -41,7 +41,7 @@ public static class DialogService
         return Task.CompletedTask;
     }
 
-    /// <summary>带自定义内容的对话框（小爱语音、更新说明这类）。</summary>
+    /// <summary>带自定义内容的对话框（确认、表单这类）。</summary>
     public static Task<DialogOutcome> ShowContentAsync(
         string title,
         FrameworkElement content,

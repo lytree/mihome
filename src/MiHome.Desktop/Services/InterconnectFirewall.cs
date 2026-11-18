@@ -372,7 +372,7 @@ internal static class InterconnectFirewall
 
             dynamic rule = Activator.CreateInstance(ruleType)!;
             rule.Name = name;
-            rule.Description = "米家桌面端：放行小米电脑管家设备互联的入向流量";
+            rule.Description = "小米互联：放行小米电脑管家设备互联的入向流量";
             rule.ApplicationName = program;
             rule.Protocol = ProtocolAny;
             rule.Direction = DirectionInbound;

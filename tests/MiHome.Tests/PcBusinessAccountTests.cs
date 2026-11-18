@@ -114,6 +114,59 @@ public sealed class PcBusinessAccountTests
         Assert.False(await client.IsHostAvailableAsync());
     }
 
+    [Fact]
+    public async Task RequestLogin_InvokesRequestLoginAndReadsProfile()
+    {
+        var pipeName = "mihome-test-" + Guid.NewGuid().ToString("N");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        string? requestText = null;
+        var host = Task.Run(
+            async () => requestText = await ServeOnceCaptureAsync(pipeName, LoggedInPayload, cts.Token),
+            cts.Token);
+
+        await using var client = new PcBusinessAccountClient(
+            pipeName,
+            connectTimeout: TimeSpan.FromSeconds(3),
+            callTimeout: TimeSpan.FromSeconds(5));
+
+        var info = await client.RequestLoginAsync(cts.Token);
+        await host;
+
+        // 方法名直接编进 Thrift 消息（TMessage），断言请求里确实是 request_login
+        Assert.NotNull(requestText);
+        Assert.Contains("request_login", requestText);
+        Assert.NotNull(info);
+        Assert.True(info!.IsLoggedIn);
+        Assert.Equal("2218394416", info.UserId);
+    }
+
+    /// <summary>迷你服务端：收一条请求并把请求原文回给测试，用于断言方法名。</summary>
+    private static async Task<string> ServeOnceCaptureAsync(
+        string pipeName,
+        string responseJson,
+        CancellationToken cancellationToken)
+    {
+        await using var server = new NamedPipeServerStream(
+            pipeName,
+            PipeDirection.InOut,
+            1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous);
+
+        await server.WaitForConnectionAsync(cancellationToken);
+
+        var scratch = new byte[4096];
+        var read = await server.ReadAsync(scratch, cancellationToken);
+        var requestText = Encoding.UTF8.GetString(scratch, 0, read);
+
+        await server.WriteAsync(BuildReply(responseJson), cancellationToken);
+        await server.FlushAsync(cancellationToken);
+
+        await Task.Delay(200, cancellationToken);
+        return requestText;
+    }
+
     /// <summary>迷你服务端：收一条请求，回一条 TBinary reply（0 号字段是 JSON 字符串）。</summary>
     private static async Task ServeOnceAsync(string pipeName, string responseJson, CancellationToken cancellationToken)
     {

@@ -5,7 +5,7 @@ using MiHome.Desktop.Services;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>「通知」页：应用内通知中心（定时 / 自动化 / 设备 / 互传）。</summary>
+/// <summary>「通知」页：应用内通知中心（互传 / 设备 / 系统）。</summary>
 /// <remarks>
 /// 进入页面即全部标为已读，所以「已读 / 未读」样式主要给页面打开期间新到的记录用。
 /// 集合本身是常驻的 <see cref="NotificationCenter.Entries"/>，这里只订阅 <c>Changed</c> 维护空态。

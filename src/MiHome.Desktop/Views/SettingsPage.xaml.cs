@@ -1,15 +1,13 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MiHome.Desktop.Services;
 using MiHome.Desktop.ViewModels;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>「设置」页：账号、外观、通知、托盘与启动、设备与界面、跨设备剪贴板、关于。</summary>
+/// <summary>「设置」页：外观、通知、托盘与启动、跨设备剪贴板、关于。</summary>
 /// <remarks>
 /// 只绑定 <see cref="SettingsPageViewModel"/> 里真实存在的属性；互传两个通知开关与「默认提权」
 /// 在 ViewModel 里没有对应属性，页面直接读写 AppSettings / SettingsService，避免为了三个开关改 ViewModel。
@@ -23,21 +21,17 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
     /// <summary>创建设置页。</summary>
     public SettingsPage()
     {
-        ViewModel = new SettingsPageViewModel(App.Current.Hub, App.Current.Settings);
+        ViewModel = new SettingsPageViewModel(App.Current.Settings);
 
         InitializeComponent();
         DataContext = ViewModel;
 
         BuildAccentSwatches();
-        RefreshAccount();
         RefreshAccentSelection();
         RefreshNotificationStatus();
 
-        App.Current.AuthChanged += OnAuthChanged;
-        App.Current.Hub.ProfileChanged += OnProfileChanged;
-
         // 主壳切页时只替换 ContentHost.Content，不会主动调 Detach：页面自己按 Unloaded 退订，
-        // 否则每次进设置页都会多挂一份处理器（事件源是常驻的 App / Hub）。
+        // 否则每次进设置页都会多挂一份处理器。
         Unloaded += (_, _) => Detach();
     }
 
@@ -104,84 +98,13 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
     /// <inheritdoc />
     public void Refresh()
     {
-        RefreshAccount();
         RefreshAccentSelection();
         RefreshNotificationStatus();
         _ = ViewModel.Clipboard.RefreshAsync();
     }
 
     /// <inheritdoc />
-    public void Detach()
-    {
-        App.Current.AuthChanged -= OnAuthChanged;
-        App.Current.Hub.ProfileChanged -= OnProfileChanged;
-        ViewModel.Clipboard.Detach();
-    }
-
-    // ---------------------------------------------------------------- 账号
-
-    private void RefreshAccount()
-    {
-        var hub = App.Current.Hub;
-        if (!hub.HasCredentials)
-        {
-            SignedInPanel.Visibility = Visibility.Collapsed;
-            SignedOutPanel.Visibility = Visibility.Visible;
-            AvatarBrush.ImageSource = null;
-            return;
-        }
-
-        SignedInPanel.Visibility = Visibility.Visible;
-        SignedOutPanel.Visibility = Visibility.Collapsed;
-
-        var nickName = hub.NickName;
-        AccountNameText.Text = string.IsNullOrWhiteSpace(nickName) ? "已登录" : nickName;
-        AvatarInitial.Text = string.IsNullOrWhiteSpace(nickName) ? "米" : nickName[..1];
-
-        var userId = hub.Api.AuthData.UserId;
-        AccountIdText.Text = string.IsNullOrWhiteSpace(userId) ? "米家账号" : $"米家账号 ID {userId}";
-
-        LoadAvatar(hub.AvatarPath);
-    }
-
-    /// <summary>头像文件由账号服务落盘后才可读；读失败只退回首字，不打扰用户。</summary>
-    private void LoadAvatar(string? path)
-    {
-        AvatarInitial.Visibility = Visibility.Visible;
-        AvatarBrush.ImageSource = null;
-
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            return;
-        }
-
-        try
-        {
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.UriSource = new Uri(path, UriKind.Absolute);
-            image.EndInit();
-            image.Freeze();
-
-            AvatarBrush.ImageSource = image;
-            AvatarInitial.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or UriFormatException)
-        {
-            AppLog.Warn($"设置页头像加载失败：{ex.Message}");
-        }
-    }
-
-    private void OnAuthChanged(object? sender, EventArgs e) => RefreshAccount();
-
-    /// <summary>头像下载是登录后的异步动作，晚一拍再读，避免读到还没落盘的文件。</summary>
-    private void OnProfileChanged(object? sender, EventArgs e)
-        => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(RefreshAccount));
-
-    private void OnSignInClick(object sender, RoutedEventArgs e) => App.Current.ShowLogin();
-
-    private void OnSignOutClick(object sender, RoutedEventArgs e) => App.Current.SignOut();
+    public void Detach() => ViewModel.Clipboard.Detach();
 
     // ---------------------------------------------------------------- 强调色
 
@@ -197,7 +120,7 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
                 continue;
             }
 
-            var fill = new SolidColorBrush(color);
+            var fill = new System.Windows.Media.SolidColorBrush(color);
             fill.Freeze();
 
             var ring = new Border
@@ -291,7 +214,7 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
         var notifications = AppServices.Notifications;
         if (notifications.IsAvailable)
         {
-            NotificationStateText.Text = "系统通知可用：定时、自动化与设备告警都会弹桌面通知。";
+            NotificationStateText.Text = "系统通知可用：互传与设备上下线都会弹桌面通知。";
             NotificationStateText.SetResourceReference(TextBlock.ForegroundProperty, "SuccessBrush");
             return;
         }

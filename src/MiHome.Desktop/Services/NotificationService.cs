@@ -8,7 +8,6 @@ namespace MiHome.Desktop.Services;
 /// </summary>
 /// <remarks>
 /// <para>互联侧：传输到达、传输完成、设备上下线。</para>
-/// <para>设备控制侧：定时执行结果、自动化规则执行结果、设备事件与故障告警。</para>
 /// <para>每条通知同时写入 <see cref="NotificationCenter"/>，窗口收进托盘时用户仍然能看到。</para>
 /// <para>
 /// 非打包应用的 Toast 需要「带 AppUserModelID 的开始菜单快捷方式」（见 <see cref="ToastRegistration"/>）；
@@ -19,14 +18,12 @@ namespace MiHome.Desktop.Services;
 public sealed class NotificationService : IDisposable
 {
     private readonly SettingsService _settings;
-    private readonly AppSettings _app;
     private readonly NotificationCenter _center;
     private bool _registered;
 
-    public NotificationService(SettingsService settings, AppSettings app, NotificationCenter center)
+    public NotificationService(SettingsService settings, NotificationCenter center)
     {
         _settings = settings;
-        _app = app;
         _center = center;
     }
 
@@ -125,39 +122,6 @@ public sealed class NotificationService : IDisposable
             NotificationCategory.Device);
     }
 
-    /// <summary>定时开关执行结果。</summary>
-    public void ShowSchedule(string title, string body)
-    {
-        if (!_app.NotifyOnSchedule)
-        {
-            return;
-        }
-
-        Publish(title, body, "schedule", "mihome", NotificationCategory.Schedule);
-    }
-
-    /// <summary>自动化规则执行结果。</summary>
-    public void ShowAutomation(string title, string body)
-    {
-        if (!_app.NotifyOnAutomation)
-        {
-            return;
-        }
-
-        Publish(title, body, "automation", "mihome", NotificationCategory.Automation);
-    }
-
-    /// <summary>米家设备主动上报的事件或故障告警。</summary>
-    public void ShowDeviceEvent(string title, string body)
-    {
-        if (!_app.NotifyOnDeviceEvent)
-        {
-            return;
-        }
-
-        Publish(title, body, "device-event", "mihome", NotificationCategory.Device);
-    }
-
     /// <summary>设置页的「发送测试通知」：绕开各开关，直接验证系统通知是否可用。</summary>
     public void ShowTest()
     {
@@ -166,9 +130,9 @@ public sealed class NotificationService : IDisposable
 
         Publish(
             "测试通知",
-            $"这是一条来自米家桌面端的测试通知（{DateTime.Now:HH:mm:ss}）。",
+            $"这是一条来自小米互联桌面端的测试通知（{DateTime.Now:HH:mm:ss}）。",
             "test",
-            "mihome",
+            "interconnect",
             NotificationCategory.System);
     }
 

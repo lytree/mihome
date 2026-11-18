@@ -8,72 +8,15 @@
   <!--
     设置页：纵向单列卡片（主窗口内容区约 900 宽，双列会把说明文字挤成两行半）。
     卡片、行分隔、开关与按钮全部复用 Themes/*.xaml 的样式，颜色只引 DynamicResource 键。
+    桌面端只承载设备互联，设置项只剩外观、通知、托盘与启动、跨设备剪贴板与关于。
   -->
   <ScrollViewer Style="{StaticResource PageScrollViewerStyle}" Padding="20,10,10,24">
     <StackPanel MaxWidth="820" HorizontalAlignment="Stretch">
 
       <TextBlock Style="{StaticResource PageTitleTextStyle}" Text="设置" Margin="2,0,0,4" />
 
-      <!-- ============================================================ 账号 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="账号" Margin="2,16,0,8" />
-      <Border Style="{StaticResource CardStyle}">
-        <Grid>
-          <!-- 已登录：头像 + 昵称 + userId + 退出登录 -->
-          <Grid x:Name="SignedInPanel">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <Grid Width="48" Height="48" VerticalAlignment="Center">
-              <Ellipse Fill="{DynamicResource IconBackgroundBrush}" />
-              <Ellipse ClipToBounds="True">
-                <Ellipse.Fill>
-                  <ImageBrush x:Name="AvatarBrush" Stretch="UniformToFill" />
-                </Ellipse.Fill>
-              </Ellipse>
-              <TextBlock x:Name="AvatarInitial" Text="米" FontSize="18"
-                         FontFamily="{StaticResource MiSansMedium}"
-                         Foreground="{DynamicResource TextSecondaryBrush}"
-                         HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Grid>
-
-            <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
-              <TextBlock x:Name="AccountNameText" Style="{StaticResource CardTitleTextStyle}" Text="已登录" />
-              <TextBlock x:Name="AccountIdText" Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0" Text="米家账号" />
-            </StackPanel>
-
-            <Button Grid.Column="2" Style="{StaticResource DangerButtonStyle}" Content="退出登录"
-                    VerticalAlignment="Center" Click="OnSignOutClick" />
-          </Grid>
-
-          <!-- 未登录：只给扫码入口，设备互联不受影响 -->
-          <Grid x:Name="SignedOutPanel" Visibility="Collapsed">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource CardTitleTextStyle}" Text="未登录米家账号" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="扫码登录后才能读取家庭、设备、场景与定时；设备互联（互传 / 妙享桌面 / 剪贴板）不需要登录。" />
-            </StackPanel>
-
-            <Button Grid.Column="1" Style="{StaticResource PrimaryButtonStyle}" VerticalAlignment="Center"
-                    Click="OnSignInClick" ToolTip="扫码登录米家账号">
-              <StackPanel Orientation="Horizontal">
-                <controls:SvgIcon Icon="btnicon/phone" Width="16" Height="16" Margin="0,0,8,0" />
-                <TextBlock Text="扫码登录" />
-              </StackPanel>
-            </Button>
-          </Grid>
-        </Grid>
-      </Border>
-
       <!-- ============================================================ 外观 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="外观" Margin="2,20,0,8" />
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="外观" Margin="2,16,0,8" />
       <Border Style="{StaticResource CardStyle}">
         <StackPanel>
           <Grid>
@@ -143,54 +86,6 @@
           </Grid>
 
           <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="定时执行结果" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="定时到点执行成功 / 失败 / 错过时推一条通知。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding NotifyOnSchedule, Mode=TwoWay}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="自动化执行结果" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="自动化规则命中并执行完动作后推送结果。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding NotifyOnAutomation, Mode=TwoWay}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="设备事件与告警" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="门铃、报警、故障等设备主动上报的事件（需要云 MQTT 推送）。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding NotifyOnDeviceEvent, Mode=TwoWay}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
 
           <!-- 互传两个开关属于互联设置，走 AppServices.Settings 立即落盘 -->
           <Grid>
@@ -287,7 +182,7 @@
             <StackPanel VerticalAlignment="Center">
               <TextBlock Style="{StaticResource BodyTextStyle}" Text="启动时最小化到托盘" />
               <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="只在已有米家登录态时生效，否则仍会弹出登录框。" />
+                         Text="下次启动直接以托盘图标后台运行，不弹主窗口。" />
             </StackPanel>
             <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
                       IsChecked="{Binding StartMinimizedToTray, Mode=TwoWay}" />
@@ -309,192 +204,6 @@
             <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
                       IsChecked="{Binding RunElevated, Mode=TwoWay,
                                   RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
-          </Grid>
-        </StackPanel>
-      </Border>
-
-      <!-- ============================================================ 设备与界面 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="设备与界面" Margin="2,20,0,8" />
-      <Border Style="{StaticResource CardStyle}">
-        <StackPanel>
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="隐藏离线设备" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="设备列表里不显示当前离线的设备。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding HideOffline, Mode=TwoWay}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="隐藏没有规格的设备" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="用在纯蓝牙传感器等读不到 MIoT-Spec 的设备上。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding HideUncontrollable, Mode=TwoWay}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="显示「场景」导航入口" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="关掉后左侧导航与托盘菜单都不再出现场景入口。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding ShowScenesEntry, Mode=TwoWay}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="自动刷新间隔" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="0 表示不自动刷新；状态变化仍由推送触发。" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <Slider Width="190" Minimum="0" Maximum="300" TickFrequency="15" IsSnapToTickEnabled="True"
-                      Value="{Binding RefreshSeconds, Mode=TwoWay, Delay=300}" />
-              <TextBlock Width="56" TextAlignment="Right" VerticalAlignment="Center"
-                         Style="{StaticResource SecondaryTextStyle}"
-                         Text="{Binding RefreshSeconds, StringFormat={}{0:0} 秒}" />
-            </StackPanel>
-          </Grid>
-        </StackPanel>
-      </Border>
-
-      <!-- 控制通道 + 历史采样各自一张卡：同属「设备与界面」，但说明文字长，混排会挤 -->
-      <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
-        <StackPanel>
-          <TextBlock Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
-                     Text="本地控制优先走中枢网关 MQTT（断网可用），其次走局域网 miIO（仅同网段 IP 设备），都不可用时回落到云端。" />
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="启用局域网直连（miIO）" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="改动后下次刷新设备时生效。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding EnableLan, Mode=TwoWay}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="启用云 MQTT 推送" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="让状态与手机端实时同步；需要账号已授权 OAuth，否则自动跳过。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding EnablePush, Mode=TwoWay}" />
-          </Grid>
-        </StackPanel>
-      </Border>
-
-      <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
-        <StackPanel>
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="启用历史采样" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="设备详情页的趋势曲线依赖它；只记录数值型属性，数据存在本地。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding HistoryEnabled, Mode=TwoWay}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Style="{StaticResource BodyTextStyle}" Text="采样间隔" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <Slider Width="190" Minimum="1" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True"
-                      IsEnabled="{Binding HistoryEnabled}"
-                      Value="{Binding HistoryIntervalMinutes, Mode=TwoWay, Delay=300}" />
-              <TextBlock Width="56" TextAlignment="Right" VerticalAlignment="Center"
-                         Style="{StaticResource SecondaryTextStyle}"
-                         Text="{Binding HistoryIntervalMinutes, StringFormat={}{0:0} 分钟}" />
-            </StackPanel>
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Style="{StaticResource BodyTextStyle}" Text="保留天数" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <Slider Width="190" Minimum="1" Maximum="90" TickFrequency="1" IsSnapToTickEnabled="True"
-                      IsEnabled="{Binding HistoryEnabled}"
-                      Value="{Binding HistoryDays, Mode=TwoWay, Delay=300}" />
-              <TextBlock Width="56" TextAlignment="Right" VerticalAlignment="Center"
-                         Style="{StaticResource SecondaryTextStyle}"
-                         Text="{Binding HistoryDays, StringFormat={}{0:0} 天}" />
-            </StackPanel>
-          </Grid>
-
-          <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,10,0,0"
-                     TextWrapping="Wrap" Text="{Binding HistoryHint}" />
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="启动时检查新版本" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="启动时静默查询一次 GitHub Releases，有更新才弹确认框。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding CheckUpdatesOnStartup, Mode=TwoWay}" />
           </Grid>
         </StackPanel>
       </Border>
@@ -564,7 +273,7 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource CardTitleTextStyle}" Text="米家桌面控制台" />
+              <TextBlock Style="{StaticResource CardTitleTextStyle}" Text="小米互联" />
               <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
                          Text="{Binding CurrentVersion}" />
             </StackPanel>
@@ -579,15 +288,12 @@
 
           <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
 
-          <TextBlock Style="{StaticResource CaptionTextStyle}" Text="数据目录（设置、缓存与日志）" />
+          <TextBlock Style="{StaticResource CaptionTextStyle}" Text="数据目录（设置与日志）" />
           <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="{Binding DataDirectory}" />
 
           <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,10,0,0" Text="日志目录" />
           <TextBlock Style="{StaticResource SecondaryTextStyle}"
                      Text="{Binding LogDirectory, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
-
-          <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,10,0,0" Text="登录凭据" />
-          <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="{Binding AuthFilePath}" />
         </StackPanel>
       </Border>
 

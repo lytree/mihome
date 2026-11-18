@@ -3,7 +3,11 @@
 [![CI](https://github.com/lytree/mihome/actions/workflows/ci.yml/badge.svg)](https://github.com/lytree/mihome/actions/workflows/ci.yml)
 [![Release](https://github.com/lytree/mihome/actions/workflows/release.yml/badge.svg)](https://github.com/lytree/mihome/actions/workflows/release.yml)
 
-米家（Mi Home）设备的 **.NET 10** 客户端库 + 命令行 + MCP Server。
+米家（Mi Home）设备的 **.NET 10** 客户端库（SDK）+ 小米互联桌面端。
+
+> **2026-11-18 产品线收敛**：桌面端（`MiHome.Desktop`）只承载**设备互联**；米家设备控制保留为
+> 可独立构建的 SDK（`MiHome.Core` / `MiHome.Ble`），**不集成进桌面端**。`MiHome.Cli` 与
+> `MiHome.Mcp` 已随米家产品线一并移除，本文件从「快速开始」起的 SDK 用法仍按类库说明保留。
 
 - **米家云 API**：二维码登录、Token 静默续期、家庭/设备/场景/耗材、属性读写、动作、统计、小爱音箱
 - **MIoT-Spec**：规格模型、解析、磁盘缓存、参数本地校验、多语言
@@ -14,24 +18,19 @@
 - **场景本地执行**：米家手动场景在中枢网关本地按动作组执行，失败自动回退云端
 - **型号定制**：677 条型号级差异（属性隐藏、类型覆盖、轮询间隔等）
 - **模板引擎**：数据表里的表达式模板需要一个 Jinja 子集解释器
-- **本地自检**：`mihome doctor` 一次看清凭据 / 规格缓存 / 中枢网关哪里不通
-- **MCP Server**：15 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
-- **桌面端**（`MiHome.Desktop`）：**WPF** 原生窗口，扫码登录、按房间浏览设备、卡片直接开关、
-  详情面板按 MIoT-Spec 现画控件（开关 / 滑块 / 下拉 / 动作按钮）、趋势曲线与 CSV 导出、场景一键执行、
-  本地定时开关与自动化规则（属性/定时触发 + 动作链 + Webhook 通知）、自定义设备名、
-  主题 / 强调色，以及系统托盘、小爱语音、更新检测
-- **互联服务重写**（`MiHome.Desktop` 的互联分区 + `MiHome.Interconnect`）：用 .NET 接小米电脑管家
+- **桌面端**（`MiHome.Desktop`）：**WPF** 原生窗口，只做设备互联的 4 项能力（小米互传、妙享桌面、
+  设备互联、跨设备剪贴板）+ 运行环境、通知、日志与设置；主题 / 强调色、托盘常驻与更新检测
+- **互联服务重写**（`MiHome.Desktop` + `MiHome.Interconnect`）：用 .NET 接小米电脑管家
   （XiaomiPCManager）的 SmartShare 宿主 —— Thrift 管道、按方法名映射 `interconnect.*` 契约、
   **按原生 `FileAdapter` 实测形状做文件互传编解码**（deviceId 十六进制规范化、`count/transfers` 状态、
-  `accept` 确认、事件新字段与热点事件合成）、进度归一化、设备历史、事件回调，外加同一窗口内的
-  互联分区（WPF）；唯一原生服务是小米电脑管家（`MiSmartShareHost.exe`），**不提供进程内 Mock**
-  （找不到小米电脑管家时界面保持未连接并显示原因）
+  `accept` 确认、事件新字段与热点事件合成）、进度归一化、设备历史、事件回调；唯一原生服务是
+  小米电脑管家（`MiSmartShareHost.exe`），**不提供进程内 Mock**（找不到小米电脑管家时界面保持未连接并显示原因）
 
 ```
 MiHome.sln
-├─ src/MiHome.Core        类库（零第三方依赖，仅 BCL）
+├─ src/MiHome.Core        类库（零第三方依赖，仅 BCL）—— 米家 SDK，不集成进桌面端
 │  ├─ Cloud/              米家云：加密签名、二维码登录、Token 刷新、属性/动作/场景/统计
 │  │  └─ Mqtt/            MQTT 5 报文编解码与极简客户端（TLS、订阅、心跳）
 │  ├─ Spec/               MIoT-Spec：规格模型、解析、缓存、多语言翻译
@@ -44,12 +43,10 @@ MiHome.sln
 │  ├─ Templating/         Jinja 模板子集引擎
 │  ├─ Data/               领域数据表（嵌入资源）
 │  └─ Json/               JSON 助手
-├─ src/MiHome.Cli         命令行工具 mihome
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
-├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Interconnect 互联 RPC 契约层：Thrift 编解码、命名管道传输、文件互传编解码、设备/传输/共享桌面模型（零依赖、跨平台，只对接小米电脑管家）
-├─ src/MiHome.Desktop     桌面端：WPF 单窗口承载两条产品线 —— 设备控制 + 设备互联分区（不进 sln，Windows 专用，见 1.4 / 1.5）
-├─ tests/MiHome.Tests     xUnit 测试（488 个用例）
+├─ src/MiHome.Desktop     桌面端：WPF 单窗口承载设备互联（不进 sln，Windows 专用，见 1.4 / 1.5）
+├─ tests/MiHome.Tests     xUnit 测试
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
 ├─ build/build.cs         本地构建脚本（Cake.Sdk 单文件，需要 .NET 10 SDK）
 └─ tools/MiHomeDataGen.cs 数据表生成脚本（单文件，dotnet run 直接执行，不属于解决方案）
@@ -57,7 +54,7 @@ MiHome.sln
 
 ```bash
 dotnet build            # 构建全部项目
-dotnet test             # 488 个用例
+dotnet test             # 定向跑与本次改动相关的用例
 
 # 同样的流程也可以走 build/build.cs（Cake.Sdk 单文件脚本，需要 .NET 10 SDK，
 # 且必须在仓库根目录执行——file-based app 没有 RunWorkingDirectory）
@@ -73,61 +70,7 @@ dotnet run build/build.cs -- --description        # 列出全部 target
 
 ## 1. 快速开始
 
-### 1.1 命令行
-
-```bash
-# 扫码登录（会打印二维码，也可导出 PNG）
-dotnet run --project src/MiHome.Cli -- login --qr-out qr.png
-
-# 列出设备
-dotnet run --project src/MiHome.Cli -- list devices
-
-# 查看设备支持哪些属性/动作
-dotnet run --project src/MiHome.Cli -- info --device 台灯
-
-# 读属性（支持一次读多个）
-dotnet run --project src/MiHome.Cli -- get --device 台灯 --prop on,brightness
-
-# 写属性（类型/范围/枚举会先本地校验）
-dotnet run --project src/MiHome.Cli -- set --device 台灯 --prop brightness --value 60
-
-# 执行动作（参数为 JSON 数组）
-dotnet run --project src/MiHome.Cli -- action --device 扫地机 --action start-clean --value '[18]'
-
-# 查看 MIoT-Spec
-dotnet run --project src/MiHome.Cli -- spec "urn:miot-spec-v2:device:light:0000A001:yeelink-lamp4:1"
-
-# 中枢网关本地控制：发现网关 → 申请客户端证书 → 读设备列表 → 本地读写
-dotnet run --project src/MiHome.Cli -- central discover --timeout 5
-dotnet run --project src/MiHome.Cli -- central cert            # 用 CSR 向云端换证书（需先 login --oauth）
-dotnet run --project src/MiHome.Cli -- central devlist
-dotnet run --project src/MiHome.Cli -- get --device 台灯 --prop on --central
-
-# 本地场景与本地推送：--central 表示「本地优先，失败回退云端」
-dotnet run --project src/MiHome.Cli -- scene list --central      # 标注哪些场景断网也能执行
-dotnet run --project src/MiHome.Cli -- scene run 回家 --central
-dotnet run --project src/MiHome.Cli -- watch --central --seconds 60
-dotnet run --project src/MiHome.Cli -- central actions           # 只看网关本地保存的动作组
-dotnet run --project src/MiHome.Cli -- central run <场景id>      # 只走本地，不回退
-
-# 一通百通的自检：凭据 / 规格缓存 / 中枢网关
-dotnet run --project src/MiHome.Cli -- doctor
-dotnet run --project src/MiHome.Cli -- doctor --online           # 真的发请求、真的连网关
-
-# 型号定制 / 翻译
-dotnet run --project src/MiHome.Cli -- customize --model yeelink.light.color1
-dotnet run --project src/MiHome.Cli -- translate off --lang zh
-
-# 作为 MCP Server 运行（stdio）
-dotnet run --project src/MiHome.Mcp
-```
-
-`--json` 可用于 `list`、`spec`、`info`、`get`、`stats`、`customize`，便于脚本消费。
-
-凭据默认落在 `%APPDATA%\mihome\auth.json`（非 Windows 为 `~/.config/mihome/auth.json`），
-可用 `-p <path>` 指定；MCP Server 用 `--auth <path>` 或环境变量 `MIHOME_AUTH_FILE` 指定。
-
-### 1.2 作为库使用
+### 1.1 作为库使用
 
 ```csharp
 using MiHome.Cloud;
@@ -239,34 +182,11 @@ Console.WriteLine(customize.ChunkProperties);
 Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自动", "手动"]
 ```
 
-### 1.3 MCP Server
+### 1.2 桌面端（WPF）
 
-```jsonc
-// 在支持 MCP 的客户端里配置
-{
-  "command": "dotnet",
-  "args": ["run", "--project", "src/MiHome.Mcp", "--", "--auth", "C:\\Users\\你\\AppData\\Roaming\\mihome\\auth.json"]
-}
-```
-
-15 个工具：`list_homes`、`list_devices`、`list_scenes`、`list_consumables`、`get_device_spec`、
-`get_device_properties`、`set_device_property`、`run_device_action`、`run_scene`、`get_local_status`、
-`get_statistics`、`run_speaker_command`、`speaker_play`、`login`、`login_status`。
-
-本地能力相关：
-
-- `get_local_status`：中枢网关自检（证书 → mDNS → 实连 → 设备列表），返回 `usable` 与一句 `summary`，
-  回答「能不能断网控制」之前先调它；`probe=false` 只看本地状态不连网关
-- `run_scene` 的 `mode`：`auto`（默认，本地优先、失败回退）/ `local`（只走网关，断网可用）/ `cloud`
-- `get_device_properties`、`set_device_property`、`run_device_action` 的 `local=true`：
-  优先走中枢网关本地，设备不在网关直连列表（BLE/Zigbee 子设备）时自动落到云端
-- 中枢通道惰性建立并缓存失败原因：没证书时立刻按「未配置」返回，不会让每个工具都白等一次连接超时
-
-### 1.4 桌面端（WPF）
-
-`src/MiHome.Desktop` 是同一套核心库上的 **原生 Windows 界面**（C# + WPF），
-对标 [MiHome-Windows](https://github.com/huanyuejue/MiHome-Windows) 的 PySide6 版本，
-把「窗口 + 托盘 + 挂件」那套 Python 实现换成了 .NET：界面逻辑仍是 MIoT-Spec 驱动，不针对型号写控件。
+`src/MiHome.Desktop` 是 **原生 Windows 界面**（C# + WPF），只承载**设备互联**：
+小米互传、妙享桌面、设备互联、跨设备剪贴板，外加运行环境、通知、日志与设置。
+米家设备控制不再进桌面端（`MiHome.Core` / `MiHome.Ble` 保留为 SDK，见 §1.1）。
 
 > 2026-11-18 起界面栈由 WinUI 3 整体换成 WPF（`net10.0-windows10.0.19041.0` + `UseWPF`），
 > 布局与视觉以反编译的小米电脑管家 WPF 壳为准：1160×756 左导航主窗口 + 328×568 托盘控制中心浮层，
@@ -282,7 +202,7 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 # 与 CI / Release 同一条命令（会校验 exe / dll 与 Assets/icons 是否进了发布清单）
 dotnet run build/build.cs -- --target=PublishDesktop
 
-# 桌面端运行包（唯一布局，2026-11-04 起不再随包 CLI）：
+# 桌面端运行包（唯一布局）：
 # 平铺目录——exe 与 dll 同级，apphost 内嵌路径保持原样，不做任何改写；
 # 2026-11-17 起只交目录、脚本自己不再打 zip（压缩包由发布流水线按需现打）
 dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
@@ -300,50 +220,22 @@ dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
 
 | 区域 | 内容 |
 | --- | --- |
-| **登录** | 米家 App 扫码；二维码用 QRCoder 算点阵后由 WPF 直接画（不落图片、不反色，深色主题下照样能扫）。凭据与 `mihome` 命令行共用同一份 `auth.json` |
-| **设备** | 按房间分组，卡片显示产品图标、主数值（温湿度/功率）与在线状态，卡上开关直接可控；搜索、房间标签（可拖拽排序、可设启动默认）、环境概览胶囊（温湿度 / 开启数 / 耗材不足）、按间隔自动刷新；多键面板派生出的虚拟设备按自己的通道读写 |
-| **详情** | 标题旁可改本机设备名（不影响手机端，可一键恢复）；可挑「外显值」决定卡片上显示哪两项数值；面板按规格现画：`bool → 开关`、`value-range → 滑块`（松手才写云端）、`value-list → 下拉`、只读 → 数值；动作按钮带二次确认；底部「趋势」区可切 6 小时 / 24 小时 / 7 天，看数值属性曲线并按原始采样导出 CSV |
-| **自动化** | 规则列表 + 编辑器：触发条件为「设备属性满足条件」或「每天定时」，动作链可串「写属性 / 执行场景 / 等待 / 发送通知」；带冷却时间与「执行中」互斥，避免自己触发自己；每页同一张卡里配置 Webhook（企业微信 / 钉钉 / 自建接收端）并可发测试消息 |
-| **场景** | 米家手动场景一键执行，标注「本地可执行」，执行结果显示在卡片上；可在设置里隐藏导航入口 |
-| **系统托盘** | Win32 `Shell_NotifyIcon` + 隐藏顶层消息窗口；左键 / 双击回主窗口，右键菜单按当前状态现算：打开（或隐藏）主界面、设备、场景、设置、跨设备剪贴板勾选开关、定时规则数、退出；关窗可收进托盘（首次会提示一次「程序仍在运行」），Explorer 重启后自动恢复图标。退出走统一流程：摘托盘 → 停本机定时器 → 关窗口 → 回收互联会话与自拉起的原生宿主 → 落日志退出 |
-| **桌面挂件** | 独立置顶窗口，显示自选设备与场景；可调内容不透明度、可收起为细条；设备清单在挂件内点「选择设备」维护 |
-| **小爱语音** | 导航里的「小爱语音」：选择账号里在线的音箱，发送自然语言指令（`execute-text-directive`）或朗读文本（`play-text`），指令可静默执行 |
-| **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、托盘与挂件、开机自启动（HKCU Run）、隐藏离线或无规格设备、场景入口开关、默认房间与房间排序、刷新间隔、局域网与云推送开关、局域网 IP/token 手动登记、定时开关规则、历史采样（开关 / 间隔 / 保留天数）、自定义名称管理、检查更新、退出登录、数据目录 |
+| **概览** | 设备面板（每台一张小卡、当前设备整行强调色、行内 hover 出「设为常用」、刷新、移除、扫码添加、响铃查找 / 电量回读）+ 能力卡片（小米互传卡可直接拖放或「选择文件」发送到当前设备，妙享桌面卡跳转） |
+| **运行环境** | 只读检测小米电脑管家的安装 / `MiSmartShareHost` 进程 / 6 个核心服务；一键刷新、以管理员权限执行服务启停、防火墙入向放行与撤销、登录小米账号（官方登录窗） |
+| **系统托盘** | Win32 `Shell_NotifyIcon` + 专用 STA 线程上的隐藏顶层窗口；左键 / 双击回主窗口，右键菜单按当前状态现算（打开或隐藏主界面、控制中心、设备互联、运行环境、设置、跨设备剪贴板勾选开关、托盘与自启开关、退出）；关窗可收进托盘（首次提示一次「程序仍在运行」），Explorer 重启后自动恢复图标 |
+| **控制中心** | 328×568 浮层：账号头、跨设备剪贴板、妙享桌面、小米互传三个入口与设备在线状态 |
+| **设置** | 主题（跟随系统/浅色/深色）、强调色（预设 + 取色板）、系统通知与测试、互传 / 设备上下线通知、开机自启动（HKCU Run）、托盘三项开关、默认以管理员权限运行、跨设备剪贴板（开关 / 快捷键 / 托盘入口回读）、检查更新、数据目录 |
 
 **几个实现取舍**
 
-- **复用 `MiHome.Core` 而不是抄一遍协议**：`DeviceHub` 只是把云客户端、`MiChannelRouter`、
-  `MiotSpecClient`、`MijiaSceneService` 缝起来；读写仍然走「中枢网关 → 局域网 miIO → 云 HTTP」的降级链
-- **规格驱动渲染**：详情页没有任何按型号的分支，控件类型由 `MiotFormat` / `ValueList` / `ValueRange` 决定，
-  所以新设备接进来就有面板；没有公开规格的蓝牙设备退化成「只能改名 + 显示状态」
-- **滑块不边拖边写**：拖动只更新本地数字，`PointerCaptureLost` 才发一次请求，
-  否则一条滑块能打出几十个云端调用（也避免"拖到一半断网"留下一串中间态）
-- **定时开关只在本机**：`ScheduleService` 每 20 秒比对一次规则，到点写属性；**只在应用运行时生效**，
-  错过超过 3 分钟不补执行，只提示一次 —— 补执行会让人回家发现灯自己亮了
-- **多键面板的虚拟子设备按通道下发**：三键开关在云端派生出 `<父did>.s2/.s3/.s4` 三个虚拟设备，
-  后缀的 N 就是这一路在规格里的 siid。只取第一条 `on` 会让三路虚拟设备全在控制第一路（表现为「点不动 / 开错灯」），
-  而云端对子 did 的请求不是快速报错、而是要拖到约 6 秒才返回 `-704083036` —— 所以开关一律按 siid 选、
-  读写一律发父 did + 该路 siid，同一父设备下的多路合并成一次请求，推送再按 siid 扇出回对应的虚拟设备
-- **设备图标从 `productconfig/get_icon` 取**：这个接口不返回 JSON，而是用 302 把 CDN 地址放在 `Location` 头里，
-  所以必须关掉自动重定向才读得到；地址与图片都缓存在本地，拿不到就显示占位图形，不影响设备列表加载
-- **乐观更新 + 推送回写**：写成功先改本地值，收到云端/网关推送再覆盖一次，值一致所以不会跳；
-  写失败则把控件拨回原状态并弹提示条
-- **趋势数据不建库**：`DeviceHistory` 每台设备一个 JSONL（一行一次采样），纯追加写、进程被杀最多丢最后一行；
-  查询按时间窗做等宽分桶平均，界面拿到的点数固定，保留 7 天也不会把几万个点丢给图表；
-  导出的 CSV 用**原始采样行**而不是曲线上的平均值 —— 拿去算电费不能是平均值
-- **自动化只在本机**：`AutomationService` 挂在设备推送与 20 秒定时上，动作链串行执行、失败不中断后续动作；
-  冷却时间 + 执行中集合挡住「自己写属性又触发自己」的循环；规则和 Webhook 存在 `settings.db` 里，
-  备份一个目录就等于备份全部
-
-**与参考项目的对应与取舍**
-
-| 功能 | 本实现 |
-| --- | --- |
-| 系统托盘 | `TrayIconService` 用 `Shell_NotifyIcon` + 一个专用 STA 线程上的隐藏顶层窗口收消息（自带 `GetMessage` 循环，不依赖 XAML 线程派发）；窗口过程走 `Marshal.GetFunctionPointerForDelegate` 而不是委托封送，图标按 `SM_CXSMICON` 从 `Assets/mihome.ico` 加载，并以固定 GUID 作为图标身份（记住用户「固定在托盘」的选择）；左键 / 双击 / `NIN_SELECT` 回主窗口，右键在 `WM_CONTEXTMENU` 弹菜单（菜单项回投 UI 线程现算）；托盘初始化失败时关窗仍是退出，不会把窗口藏到找不回来的地方；退出统一走 `ExitApplication`，并带 `_exiting` 防重入 |
-| 桌面挂件 | `BoardWindow` 是独立置顶窗口，透明度和置顶直接改窗口属性；「不透明度」作用于内容层（不是分层透明窗口），效果是控件整体变淡 |
-| 小爱语音 | 走音箱规格里的 `intelligent-speaker.execute-text-directive` / `play-text`，入参按规格里的属性名填（音箱规格用属性 iid 下标声明入参，解析时还原成短名）；只列在线音箱，型号没有语音动作时直接说明，改走音量 / 静音 / 播放控制，不静默失败 |
-| 自定义强调色 | 覆盖 `AccentFillColor*` / `AccentButtonBackground` / `ToggleSwitchFillOn` 等主题画刷；「跟随系统」时移除覆盖 |
-| 更新检测 | `UpdateService` 读 GitHub Releases `latest`，比对程序集版本；启动时静默检查，手动检查才把网络错误弹出来 |
+- **账号只有小米电脑管家**：桌面端不自建账号体系、不做登录页；需要登录时调
+  `mi_pc_business_thrift` 的 `request_login`，由官方拉起 `MiUserLogon.exe`（独立 CEF 进程）
+- **托盘常驻但进程只有一个**：窗口 `Hide()` 后进程继续跑，`ShutdownMode=OnExplicitShutdown`，
+  退出统一走 `ExitApplication`（摘托盘 → 关窗口 → 回收互联会话 → 落日志）
+- **强调色只覆盖主题画刷**：`AccentColorService` 整套替换色板键，切换时所有页面跟着变，
+  页面 XAML 里不写死颜色
+- **更新检测**：`UpdateService` 读 GitHub Releases `latest`，比对程序集版本；启动时静默检查，
+  手动检查才把网络错误弹出来
 
 **构建上的两个坑（都写进 csproj 了）**
 
@@ -356,17 +248,17 @@ dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
 
 | 文件 | 内容 |
 | --- | --- |
-| `settings.db` | EF Core + SQLite 设置库（`app_settings` 表单行存 JSON）：主题、强调色、托盘 / 挂件、场景入口、房间顺序与默认房间、过滤开关、刷新间隔、自定义设备名、卡片外显值、定时规则、上次房间、窗口尺寸 |
-| `device-icons.json` / `icons\` | 设备图标：型号 → CDN 地址的映射，以及下载下来的图片（按型号命名，命中缓存就不再打接口） |
+| `settings.db` | EF Core + SQLite 设置库（`app_settings` 表单行存 JSON）：主题、强调色、托盘与启动、通知开关、互联设置、窗口尺寸 |
+| `notifications.json` | 应用内通知中心（互传 / 设备 / 系统，最多 200 条） |
 | `logs\desktop-YYYYMMDD.log` | Serilog 运行日志：启动关键路径、互联宿主拉起 / 连接、传输操作与未处理异常（按天滚动，保留 7 天，单文件超过 10 MB 再切） |
 
-> 界面相关的问题先看 `logs\desktop-*.log`：桌面程序崩在 XAML/WinRT 里时控制台什么都留不下，
+> 界面相关的问题先看 `logs\desktop-*.log`：桌面程序崩在 XAML 里时控制台什么都留不下，
 > 启动到哪一步、抛了什么异常、小米电脑管家宿主是否拉起并握手成功，只有这个文件里有。
 
-### 1.5 设备互联（WPF）
+### 1.3 设备互联（WPF）
 
 桌面端左侧导航的「设备互联」分区，是把设备互联这一层用 **C# + WPF** 实现的原生界面
-（与设备控制共用同一个窗口、同一份设置与同一个数据目录）。协议与业务语义在
+（与托盘控制中心共用同一份设置与同一个数据目录）。协议与业务语义在
 `src/MiHome.Interconnect`（`net10.0`、零第三方依赖、跨平台可构建）；逆向整理见
 [`docs/hyperconnect/`](docs/hyperconnect/README.md)，模块映射表见
 [`06-winui3-rewrite.md`](docs/hyperconnect/06-winui3-rewrite.md)，通讯格式与界面功能对照见
@@ -464,10 +356,6 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 
 还有一个容易踩的点：**整个模板只有单个表达式时必须返回原生对象**而不是字符串，
 否则 `set_template` 返回的 `{"method": ..., "params": [...]}` 会退化成字符串。
-
-**MCP Server**：手写 JSON-RPC 2.0（`initialize`/`tools/list`/`tools/call`/`ping`，换行分隔消息），
-零外部依赖，`mihome mcp` 子命令直接复用同一份实现。工具内部的异常按 MCP 约定放进 `isError` 内容，
-只有未知方法/未知工具才回协议错误。
 
 **通道路由**
 
@@ -599,7 +487,7 @@ dotnet run tools/MiHomeDataGen.cs -- verify
 dotnet test
 ```
 
-**488 个用例**，核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
+核心原则是用**逐字节固定的黄金向量**做比对，而不是「自己和自己对拍」：
 
 - `CryptoTests`：`signed_nonce`、签名、5 个加密参数（含顺序）、RC4 密文、gzip 响应解密
 - `MiioProtocolTests`：完整报文字节 hex 比对，另含往返、越界、坏 token 用例
@@ -609,8 +497,6 @@ dotnet test
 - `TemplateEngineTests`：全部 176 个模板 × 14 组上下文（**2324 个断言**），
   逐条比对字符串输出与原生返回值（含 277 次预期异常的类型）
 - `DeviceCustomizeTests`：通配优先级（`*` → `*.light.*` → `yeelink.light.*`）、逗号列表拆分、翻译与枚举展开
-- `McpServerTests`：`initialize`/`tools/list`/`tools/call` 往返、未知方法/未知工具、通知无响应、
-  工具内部异常走 `isError` 内容、未登录时的报错文案
 - `ChannelRouterTests`：优先级排序、本地→云端降级、冷却期内跳过、冷却过期后重试、
   业务错误不降级、`Pin` 覆盖优先级、无通道可用的报错、多设备请求顺序
 - `MqttProtocolTests`：CONNECT/SUBSCRIBE/PUBLISH 报文**逐字节 hex 比对**、变长整数的 8 个边界值、
@@ -649,9 +535,6 @@ dotnet test
   v3 旧版帧识别与垃圾过滤、明文帧（温度 / 按键事件 / 电量电压 / 未知 object 保留）、
   mesh 帧只标记不解析、帧内 MAC 与广播源不一致被拒、capability 字节偏移
 - `MiServiceClientTests`：假 GATT 连接验证 Product ID / Version / Device ID 读取、token 写入与长度校验
-- `NotificationTests`：企业微信/钉钉/自定义三种载荷结构、`errcode != 0` 判失败且不重试、
-  5xx 重试一次 / 4xx 不重试、同内容最小间隔去重（测试消息可绕过）、未启用直接跳过、
-  启用时地址必须 http(s)、越界参数夹紧、URL query 脱敏、配置落盘与损坏文件降级
 - `InterconnectProtocolTests`：4 字节大端帧往返（长度头 / 16 MiB 上限 / 截断 / EOF）、现代与旧版
   `{kind,payload}` 信封解码、方法与超时映射、管道名 md5、错误码可重试判定
 - `InterconnectHostTests`：服务端握手（`system.handshake` / 旧版 `name` 字段）、反向调用与 `-32601` /
@@ -725,10 +608,6 @@ git push origin v0.3.0
 ```bash
 # 与 release.yml 的 desktop 作业一致
 dotnet run build/build.cs -- --target=PublishWindows --app-version=0.4.0
-
-# CLI 项目仍保留（可本地自行发布），但 2026-11-17 起不进发布链路、不进 Release 附件
-dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/cli
 ```
 
 ---
@@ -738,7 +617,7 @@ dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
 | 项 | 说明 |
 | --- | --- |
 | 实体层 | 不提供 Entity/Coordinator 抽象。要做面板或自动化，直接消费 `MiotSpec` + `MijiaDevice` |
-| 零第三方依赖 | `MiHome.Core` 只用 BCL。QR 图片渲染在 CLI 层用 QRCoder，不进核心库 |
+| 零第三方依赖 | `MiHome.Core` 只用 BCL；二维码渲染由使用方自己接（桌面端已不再提供米家扫码登录） |
 | 模板覆盖范围 | 只实现数据表实际用到的子集。未实现的过滤器会抛 `No filter named ...`，不会静默算错 |
 | 位运算 | 数据表未使用 `&`/`\|`/`^`/`<<`（`\|` 只作过滤器），故未实现；自定义模板请改用函数形式 |
 | 浮点步长校验 | 用 `(value-min)/step` 是否接近整数判断，避免 `0.5`、步长 `0.1` 这类合法值被误杀 |
@@ -748,10 +627,9 @@ dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
 | MIPS 主题解析 | 不依赖主题前缀判断设备：载荷里总有 `did`，主题只在缺失时兜底。不同固件对 `master/` 广播主题的改写方式不一致，靠主题匹配很容易踩坑 |
 | 通道抽象 | 只统一 `get/set/action`，不抽象「设备类型」。推送走独立的 `IDeviceEventSource`，云 MQTT 与中枢网关 MQTT 都已实现 |
 | BLE 覆盖范围 | 广播链路（MiBeacon 全量解析 + v2–v5 解密）是 BLE 设备的主要数据来源，全量实现并用真实抓包做黄金向量；GATT 控制链路只实现 Mi Service 的身份读取与平台抽象（`IBleGattConnection`），标准认证（SDS）涉及 ECDH 协商未实现——没有认证的 GATT 读写会被固件拒绝，宁缺毋滥 |
-| 本地通道失败缓存 | MCP 侧记住上次失败原因：没证书时立刻返回「未配置」，不让每个工具都白等一次连接超时；诊断类工具每次都重新实测，避免修好证书后仍被缓存挡住 |
+| 本地通道失败缓存 | 诊断侧记住上次失败原因：没证书时立刻返回「未配置」，不让每个调用都白等一次连接超时；诊断类工具每次都重新实测，避免修好证书后仍被缓存挡住 |
 | 设备列表变更 | `devListChange` 载荷是 did 列表而非完整设备表，收到后按 did 再查一次（带 `filter`）。「请求了但没返回」才判移除，网关忽略 filter 时不会误删 |
 | 日志 | 通道通过 `Log` 回调输出（如 `CentralMqttChannel.Log`），库本身不依赖任何日志框架 |
-| MCP 传输 | 只实现 stdio；HTTP/SSE 传输未实现 |
 
 ---
 
@@ -759,17 +637,16 @@ dotnet publish src/MiHome.Cli -c Release -r win-x64 --self-contained true \
 
 本仓库以 **GPL-3.0** 发布，见 `LICENSE`。
 
-> **为什么不是 MIT**：本库的云 API 层（`MiHome.Cloud`）与 MCP 工具定义衍生自 GPL-3.0 项目。
+> **为什么不是 MIT**：本库的云 API 层（`MiHome.Cloud`）衍生自 GPL-3.0 项目。
 > 把代码翻译成另一种语言仍构成衍生作品，因此这部分不能改用 MIT。
-> 若确实需要宽松许可，唯一合法路径是把 `Cloud/` 与 `MiHome.Mcp/` 依据协议事实做独立重写
+> 若确实需要宽松许可，唯一合法路径是把 `Cloud/` 依据协议事实做独立重写
 > （不参照现有 GPL 实现），工作量约 1500 行，且需要能证明重写过程独立。
 
 技术与数据来源：
 
 - [al-one/hass-xiaomi-miot](https://github.com/al-one/hass-xiaomi-miot)（Apache-2.0）：MIoT-Spec 模型、
   型号定制与翻译数据
-- [Do1e/mijia-api](https://github.com/Do1e/mijia-api)（GPL-3.0）：米家云 API、加密签名、设备门面与
-  MCP 工具定义
+- [Do1e/mijia-api](https://github.com/Do1e/mijia-api)（GPL-3.0）：米家云 API、加密签名与设备门面
 - [AlexxIT/XiaomiGateway3](https://github.com/AlexxIT/XiaomiGateway3)：miIO 报文的原始实现
 - [Squachen/micloud](https://github.com/Squachen/micloud)：云加密链的原始实现
 

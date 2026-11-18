@@ -281,7 +281,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// 读取小米电脑管家的账号态（登录与否 + 当前账号 uid）。
     /// <para>
     /// 未连接时返回 <c>null</c>；宿主不提供昵称 / 头像（<c>getAccountInfo</c> 等一律 method not found），
-    /// 能拿到的只有 uid，它和米家 <c>auth.json</c> 的 <c>userId</c> 是同一个值。
+    /// 能拿到的只有 uid。
     /// </para>
     /// </summary>
     public async Task<AccountStatus?> GetAccountStatusAsync(CancellationToken cancellationToken = default)
@@ -304,6 +304,37 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// </summary>
     public async Task<PcAccountInfo?> GetPcAccountAsync(CancellationToken cancellationToken = default)
         => await _pcAccount.GetLoginInfoAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// 拉起官方小米账号登录窗（<c>request_login</c>），等用户完成登录后返回最新账号信息。
+    /// <para>
+    /// 登录界面是官方 <c>MiUserLogon.exe</c>（独立进程、网页），不打开电脑管家主程序；
+    /// 宿主没运行或回包非法时返回 <c>null</c>。
+    /// </para>
+    /// </summary>
+    public async Task<PcAccountInfo?> RequestPcLoginAsync(CancellationToken cancellationToken = default)
+        => await _pcAccount.RequestLoginAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// 主动拉一次设备列表并广播 <see cref="DevicesChanged"/>。
+    /// <para>
+    /// 账号刚登录成功时宿主不会立刻推列表事件，这里补一次：已经打开的
+    /// 设备 / 互传 / 妙享桌面页会立即按新账号刷新，未连接时返回 <c>null</c>。
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<InterconnectDevice>?> RefreshDevicesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var client = Client;
+        if (client is null || !IsConnected)
+        {
+            return null;
+        }
+
+        var devices = await client.ListDevicesAsync(cancellationToken).ConfigureAwait(false);
+        DevicesChanged?.Invoke(devices);
+        return devices;
+    }
 
     /// <summary>强制重连（设置页「重新连接」）。</summary>
     public async Task ReconnectAsync(CancellationToken cancellationToken = default)

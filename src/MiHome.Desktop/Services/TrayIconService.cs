@@ -382,7 +382,7 @@ public sealed class TrayIconService : IDisposable
         data.uFlags = NifMessage | NifIcon | NifTip | NifShowTip;
         data.uCallbackMessage = WmTrayCallback;
         data.hIcon = _icon;
-        data.szTip = "米家桌面控制台";
+        data.szTip = "小米互联";
 
         if (!Shell_NotifyIconW(NimAdd, ref data))
         {

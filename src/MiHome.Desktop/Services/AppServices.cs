@@ -5,10 +5,9 @@ namespace MiHome.Desktop.Services;
 /// 设备互联域的组合根：会话、系统通知与 UI 线程调度。
 /// </summary>
 /// <remarks>
-/// 合并后应用有两个组合根，边界固定：设备控制域走 <c>App.Current</c>（Hub / 定时 / 托盘 / 挂件），
-/// 互联域走这里。互联只依赖小米电脑管家（<see cref="InterconnectSession"/>，Thrift 管道）。
-/// 本类的实例由 <c>App.OnLaunched</c> 通过
-/// <see cref="Initialize"/> 注入，不再在静态构造期自建设置，避免「静态初始化早于 App 就绪」的时序问题。
+/// 桌面端只有一个组合根：互联走这里（<see cref="InterconnectSession"/>，Thrift 管道）。
+/// 本类的实例由 <c>App.OnStartup</c> 通过
+/// <see cref="Initialize"/> 注入，不在静态构造期自建设置，避免「静态初始化早于 App 就绪」的时序问题。
 /// </remarks>
 public static class AppServices
 {
@@ -64,7 +63,7 @@ public static class AppServices
         Dispatcher = dispatcher;
         _notificationCenter = notificationCenter;
         _settings = new SettingsService(appSettings);
-        _notifications = new NotificationService(_settings, appSettings, notificationCenter);
+        _notifications = new NotificationService(_settings, notificationCenter);
         _interconnect = new InterconnectSession();
         _clipboard = new ClipboardSyncService(_interconnect, _settings);
         _clipboardHotkeys = new ClipboardHotkeyService();

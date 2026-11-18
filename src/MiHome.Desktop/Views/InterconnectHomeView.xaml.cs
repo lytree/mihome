@@ -38,12 +38,10 @@ public sealed partial class InterconnectHomeView : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        App.Current.AuthChanged += OnAuthChanged;
-        App.Current.Hub.ProfileChanged += OnProfileChanged;
         _clipboard.StateChanged += OnClipboardStateChanged;
         AppServices.Interconnect.StateChanged += OnSessionStateChanged;
 
-        SyncAccountHeader();
+        _ = SyncAccountHeaderAsync();
         SyncClipboardState();
         SyncConnectionTip();
 
@@ -56,8 +54,6 @@ public sealed partial class InterconnectHomeView : UserControl
     {
         // 控制中心每次切页都会重建视图，订阅必须按 Loaded / Unloaded 成对摘掉，
         // 否则旧的首页会把已关闭的浮层一直钉在内存里。
-        App.Current.AuthChanged -= OnAuthChanged;
-        App.Current.Hub.ProfileChanged -= OnProfileChanged;
         _clipboard.StateChanged -= OnClipboardStateChanged;
         AppServices.Interconnect.StateChanged -= OnSessionStateChanged;
 
@@ -65,11 +61,6 @@ public sealed partial class InterconnectHomeView : UserControl
         ViewModel.Screen.Detach();
         ViewModel.Transfers.Detach();
     }
-
-    private void OnAuthChanged(object? sender, EventArgs e) => SyncAccountHeader();
-
-    private void OnProfileChanged(object? sender, EventArgs e)
-        => Dispatcher.BeginInvoke(SyncAccountHeader, DispatcherPriority.Background);
 
     private void OnClipboardStateChanged()
     {
@@ -86,11 +77,16 @@ public sealed partial class InterconnectHomeView : UserControl
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.BeginInvoke(SyncConnectionTip, DispatcherPriority.Background);
+            Dispatcher.BeginInvoke(() =>
+            {
+                SyncConnectionTip();
+                _ = SyncAccountHeaderAsync();
+            }, DispatcherPriority.Background);
             return;
         }
 
         SyncConnectionTip();
+        _ = SyncAccountHeaderAsync();
     }
 
     /// <summary>连接正常时收起提示条；未连接时露出，正文由 VM 的 StatusMessage 给出原因。</summary>
@@ -99,37 +95,39 @@ public sealed partial class InterconnectHomeView : UserControl
             ? Visibility.Collapsed
             : Visibility.Visible;
 
-    /// <summary>账号头：头像 / 昵称 / 副标题三处一起刷新，登录态与资料变更都走这里。</summary>
-    private void SyncAccountHeader()
+    /// <summary>
+    /// 账号头：取小米电脑管家账号（<c>get_login_info</c>），宿主未运行时显示未登录。
+    /// 桌面端不再有米家扫码登录，账号身份统一到电脑管家的那个小米账号。
+    /// </summary>
+    private async Task SyncAccountHeaderAsync()
     {
-        var hub = App.Current.Hub;
-        var loggedIn = hub.HasCredentials;
+        var account = await AppServices.Interconnect.GetPcAccountAsync();
+        var loggedIn = account?.IsLoggedIn == true;
+        var nickName = loggedIn ? account!.NickName : null;
 
         NicknameText.Text = !loggedIn
             ? "未登录"
-            : string.IsNullOrWhiteSpace(hub.NickName) ? "已登录" : hub.NickName;
-        AccountSubtitle.Text = loggedIn ? "米家账号已登录" : "登录后可以控制米家设备";
-        AvatarInitial.Text = !loggedIn || string.IsNullOrWhiteSpace(hub.NickName)
-            ? "米"
-            : hub.NickName[..1];
-        AccountEditButton.ToolTip = loggedIn ? "打开设置" : "扫码登录米家账号";
+            : string.IsNullOrWhiteSpace(nickName) ? "已登录" : nickName!;
+        AccountSubtitle.Text = loggedIn ? "小米电脑管家账号已登录" : "登录后可以连接手机 / 平板";
+        AvatarInitial.Text = !loggedIn || string.IsNullOrWhiteSpace(nickName) ? "米" : nickName![..1];
+        AccountEditButton.ToolTip = loggedIn ? "打开运行环境" : "登录小米账号";
 
         AvatarBrush.ImageSource = null;
         AvatarInitial.Visibility = Visibility.Visible;
 
-        if (!loggedIn || string.IsNullOrWhiteSpace(hub.AvatarPath) || !File.Exists(hub.AvatarPath))
+        if (!loggedIn || string.IsNullOrWhiteSpace(account!.AvatarUrl))
         {
             return;
         }
 
         try
         {
+            // 头像是远端地址：交给 WPF 异步解码，失败就保留首字
             var image = new BitmapImage();
             image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.UriSource = new Uri(hub.AvatarPath, UriKind.Absolute);
+            image.DecodePixelWidth = 96;
+            image.UriSource = new Uri(account.AvatarUrl!, UriKind.Absolute);
             image.EndInit();
-            image.Freeze();
             AvatarBrush.ImageSource = image;
             AvatarInitial.Visibility = Visibility.Collapsed;
         }
@@ -145,15 +143,23 @@ public sealed partial class InterconnectHomeView : UserControl
             ? "已开启"
             : _clipboard.Confirmed.Enabled ? "未生效" : "已关闭";
 
-    private void OnAccountEditClick(object sender, RoutedEventArgs e)
+    private async void OnAccountEditClick(object sender, RoutedEventArgs e)
     {
-        if (App.Current.Hub.HasCredentials)
+        if (await AppServices.Interconnect.GetPcAccountAsync() is { IsLoggedIn: true })
         {
-            App.Current.OpenSettings();
+            InterconnectHost.Open("environment");
             return;
         }
 
-        App.Current.ShowLogin();
+        AccountSubtitle.Text = "请在官方登录窗里完成登录…";
+        if (await AppServices.Interconnect.RequestPcLoginAsync() is not { IsLoggedIn: true })
+        {
+            AccountSubtitle.Text = "登录未完成，可以稍后再试";
+            return;
+        }
+
+        await SyncAccountHeaderAsync();
+        _ = ViewModel.RefreshAsync();
     }
 
     private void OnFunctionClick(object sender, RoutedEventArgs e)

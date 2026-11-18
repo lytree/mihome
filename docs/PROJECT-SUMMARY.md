@@ -81,11 +81,10 @@ MiHome/
 
 ```
 ┌─────────────────────── 前端形态（消费同一套核心库）───────────────────────┐
-│ MiHome.Cli（命令行）  MiHome.Mcp（MCP Server，16 工具）                    │
-│ MiHome.Desktop（WPF：设备控制 + 设备互联双分区）                           │
+│ MiHome.Desktop（WPF：只做设备互联 4 项 + 运行环境 / 通知 / 日志 / 设置）    │
 └────────────┬──────────────────────────────────────────┬──────────────────┘
              │                                            │
-   ┌─────────▼────────── MiHome.Core（零第三方依赖，仅 BCL）──────────┐      │
+   ┌─────────▼────────── MiHome.Core（零第三方依赖，仅 BCL，SDK 不集成桌面端）─┐
    │ Channels/   通道路由：中枢MQTT → 局域网miIO → 云HTTP，失败降级 + 60s    │
    │             冷却 + Pin 固定；事件源独立接口                        │
    │ Cloud/      米家云：加密签名链、二维码登录、Token 续期、OAuth、MQTT5 │
@@ -113,16 +112,15 @@ MiHome/
 | --- | --- |
 | **MiHome.Core** | 云加密链（nonce → signed_nonce → RC4 参数加密 → 双级签名）；miIO 报文（key=md5(token)，时钟差校正）；手写 MQTT 5 客户端；MIPS TLV 帧（4B 小端长 + 1B 类型）；模板引擎遵循 Jinja 语义 |
 | **MiHome.Ble** | MiBeacon v2–v5 广播解析（v4/v5 平台 AesCcm、v2/v3 手工 CCM-CTR）；Mi Service GATT 客户端（身份读取 + `IBleGattConnection` 抽象；SDS 认证未实现） |
-| **MiHome.Cli** | 单文件 `CommandLine.cs`：login/list/info/get/set/action/spec/watch/central/scene/doctor/customize/translate/mcp |
-| **MiHome.Mcp** | 手写 JSON-RPC 2.0 over stdio；15 个工具；本地优先可选；中枢失败原因缓存 |
-| **MiHome.Desktop** | `DeviceHub` 缝合云客户端+路由+规格+场景；规格驱动渲染；趋势曲线（JSONL 采样 + 等宽分桶 + CSV 导出）；自动化规则（属性/定时触发 + 动作链 + Webhook）；托盘（Shell_NotifyIcon）、小爱语音（execute-text-directive/play-text）、本地定时（20s 比对、超 3 分钟不补）、更新检测（GitHub Releases）；多键面板虚拟子设备按 did 后缀 `.sN` → siid 下发（读写走父 did，多路合并一次请求，推送按 siid 扇出）；设备图标走 `productconfig/get_icon` 的 302 `Location` + 本地缓存 |
+| **MiHome.Cli / MiHome.Mcp** | **已于 2026-11-18 随米家产品线移出桌面端时删除**；米家设备控制只保留 `MiHome.Core` / `MiHome.Ble` 作为可独立构建的 SDK |
+| **MiHome.Desktop** | 只承载设备互联：概览 / 运行环境 / 通知 / 日志 / 设置；托盘（Shell_NotifyIcon）、328×568 控制中心浮层、主题与强调色、更新检测（GitHub Releases）；账号统一到小米电脑管家（`request_login` 拉起官方登录窗） |
 | **MiHome.Interconnect** | 4B 大端帧 + UTF-8 JSON（16 MiB 上限）；握手 `system.handshake` v1.0.0；超时按方法类查表（query 15s/command 30s/task 60s）；文件互传按 FileAdapter 实测形状（deviceId 8 位小写 hex、`count/transfers`、`accept`、taskId↔operationId 归一化）；剪贴板开关回读策略 |
 | **MiHome.Desktop（互联分区）** | 5 个互联页（概览〔原互联设备页并入〕/设备互联/文件互传/妙享桌面/跨设备剪贴板）；Fluent 2 令牌；投屏 HWND 嵌入（MiScreenShare.exe → SetParent）；单一 HC 会话（InterconnectSession）；设置页内嵌纯 HC 精简版互联区块。屏幕扩展已移出范围（2026-11-04），屏幕镜像 / 键鼠共享整栈移除 |
 
-### 4.3 测试（tests/MiHome.Tests，488 用例）
+### 4.3 测试（tests/MiHome.Tests）
 
 核心原则：**逐字节黄金向量**而非自证对拍。覆盖：Crypto / MiioProtocol / MiotSpec / CloudClient /
-TemplateEngine（2324 断言）/ DeviceCustomize / McpServer / ChannelRouter /
+TemplateEngine（2324 断言）/ DeviceCustomize / ChannelRouter /
 MqttProtocol / MiOAuth / CloudMqtt / MipsMessage / MipsRpc / MipsDiscovery / MipsCertificate /
 MqttClientPublish / MijiaSceneService / CentralDiagnostics / CentralMqttChannel（进程内假网关端到端）/
 MiBeacon（HA 真实抓包向量）/

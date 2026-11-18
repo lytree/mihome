@@ -11,14 +11,8 @@ public static class NotificationCategory
     /// <summary>小米互传：到达 / 完成。</summary>
     public const string Transfer = "transfer";
 
-    /// <summary>设备事件与故障告警。</summary>
+    /// <summary>设备上线 / 下线。</summary>
     public const string Device = "device";
-
-    /// <summary>定时开关执行结果。</summary>
-    public const string Schedule = "schedule";
-
-    /// <summary>自动化规则执行结果。</summary>
-    public const string Automation = "automation";
 
     /// <summary>其他系统提示。</summary>
     public const string System = "system";
@@ -71,8 +65,6 @@ public sealed class NotificationEntry : ObservableObject
     {
         NotificationCategory.Transfer => "\uE895",
         NotificationCategory.Device => "\uE975",
-        NotificationCategory.Schedule => "\uE916",
-        NotificationCategory.Automation => "\uE9D5",
         _ => "\uE7E7",
     };
 
@@ -82,8 +74,6 @@ public sealed class NotificationEntry : ObservableObject
     {
         NotificationCategory.Transfer => "互传",
         NotificationCategory.Device => "设备",
-        NotificationCategory.Schedule => "定时",
-        NotificationCategory.Automation => "自动化",
         _ => "系统",
     };
 
@@ -110,7 +100,7 @@ public sealed class NotificationEntry : ObservableObject
 /// </summary>
 /// <remarks>
 /// 记录写在统一数据目录的 <c>notifications.json</c>（最多 200 条，新的在前）。
-/// 写入方可能来自后台线程（云 MQTT），所有集合操作都切回 UI 线程执行。
+/// 写入方可能来自后台线程（宿主事件回调），所有集合操作都切回 UI 线程执行。
 /// </remarks>
 public sealed class NotificationCenter
 {

@@ -133,6 +133,13 @@ miaccount_sso::GetUserInfo, b=1, userInfoSize=1402, {"da…":0}
 \\.\pipe\updater
 ```
 
+**账号链路不走共享内存**（2026-11-18 核对导入表与符号）：`MiSmartShareDLL.dll` 里的账号客户端是
+`sso::SSOClientPipeHandler`，走 `B582BD8E-…` 命名管道 + `aiot.proto` 的 protobuf；MiService 内部
+`SSO_SDK.dll` 是同进程加载。全目录里只有 `OpenFileMappingW` / `MapViewOfFile`（`HandleMiDropFileMapping`，
+失败日志 `[midrop] open file mapping failed`）与 `CreateFileMappingA`（`MiPCAudio`），属于互传文件 /
+音频的数据缓冲区，不含账号凭据。所以不存在「从共享内存读账号」的旁路；剩下的入口只有
+pipe + protobuf（重写协议，不做）与 x86 的 SSO SDK（外部进程受限，见 §3）。
+
 ## 6. MiHome 的同等实现
 
 不碰 SSO（属于「原生编解码重写」禁区，见 AGENTS.md §1）。账号走两条链路，**首选是电脑管家
@@ -191,6 +198,41 @@ UserId    = 2218394416        ← 与米家 auth.json 的 userId 一致
 
 默认**不主动拉起** `XiaomiHost.exe`：它会连带拉起管家主程序，副作用比 `MiSmartShareHost`
 大得多（后者空闲自退）。管道不在时直接降级。
+
+### 6.4 登录入口与「禁止网页登录」结论（2026-11-18 实测）
+
+`mi_pc_business_thrift` 上还有 `request_login` / `request_logout`（反编译
+`XiaomiPCManager2.Services.AccountService` 得到，`request_login` 超时 3 分钟）。实测调用
+`request_login` 后拉起的是**独立进程**：
+
+```
+C:\Program Files (x86)\Timi Personal Computing\MiService\4.1.1.726\MiUserLogon.exe /Login /LoginUrl
+窗口标题「账号登录」，CEF 内核（libcef.dll + SSO_cef.dll）
+```
+
+即：它不会打开管家 UI，但仍是 CEF 网页登录窗。`MiSmartShareHost.exe` 也注册了
+`smartshare.miAccount.getLoginStatus` / `login` / `logout` / `openWebsite`，其中 `login` 内部同样
+落到 SSO 登录窗（`aiot.proto.LoginRequest.urlparam` → `MiUserLogon` 的 `LoginUrl`）。
+
+**登录这个环节允许使用网页，但只用官方那个窗**（用户 2026-11-18 决策）：
+
+- MiHome 不内嵌 WebView、不做登录页，只调 `request_login` 让官方拉起 `MiUserLogon.exe`；
+- 调用会**一直挂到窗口关闭 / 登录完成 / 官方 3 分钟超时**（实测：打开窗后 20 s 仍在等待，
+  关窗后立即回包 `{"code":0,"data":{"cookies_valid":0,"is_login":0,…}}`），所以客户端给它
+  210 s 超时（`PcBusinessAccountClient.RequestLoginAsync`），回包直接按 `get_login_info`
+  同一套规则解析；
+- 登录成功后 `get_login_info` 就有 `user_id` / 昵称 / 头像，互联设备列表随之恢复；
+- 登录成功还会**自动刷新设备列表**：`InterconnectSession.RefreshDevicesAsync` 主动拉一次
+  `deviceCenter.getDeviceList` 并广播 `DevicesChanged`（宿主不会在登录瞬间自己推列表事件），
+  已打开的设备 / 互传 / 妙享桌面页立即按新账号刷新；拉取失败只降级成「设备列表未能刷新」，
+  不回滚「已登录」这个结果；
+- 不走 `smartshare.miAccount.login`：内部同样落 SSO 窗，但参数面不稳定；
+- 米家凭据写进 SSO 仍然不做：`SSO_SDK` 是 x86，外部进程加载后 `SSO_dat.dll` 取不到
+  （`g_hDatLib is null`，见 §3），MiService 的
+  `aiot.proto.SetAccountInfoRequest{user_id,cuser_id,token}` 只在 `MiSmartShareDLL` 内部使用，
+  没有暴露成 RPC；
+- 因此账号统一是「同一个小米账号（uid）+ 两个独立登录动作」：米家云控制走米家扫码
+  （`%APPDATA%\mihome\auth.json`），电脑管家走官方登录窗，两边凭据不共用。
 
 ## 7. 复现要点（升级版本时重跑）
 

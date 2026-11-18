@@ -1,126 +1,20 @@
 using System.Data.Common;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace MiHome.Desktop.Services;
 
-/// <summary>秒级定时开关规则：某设备在某时刻打开或关闭。</summary>
-public sealed class ScheduleRule
-{
-    /// <summary>设备 id。</summary>
-    public string Did { get; set; } = string.Empty;
-
-    /// <summary>设备显示名（只用于列表展示，设备改名后由界面刷新覆盖）。</summary>
-    public string DeviceName { get; set; } = string.Empty;
-
-    /// <summary>触发时刻，<c>HH:mm</c>。</summary>
-    public string Time { get; set; } = "07:00";
-
-    /// <summary>true 打开，false 关闭。</summary>
-    public bool TurnOn { get; set; } = true;
-
-    /// <summary>是否启用。</summary>
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>最后一次执行的日期（<c>yyyy-MM-dd</c>），用来保证一天只触发一次。</summary>
-    public string? LastRun { get; set; }
-
-    /// <summary>规则标识（界面上主键）。</summary>
-    public string Id { get; set; } = Guid.NewGuid().ToString("n")[..8];
-
-    /// <summary>解析时刻；格式不合法时返回 <c>null</c>。</summary>
-    [JsonIgnore]
-    public TimeOnly? TimeOfDay
-        => TimeOnly.TryParse(Time, out var parsed) ? parsed : null;
-}
-
-/// <summary>手动登记的局域网设备：云端拿不到 token 时用 IP + token 直连 miIO。</summary>
-public sealed class LanDeviceCredential
-{
-    /// <summary>设备局域网地址（IPv4 或主机名）。</summary>
-    public string Host { get; set; } = string.Empty;
-
-    /// <summary>32 位十六进制 token。</summary>
-    public string Token { get; set; } = string.Empty;
-}
-
 /// <summary>应用设置（存在 <c>%LOCALAPPDATA%\MiHome.NET\settings.db</c> 的 <c>app_settings</c> 表里）。</summary>
+/// <remarks>
+/// 桌面端只承载设备互联，因此这里只剩外壳设置（外观 / 托盘 / 更新 / 窗口）与互联节；
+/// 米家设备控制相关的开关随产品线一起移出为 <c>MiHome.Core</c> SDK 的事。
+/// </remarks>
 public sealed class AppSettings
 {
     /// <summary>主题：<c>system</c> / <c>light</c> / <c>dark</c>。</summary>
     public string Theme { get; set; } = "system";
 
-    /// <summary>隐藏离线设备。</summary>
-    public bool HideOffline { get; set; }
-
-    /// <summary>隐藏没有任何可控属性的设备（纯蓝牙传感器等）。</summary>
-    public bool HideUncontrollable { get; set; }
-
-    /// <summary>后台刷新秒数，0 表示关闭自动刷新。</summary>
-    public int RefreshSeconds { get; set; } = 60;
-
-    /// <summary>启用局域网 miIO 通道（采样/控制更快，要求设备与电脑同网段）。</summary>
-    public bool EnableLan { get; set; } = true;
-
-    /// <summary>
-    /// 手动登记的局域网设备（did → IP + token）。
-    /// 云端设备信息里没有 localip/token 时用这里补，运行时不再依赖云端。
-    /// </summary>
-    public Dictionary<string, LanDeviceCredential> ManualLanDevices { get; set; } = new(StringComparer.Ordinal);
-
-    /// <summary>启用云 MQTT 推送（需要先执行过 <c>mihome login --oauth</c>）。</summary>
-    public bool EnablePush { get; set; } = true;
-
-    /// <summary>自定义设备名称（设备 id → 名称），只影响本机显示。</summary>
-    public Dictionary<string, string> CustomNames { get; set; } = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// 卡片副标题里显式挑选的属性（设备 id → <c>siid.piid</c>，最多两项）。
-    /// 没挑过的设备走默认规则：温湿度优先，其次第一个数值属性。
-    /// </summary>
-    public Dictionary<string, List<string>> CardMetrics { get; set; } = new(StringComparer.Ordinal);
-
     /// <summary>开机自启动（写 HKCU Run）。</summary>
     public bool AutoStart { get; set; }
-
-    /// <summary>定时开关规则。</summary>
-    public List<ScheduleRule> Schedules { get; set; } = new();
-
-    /// <summary>自动化规则（属性触发 / 定时触发 + 动作链）。</summary>
-    public List<AutomationRule> Automations { get; set; } = new();
-
-    /// <summary>规则命中通知（Webhook）。</summary>
-    public WebhookSettings Webhook { get; set; } = new();
-
-    /// <summary>定时开关执行结果弹系统通知。</summary>
-    public bool NotifyOnSchedule { get; set; } = true;
-
-    /// <summary>自动化规则执行结果弹系统通知。</summary>
-    public bool NotifyOnAutomation { get; set; } = true;
-
-    /// <summary>米家设备事件（门铃、告警、故障）弹系统通知。</summary>
-    public bool NotifyOnDeviceEvent { get; set; } = true;
-
-    /// <summary>是否做历史采样（设备详情页的趋势曲线靠它）。</summary>
-    public bool HistoryEnabled { get; set; } = true;
-
-    /// <summary>历史采样间隔（分钟，1–60）。</summary>
-    public int HistoryIntervalMinutes { get; set; } = 5;
-
-    /// <summary>历史保留天数（1–90）。</summary>
-    public int HistoryDays { get; set; } = 7;
-
-    /// <summary>上次停留的房间标签。</summary>
-    public string? LastRoom { get; set; }
-
-    /// <summary>启动后默认打开的房间（空表示沿用上次停留的房间）。</summary>
-    public string? DefaultRoom { get; set; }
-
-    /// <summary>房间标签的自定义顺序；没列出的房间按名称排在后面。</summary>
-    public List<string> RoomOrder { get; set; } = new();
-
-    /// <summary>是否在左侧导航里显示「场景」入口。</summary>
-    public bool ShowScenesEntry { get; set; } = true;
 
     /// <summary>强调色（<c>#RRGGBB</c>）；空表示跟随系统。</summary>
     public string? AccentColor { get; set; }
@@ -141,24 +35,20 @@ public sealed class AppSettings
     /// </summary>
     public bool RunElevated { get; set; }
 
-    /// <summary>启动时直接以托盘图标后台运行，不弹主窗口（未登录时仍会正常显示登录框）。</summary>
+    /// <summary>启动时直接以托盘图标后台运行，不弹主窗口。</summary>
     public bool StartMinimizedToTray { get; set; }
 
     /// <summary>是否已经提示过「关窗后程序仍在托盘运行」（只提示一次，避免每次关窗都弹）。</summary>
     public bool TrayHintShown { get; set; }
 
     /// <summary>窗口宽度。</summary>
-    public double WindowWidth { get; set; } = 1180;
+    public double WindowWidth { get; set; } = 1160;
 
     /// <summary>窗口高度。</summary>
-    public double WindowHeight { get; set; } = 780;
+    public double WindowHeight { get; set; } = 756;
 
-    /// <summary>设备互联设置（合并后作为嵌套节）。</summary>
+    /// <summary>设备互联设置（嵌套节）。</summary>
     public InterconnectSettings Interconnect { get; set; } = new();
-
-    /// <summary>取自定义名称，没有则返回 <c>null</c>。</summary>
-    public string? CustomNameFor(string did)
-        => CustomNames.TryGetValue(did, out var name) && !string.IsNullOrWhiteSpace(name) ? name : null;
 }
 
 /// <summary>设置的读写与落盘。</summary>
@@ -172,7 +62,7 @@ public static class SettingsStore
 
     private static readonly object Gate = new();
 
-    /// <summary>统一数据目录（合并后设备控制与设备互联共用）。</summary>
+    /// <summary>统一数据目录。</summary>
     public static string DataDirectory { get; } = ResolveDataDirectory();
 
     /// <summary>设置库路径（EF Core + SQLite）。</summary>

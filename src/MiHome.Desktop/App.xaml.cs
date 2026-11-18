@@ -1,15 +1,15 @@
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Threading;
 using MiHome.Desktop.Services;
 using MiHome.Desktop.Views;
 
 namespace MiHome.Desktop;
 
-/// <summary>应用入口：持有全局设置、设备中枢、定时服务与互联组合根。</summary>
+/// <summary>应用入口：持有全局设置、互联组合根与托盘。</summary>
 /// <remarks>
-/// 界面栈是 WPF（2026-11-18 由 WinUI 3 整体替换），启动顺序与原来一致：
-/// 提权子命令 → 提权重启 → 单实例 → 设置 / 设备中枢 → 主窗口 → 托盘 / 热键 → 导航。
+/// 界面栈是 WPF（2026-11-18 由 WinUI 3 整体替换），启动顺序：
+/// 提权子命令 → 提权重启 → 单实例 → 设置 → 主窗口 → 托盘 / 热键 → 导航。
+/// 桌面端只承载设备互联；米家设备控制已移出为可独立构建的 SDK（<c>MiHome.Core</c>），不参与启动。
 /// 窗口收进托盘时进程继续跑，所以 <see cref="Application.ShutdownMode"/> 是 OnExplicitShutdown。
 /// </remarks>
 public partial class App : Application
@@ -48,19 +48,7 @@ public partial class App : Application
     /// <summary>应用设置。</summary>
     public AppSettings Settings { get; private set; } = new();
 
-    /// <summary>设备中枢。</summary>
-    public DeviceHub Hub { get; private set; } = null!;
-
-    /// <summary>定时开关服务。</summary>
-    public ScheduleService Scheduler { get; private set; } = null!;
-
-    /// <summary>历史采样（设备详情页的趋势曲线）。</summary>
-    public HistorySampler? History { get; private set; }
-
-    /// <summary>自动化规则引擎（属性 / 定时触发 + 动作链）。</summary>
-    public AutomationService Automation { get; private set; } = null!;
-
-    /// <summary>应用内通知中心（记录定时 / 自动化 / 设备 / 互传的推送）。</summary>
+    /// <summary>应用内通知中心（互传 / 设备上下线的推送记录）。</summary>
     public NotificationCenter NotificationCenter { get; private set; } = null!;
 
     /// <summary>主窗口。</summary>
@@ -77,9 +65,6 @@ public partial class App : Application
 
     /// <summary>设置被修改并落盘后触发（导航入口、强调色等跟着刷新）。</summary>
     public event EventHandler? SettingsApplied;
-
-    /// <summary>米家登录态变化（扫码登录成功 / 退出登录）后触发。</summary>
-    public event EventHandler? AuthChanged;
 
     /// <summary>主窗口句柄（文件选择器 / WinRT 交互用）。</summary>
     public nint WindowHandle => _window?.Handle ?? 0;
@@ -135,7 +120,7 @@ public partial class App : Application
         // 单实例：第二个实例抢不到剪贴板热键（1409），还会撞上宿主单实例。
         if (!SingleInstanceGuard.TryAcquire())
         {
-            AppLog.Write("已有米家桌面端在运行：本次启动退出");
+            AppLog.Write("已有小米互联桌面端在运行：本次启动退出");
             Shutdown();
             return;
         }
@@ -143,42 +128,14 @@ public partial class App : Application
         ThemeService.ApplyInitial(Settings.Theme);
         AccentColorService.Apply(Settings.AccentColor);
 
-        Hub = new DeviceHub(Settings);
-        AppLog.Write($"设置已加载：数据目录 {SettingsStore.DataDirectory}，已有凭据={Hub.HasCredentials}");
-
         // 通知中心必须先于主窗口创建：主窗口构造里就订阅了它的 Changed
         NotificationCenter = new NotificationCenter(Ui);
         _window = new MainWindow();
 
-        Scheduler = new ScheduleService(Hub, Ui);
-        Scheduler.Notified += notice =>
-        {
-            Notify(notice.Body, notice.IsError);
-            AppServices.Notifications.ShowSchedule(notice.Title, notice.Body);
-        };
-        Scheduler.Start();
-
-        History = new HistorySampler(Hub, Ui);
-        History.Start();
-
-        Automation = new AutomationService(Hub, Ui);
-        Automation.Notified += notice =>
-        {
-            Notify(notice.Body, notice.IsError);
-            AppServices.Notifications.ShowAutomation(notice.Title, notice.Body);
-        };
-        Automation.Start();
-
         // 互联域的组合根：必须在任何互联页面创建之前初始化
         AppServices.Initialize(Settings, Ui, NotificationCenter);
-        Hub.DeviceEventRaised += OnDeviceEventRaised;
         AppServices.TransferInbox.ArrivalPending += OnTransferArrivalPending;
         _ = StartInterconnectAsync();
-
-        if (Hub.HasCredentials)
-        {
-            _ = RefreshProfileAsync();
-        }
 
         _window.Show();
         _window.Activate();
@@ -191,16 +148,10 @@ public partial class App : Application
 
         ApplyClipboardHotkey();
 
-        // 未登录时先停在概览：米家账号是可选门，不登录也能用设备互联
         _window.Navigate("ihome");
         AppLog.Write("已导航到主壳");
 
-        if (!Hub.HasCredentials)
-        {
-            ShowLogin(skipToInterconnect: true);
-        }
-
-        if (Settings.StartMinimizedToTray && _tray?.IsAvailable == true && Hub.HasCredentials)
+        if (Settings.StartMinimizedToTray && _tray?.IsAvailable == true)
         {
             _window.HideToTray();
             ShowTrayHintOnce();
@@ -223,12 +174,10 @@ public partial class App : Application
     /// <summary>切换主题（<c>system</c> / <c>light</c> / <c>dark</c>）。</summary>
     public void ApplyTheme(string theme) => ThemeService.Apply(theme);
 
-    /// <summary>把设置里的名字与通道开关同步给设备中枢并落盘。</summary>
+    /// <summary>把设置落盘并刷新主题 / 强调色。</summary>
     public void ApplySettings()
     {
-        Hub.UpdateSettings(Settings);
         SettingsStore.Save(Settings);
-        History?.ApplySettings();
         ApplyTheme(Settings.Theme);
         ApplyVisualSettings();
         SettingsApplied?.Invoke(this, EventArgs.Empty);
@@ -301,7 +250,7 @@ public partial class App : Application
         SelectNav(tag);
     }
 
-    /// <summary>托盘右键菜单：按当前登录态、剪贴板开关、定时规则数现算。</summary>
+    /// <summary>托盘右键菜单：按当前可见性与剪贴板开关现算。</summary>
     private IReadOnlyList<TrayMenuEntry> BuildTrayMenu()
     {
         var visible = _window?.IsVisibleToUser == true;
@@ -309,32 +258,17 @@ public partial class App : Application
         {
             TrayMenuEntry.Action(visible ? "隐藏主界面" : "打开主界面", ToggleMainWindow),
             TrayMenuEntry.Action("控制中心", ShowControlCenter),
-            TrayMenuEntry.Action("设备", () => ShowPage("devices")),
+            TrayMenuEntry.Action("设备互联", () => ShowPage("ihome")),
+            TrayMenuEntry.Action("运行环境", () => ShowPage("environment")),
+            TrayMenuEntry.Action("设置", OpenSettings),
+            TrayMenuEntry.Separator,
         };
-
-        if (Settings.ShowScenesEntry)
-        {
-            entries.Add(TrayMenuEntry.Action("场景", () => ShowPage("scenes")));
-        }
-
-        entries.Add(TrayMenuEntry.Action("设置", OpenSettings));
-        entries.Add(TrayMenuEntry.Separator);
 
         var clipboard = AppServices.Clipboard;
         entries.Add(TrayMenuEntry.Toggle(
             "跨设备剪贴板",
             clipboard.Confirmed.Enabled,
             () => _ = ToggleClipboardFromTrayAsync()));
-
-        var rules = Settings.Schedules.Count(rule => rule.Enabled);
-        entries.Add(TrayMenuEntry.Status(rules == 0
-            ? "定时开关：未配置"
-            : $"定时开关：{rules} 条规则（应用运行时生效）"));
-
-        if (!Hub.HasCredentials)
-        {
-            entries.Add(TrayMenuEntry.Status("米家账号：未登录"));
-        }
 
         entries.Add(TrayMenuEntry.Separator);
         entries.Add(TrayMenuEntry.Status(visible ? "后台运行：主界面已打开" : "后台运行：托盘常驻中"));
@@ -440,9 +374,6 @@ public partial class App : Application
         _tray?.Dispose();
         _tray = null;
 
-        Scheduler?.Stop();
-        History?.Dispose();
-        Automation?.Dispose();
         AppServices.TransferInbox.ArrivalPending -= OnTransferArrivalPending;
 
         try
@@ -458,16 +389,7 @@ public partial class App : Application
             AppLog.Error("回收互联服务失败", ex);
         }
 
-        try
-        {
-            Hub?.Dispose();
-        }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException)
-        {
-            AppLog.Warn($"释放设备中枢失败：{ex.Message}");
-        }
-
-        AppLog.Write("互联服务与设备中枢已回收，退出中");
+        AppLog.Write("互联服务已回收，退出中");
         Shutdown();
     }
 
@@ -538,13 +460,6 @@ public partial class App : Application
         }
 
         _window?.ShowNotification(message, error);
-    }
-
-    /// <summary>收到设备主动上报的事件 / 故障：写日志并推送一条系统通知。</summary>
-    private void OnDeviceEventRaised(object? sender, DeviceEventNotice notice)
-    {
-        AppLog.Write($"设备事件：{notice.DeviceName} — {notice.Title}：{notice.Body}");
-        Ui.TryEnqueue(() => AppServices.Notifications.ShowDeviceEvent(notice.Title, notice.Body));
     }
 
     /// <summary>收到手机 / 平板发来的接收请求：不管当前停在哪个页面，都弹一次接受 / 拒绝对话框。</summary>
@@ -625,177 +540,6 @@ public partial class App : Application
     {
         var matched = await AppServices.Clipboard.ToggleAsync();
         Notify(AppServices.Clipboard.StatusText, error: !matched);
-    }
-
-    /// <summary>退出登录：清掉本机凭据、让设备页按空账号重读，再弹扫码对话框。</summary>
-    public void SignOut()
-    {
-        Hub.Logout();
-        AuthChanged?.Invoke(this, EventArgs.Empty);
-        _window?.RefreshAfterAuthChanged();
-        ShowLogin();
-    }
-
-    /// <summary>弹出扫码登录窗口；已经有一个在显示时不再叠第二层。</summary>
-    /// <param name="skipToInterconnect">关掉窗口（暂不登录）后是否落到设备互联概览，只有启动时的门控这么做。</param>
-    public void ShowLogin(bool skipToInterconnect = false)
-    {
-        if (!Dispatcher.CheckAccess())
-        {
-            Dispatcher.BeginInvoke(() => ShowLogin(skipToInterconnect));
-            return;
-        }
-
-        if (_window is null)
-        {
-            return;
-        }
-
-        var dialog = new LoginWindow();
-        if (_window.IsVisible)
-        {
-            dialog.Owner = _window;
-            dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        }
-        else
-        {
-            dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        }
-
-        dialog.ShowDialog();
-
-        if (!dialog.LoggedIn && skipToInterconnect)
-        {
-            SelectNav("ihome");
-        }
-    }
-
-    /// <summary>扫码登录成功后按新凭据重读设备目录。</summary>
-    public void OnLoggedIn()
-    {
-        AppLog.Write("米家账号登录成功");
-        _ = RefreshProfileAsync();
-        AuthChanged?.Invoke(this, EventArgs.Empty);
-        _window?.RefreshAfterAuthChanged();
-    }
-
-    /// <summary>后台拉一次账号头像（命中本地缓存就不联网）。</summary>
-    private async Task RefreshProfileAsync()
-    {
-        try
-        {
-            await Hub.RefreshProfileAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("加载账号头像失败", ex);
-        }
-    }
-
-    /// <summary>小爱语音：选音箱 + 指令 / 朗读，结果弹回底部提示。</summary>
-    public void ShowVoiceDialog()
-    {
-        if (!Dispatcher.CheckAccess())
-        {
-            Dispatcher.BeginInvoke(ShowVoiceDialog);
-            return;
-        }
-
-        var hub = Hub;
-        if (!hub.HasCredentials)
-        {
-            Notify("小爱语音需要先登录米家账号", error: true);
-            return;
-        }
-
-        var speakers = hub.Speakers.Where(speaker => speaker.IsOnline != false).ToList();
-        if (speakers.Count == 0)
-        {
-            Notify(hub.Speakers.Count == 0
-                ? "没有找到小爱音箱：需要账号里有一台音箱设备"
-                : "小爱音箱都不在线，请先通电并联网后再试", error: true);
-            return;
-        }
-
-        var speakerBox = new ComboBox
-        {
-            ItemsSource = speakers,
-            DisplayMemberPath = "Name",
-            SelectedIndex = 0,
-        };
-
-        var input = new TextBox
-        {
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            MinHeight = 76,
-            VerticalContentAlignment = VerticalAlignment.Top,
-        };
-
-        var modeBox = new ComboBox { SelectedIndex = 0 };
-        modeBox.Items.Add("执行指令");
-        modeBox.Items.Add("朗读文本");
-
-        var quiet = new CheckBox
-        {
-            Content = "静默执行（不语音播报）",
-            IsChecked = true,
-            Margin = new Thickness(0, 4, 0, 0),
-        };
-        quiet.SetResourceReference(FrameworkElement.StyleProperty, "SwitchStyle");
-
-        modeBox.SelectionChanged += (_, _) =>
-            quiet.Visibility = modeBox.SelectedIndex == 1 ? Visibility.Collapsed : Visibility.Visible;
-
-        var panel = new StackPanel();
-        panel.Children.Add(new TextBlock { Text = "小爱音箱", Margin = new Thickness(0, 0, 0, 6) });
-        panel.Children.Add(speakerBox);
-        panel.Children.Add(new TextBlock { Text = "内容", Margin = new Thickness(0, 12, 0, 6) });
-        panel.Children.Add(input);
-        panel.Children.Add(new TextBlock { Text = "方式", Margin = new Thickness(0, 12, 0, 6) });
-        panel.Children.Add(modeBox);
-        panel.Children.Add(quiet);
-
-        if (DialogService.Show("小爱语音", null, "发送", null, "取消", panel, 460) != DialogOutcome.Primary)
-        {
-            return;
-        }
-
-        var prompt = input.Text.Trim();
-        if (prompt.Length == 0)
-        {
-            Notify("内容不能为空", error: true);
-            return;
-        }
-
-        if (speakerBox.SelectedItem is not MiHome.Cloud.Models.DeviceInfo speaker || speaker.Did is null)
-        {
-            Notify("请选择一台小爱音箱", error: true);
-            return;
-        }
-
-        _ = ExecuteVoiceAsync(speaker, prompt, modeBox.SelectedIndex == 1, quiet.IsChecked == true);
-    }
-
-    private async Task ExecuteVoiceAsync(MiHome.Cloud.Models.DeviceInfo speaker, string prompt, bool read, bool quiet)
-    {
-        try
-        {
-            if (read)
-            {
-                await Hub.SpeakerPlayAsync(speaker.Did!, prompt);
-                Notify($"已让「{speaker.Name}」朗读：{prompt}");
-            }
-            else
-            {
-                await Hub.RunSpeakerCommandAsync(speaker.Did!, prompt, quiet);
-                Notify($"已发送给「{speaker.Name}」：{prompt}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Notify($"小爱音箱执行失败：{ex.Message}", error: true);
-        }
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

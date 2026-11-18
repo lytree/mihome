@@ -47,6 +47,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     public InterconnectEnvironmentViewModel()
     {
         RefreshEnvironmentCommand = TrackAsync(RefreshEnvironmentAsync, () => true, ShowEnvironmentError);
+        LoginPcAccountCommand = TrackAsync(LoginPcAccountAsync, () => true, ShowEnvironmentError);
         StartServicesCommand = TrackAsync(() => SetServicesAsync(start: true), () => true, ShowEnvironmentError);
         StopServicesCommand = TrackAsync(() => SetServicesAsync(start: false), () => true, ShowEnvironmentError);
         ElevateServicesCommand = TrackAsync(
@@ -93,6 +94,12 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
 
     /// <summary>刷新运行环境监测（只读，不修改系统状态）。</summary>
     public ICommand RefreshEnvironmentCommand { get; }
+
+    /// <summary>
+    /// 用官方小米账号登录窗登录电脑管家账号（<c>request_login</c>），完成后刷新账号态。
+    /// 登录界面是官方 <c>MiUserLogon.exe</c>（独立进程、网页），不打开电脑管家主程序。
+    /// </summary>
+    public ICommand LoginPcAccountCommand { get; }
 
     /// <summary>启动未运行的核心服务与管家主服务（运行状态管理，不改服务注册）。</summary>
     public ICommand StartServicesCommand { get; }
@@ -264,7 +271,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 小米电脑管家账号态：登录与否 + 当前账号 uid，并与米家账号比对是否同一个。
+    /// 小米电脑管家账号态：登录与否 + 当前账号 uid。
     /// 宿主只给 uid（<c>getAccountInfo</c> / <c>getUserInfo</c> 都是 method not found），没有昵称和头像。
     /// </summary>
     public string XpmAccountText
@@ -378,6 +385,49 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         ApplyEnvironment(snapshot);
         RefreshFirewall();
         await ApplyAccountAsync(snapshot).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// 打开官方小米账号登录窗并等待结果：登录窗是独立进程（<c>MiUserLogon.exe</c>，网页），
+    /// 关窗或登录完成都会回包；回来后按最新回包刷新账号行。
+    /// </summary>
+    private async Task LoginPcAccountAsync()
+    {
+        EnvironmentStatusText = "正在打开小米账号登录窗，请在窗口中完成登录…";
+
+        var info = await AppServices.Interconnect.RequestPcLoginAsync().ConfigureAwait(true);
+        if (_environment is not null)
+        {
+            await ApplyAccountAsync(_environment).ConfigureAwait(true);
+        }
+
+        if (info is not { IsLoggedIn: true })
+        {
+            EnvironmentStatusText = "登录窗已关闭，电脑管家账号仍未登录";
+            return;
+        }
+
+        // 账号刚登录成功时宿主不会立刻推设备列表事件，这里主动补一次，已打开的页随之刷新
+        var deviceCount = await TryRefreshDevicesAsync().ConfigureAwait(true);
+        EnvironmentStatusText = deviceCount is null
+            ? "小米账号已登录，电脑管家账号态已刷新（设备列表未能刷新）"
+            : $"小米账号已登录，设备列表已刷新（{deviceCount} 台）";
+    }
+
+    /// <summary>登录成功后补拉一次设备列表；失败只降级文案，不影响「已登录」这个结果。</summary>
+    private static async Task<int?> TryRefreshDevicesAsync()
+    {
+        try
+        {
+            var devices = await AppServices.Interconnect.RefreshDevicesAsync().ConfigureAwait(true);
+            return devices?.Count;
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException
+            or OperationCanceledException or InvalidOperationException)
+        {
+            AppLog.Warn($"运行环境页：登录后刷新设备列表失败（{ex.Message}）");
+            return null;
+        }
     }
 
     // ---------------------------------------------------------------- 防火墙放行处理
@@ -536,7 +586,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
 
         XpmAccountText = status.UserId.Length == 0
             ? "小米电脑管家账号：已登录（宿主没有返回账号 ID）"
-            : $"小米电脑管家账号：已登录（ID {status.UserId}）{DescribeMijiaMatch(status.UserId)}";
+            : $"小米电脑管家账号：已登录（ID {status.UserId}）";
     }
 
     /// <summary>取管家自己的账号信息（<c>get_login_info</c>）；管道不通时返回 <c>null</c>，由调用方降级。</summary>
@@ -553,7 +603,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         }
     }
 
-    /// <summary>已登录时的一行文案：昵称（ID），再带上与米家账号的一致性。</summary>
+    /// <summary>已登录时的一行文案：昵称（ID）。</summary>
     private static string DescribePcAccount(PcAccountInfo account)
     {
         var name = string.IsNullOrWhiteSpace(account.NickName) ? "已登录" : account.NickName!;
@@ -561,26 +611,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
             ? "（未取到账号 ID）"
             : $"（ID {account.UserId}）";
 
-        return $"小米电脑管家账号：{name}{suffix}{DescribeMijiaMatch(account.UserId)}";
-    }
-
-    /// <summary>电脑管家账号与米家账号是否同一个：两边都有 uid 时才比较。</summary>
-    private static string DescribeMijiaMatch(string? interconnectUserId)
-    {
-        if (string.IsNullOrWhiteSpace(interconnectUserId))
-        {
-            return string.Empty;
-        }
-
-        var mijiaUserId = App.Current.Hub.Api.AuthData.UserId;
-        if (string.IsNullOrWhiteSpace(mijiaUserId))
-        {
-            return "；米家未登录，无法比对";
-        }
-
-        return string.Equals(mijiaUserId, interconnectUserId, StringComparison.Ordinal)
-            ? "，与米家账号一致"
-            : $"，与米家账号（ID {mijiaUserId}）不一致";
+        return $"小米电脑管家账号：{name}{suffix}";
     }
 
     /// <summary>触发小米电脑管家更新检查；最新版本异步从会话的 HostUpdateChecked 回来。</summary>

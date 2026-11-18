@@ -35,7 +35,14 @@ public sealed class PcBusinessAccountClient : IAsyncDisposable
 
     private const string InvokeMethod = "InvokeJson";
     private const string GetLoginInfoMethod = "get_login_info";
+    private const string RequestLoginMethod = "request_login";
     private const string EmptyRequest = "{}";
+
+    /// <summary>
+    /// <c>request_login</c> 的调用超时：官方外壳自己给的是 3 分钟，登录窗关掉或超时才回包。
+    /// 这里多留 30 秒余量，避免正好卡在官方超时边界上。
+    /// </summary>
+    private static readonly TimeSpan LoginTimeout = TimeSpan.FromSeconds(210);
 
     private readonly string _pipeName;
     private readonly TimeSpan _connectTimeout;
@@ -104,10 +111,43 @@ public sealed class PcBusinessAccountClient : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 拉起官方小米账号登录窗（<c>request_login</c>）并等它回包，返回登录后的账号信息。
+    /// <para>
+    /// 登录界面是官方 <c>MiUserLogon.exe</c>（独立进程、CEF 网页），不是管家主程序；
+    /// 调用会一直挂到用户完成登录、关闭窗口或官方 3 分钟超时。宿主不可用 / 回包非法时返回
+    /// <c>null</c>，与 <see cref="GetLoginInfoAsync"/> 一致，不抛异常。
+    /// </para>
+    /// </summary>
+    public async Task<PcAccountInfo?> RequestLoginAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        try
+        {
+            var reply = await InvokeJsonAsync(
+                RequestLoginMethod, EmptyRequest, LoginTimeout, cancellationToken).ConfigureAwait(false);
+            return PcAccountParser.Parse(reply);
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or OperationCanceledException
+            or TimeoutException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>调一条 <c>InvokeJson</c>；每次调用新建连接（账号读取频率低，省掉长连接维护）。</summary>
+    public Task<string> InvokeJsonAsync(
+        string method,
+        string requestJson,
+        CancellationToken cancellationToken = default)
+        => InvokeJsonAsync(method, requestJson, null, cancellationToken);
+
+    /// <summary>调一条 <c>InvokeJson</c>，可指定本次调用的超时；<c>null</c> 用默认值。</summary>
     public async Task<string> InvokeJsonAsync(
         string method,
         string requestJson,
+        TimeSpan? timeout,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
@@ -135,7 +175,7 @@ public sealed class PcBusinessAccountClient : IAsyncDisposable
             InvokeMethod, method, requestJson, Interlocked.Increment(ref _sequence));
 
         using var callCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        callCts.CancelAfter(_callTimeout);
+        callCts.CancelAfter(timeout ?? _callTimeout);
 
         await pipe.WriteAsync(payload, callCts.Token).ConfigureAwait(false);
         await pipe.FlushAsync(callCts.Token).ConfigureAwait(false);

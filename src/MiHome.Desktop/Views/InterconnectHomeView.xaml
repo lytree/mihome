@@ -100,13 +100,13 @@
                      FontFamily="{StaticResource MiSansMedium}"
                      Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}"
                      TextTrimming="CharacterEllipsis" />
-          <TextBlock x:Name="AccountSubtitle" Text="登录后可以控制米家设备" Margin="0,2,0,0" FontSize="12"
+          <TextBlock x:Name="AccountSubtitle" Text="登录后可以连接手机 / 平板" Margin="0,2,0,0" FontSize="12"
                      Foreground="{DynamicResource ControlCenterHomeSecondaryTextBrush}"
                      TextTrimming="CharacterEllipsis" />
         </StackPanel>
 
         <Button x:Name="AccountEditButton" Grid.Column="2" Style="{StaticResource IconButtonStyle}"
-                VerticalAlignment="Center" ToolTip="扫码登录米家账号" Click="OnAccountEditClick">
+                VerticalAlignment="Center" ToolTip="登录小米账号" Click="OnAccountEditClick">
           <controls:SvgIcon Icon="btnicon/Equipment-Edit" Width="18" Height="18" />
         </Button>
       </Grid>

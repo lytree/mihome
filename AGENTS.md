@@ -2,15 +2,13 @@
 
 给 AI / Agent 的仓库级约定。动手前先读本文件；与需求冲突时，以本文件为准并向用户确认。
 
-## 1. 核心规则：只实现「设备互联 + 米家设备控制」产品能力
+## 1. 核心规则：桌面端只做「设备互联」，米家设备控制只保留 SDK
 
-本仓库有两条产品线，其余能力一律不实现：
+**桌面端产品线只有一条：设备互联**（小米互联服务 / 小米电脑管家里「把两台设备连起来」的那一层）。
+米家设备控制（`MiHome.Core` / `MiHome.Ble`）**保留为可独立构建的 SDK**，但**不集成进桌面端产物**：
+桌面端不引用、不加载、不提供任何米家页面 / 导航 / 托盘入口 / 设置项。CLI 与 MCP 已随米家产品线一并移除。
 
-1. **设备互联**：HyperConnect（小米互联服务）里「把两台设备连起来」的那一层
-2. **米家设备控制**：扫码登录、设备目录与控制、场景、定时、耗材、推送、中枢网关、BLE、
-   CLI / MCP / 桌面端等控制台形态，以及桌面端的托盘、挂件、小爱语音等使用体验
-
-**不属于这两条产品线的能力一律不实现**：
+**不属于上述范围的能力一律不实现**：
 
 - 不写代码、不建项目 / 页面 / 控件、不加设置项与导航入口
 - 不补对应接口、协议常量、数据表或 Mock
@@ -18,11 +16,12 @@
 
 ### 判定方法
 
-问一句：**这个能力是否服务于「两台设备互联」或「米家设备控制」（含其必需的支撑层与桌面体验）？**
+问一句：**这个能力是否服务于「两台设备互联」，或属于 `MiHome.Core` / `MiHome.Ble` 这两个独立 SDK？**
 
 | 答案 | 处理 |
 | --- | --- |
-| 是（互联能力 / 设备控制能力，或其必需的支撑层） | 按现有模式实现：互联走契约层（`MiHome.Interconnect`）→ 界面层（`MiHome.Desktop` 的互联分区）→ 测试；设备控制走 `MiHome.Core` → CLI / MCP / `MiHome.Desktop` → 测试 |
+| 是（互联能力，或其必需的支撑层） | 按现有模式实现：契约层（`MiHome.Interconnect`）→ 界面层（`MiHome.Desktop`）→ 测试 |
+| 是（米家设备控制能力） | 只改 `MiHome.Core` / `MiHome.Ble` 与其测试；**不进 `MiHome.Desktop`**，也不新开 CLI / MCP |
 | 否（与两条产品线无关的外围能力） | **不实现**，只在文档的「明确不做」清单里留一行原因，然后回到用户确认 |
 
 拿不准时**不要**按「顺手做掉」处理，先问用户。
@@ -62,16 +61,17 @@
   拖进窗口被 UIPI 拦掉（小米互传的拖拽发送直接不可用），HKCU 自启动项在登录时也弹不出 UAC。
   单次操作仍走各自的 `--elevated-*` 提权开关，不做「重启后常驻管理员」之外的其它形态
 
-### 属于米家设备控制（可以做）
+### 属于米家设备控制（只做 SDK，不集成桌面端）
+
+> 2026-11-18 按用户决策：米家设备控制**整条移出桌面端**，`MiHome.Core` / `MiHome.Ble` 保留为可独立构建的 SDK；
+> `MiHome.Desktop` 不再引用 Core，`MiHome.Cli` 与 `MiHome.Mcp` 已删除。
 
 - 米家云 API：二维码登录、Token 续期、家庭 / 设备 / 场景 / 耗材、属性读写、动作、统计、小爱音箱
 - MIoT-Spec、型号定制、模板引擎、翻译与规格缓存
 - 中枢网关本地 MQTT、局域网 miIO 控制（读 / 写 / 动作）、云 MQTT 推送、场景本地执行、通道降级
 - BLE：MiBeacon 广播解析与 Mi Service GATT 客户端
-- 控制台形态：`MiHome.Cli`、`MiHome.Mcp`、`MiHome.Desktop`
-- 桌面端体验：设备卡片 / 详情、房间分组与排序、场景、定时、趋势曲线、自动化规则与通知、
-  托盘常驻、小爱语音输入、主题 / 强调色、更新检测、本地缓存
-- 支撑上述能力的协议与结构：加密链、MQTT / MIPS 报文、证书、数据表、历史采样、通知通道
+- 支撑上述能力的协议与结构：加密链、MQTT / MIPS 报文、证书、数据表、历史采样
+- **控制台形态只剩 SDK 项目本身**；不要再加 CLI / MCP 项目，也不要把这些能力接回桌面端
 
 ### 不属于两条产品线（不实现）
 
@@ -82,9 +82,9 @@
 | miclaw Agent 平台 | `packages/engine*` 等 ≈900 个 TS 模块：Agent、Skills、MCP、`remoteControl`、`superXiaoAi` —— 独立产品线 |
 | 原生编解码重写 | H.264、自研传输协议、Miracast RTSP —— 一律经原生宿主 / sidecar 复用，不在 C# 里重写 |
 | miIO 设备发现与 miio2miot（2026-11-09 移除） | `MiioDiscovery`（UDP 广播握手 + `_miio._udp.local`）、`miio2miot` 适配与数据表、`mihome local/discover` 命令已删除；**局域网 miIO 控制通道保留**（`LanMiioChannel` + `MiioClient`/`MiioProtocol`，IP/token 可来自云端设备信息或设置页手动登记），本地发现统一走中枢网关 mDNS（`_miot-central._tcp.local`） |
-| 与本产品无关的业务 | 米家设备云 API 之外的新增业务域、发行 / 运营 / 账号体系改造 |
+| 与本产品无关的业务 | 米家设备云 API 之外的新增业务域、发行 / 运营、自建账号体系 / 自建登录页（账号身份统一到小米账号，登录走官方网页登录窗，见 §3「账号身份统一到小米账号，登录走官方网页窗」） |
 | 独立浮层窗口 | 桌面挂件与托盘快捷面板（2026-11-02 合并回主窗口：浮层置顶会压住主窗口内容，且要额外维护定位 / 透明度 / 置顶三套逻辑） |
-| 本地 Web 控制台 | `MiHome.Web`（2026-11-02 移除）：手机 / 浏览器远程访问的场景已取消，控制入口只保留 CLI、MCP 与桌面端 |
+| 本地 Web 控制台 | `MiHome.Web`（2026-11-02 移除）：手机 / 浏览器远程访问的场景已取消，控制入口只保留桌面端 |
 | 屏幕扩展（2026-11-04 移除） | **驱动层风险判断在前**：屏幕扩展要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，本项目不承担这类风险，暂不考虑；**技术事实在后**：HC 自身只有 `openNativePanel{panel:"padExtension"}` 未实现桩，真实落地要由上游安装虚拟显示驱动 |
 | 互联 4 项之外的 11 项（2026-11-03 收敛 8 项 + 2026-11-04 移出屏幕扩展、屏幕镜像、键鼠共享） | 平板协同、应用接续、通知镜像、跨设备低电量提醒、耳机与通话协作、NFC、分布式相机、SMB 远程文件管理、**屏幕扩展**、**屏幕镜像**、**键鼠共享**：前 8 项在 HC 2.0.3.566 上或整族移除（`Earphone` 462→0、`Telephone` 71→0、`NfcShare` 41→0、`CameraCoop` 40→0、`Samba` 7→0），或仅剩符号残留（`PadShare` 210→12、`PadCoop` 116→5），没有可交付契约；**屏幕镜像 / 键鼠共享**在 HC 侧没有独立 RPC（旧 Thrift 栈已于 2026-11-04 整栈删除），不做 |
 
@@ -137,7 +137,9 @@
 - **无 WebView**：界面只用 WPF 原生控件，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
   上游 Electron 侧只接协议层，不搬它的网页界面。
 - **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，
-  而 `MiHome.Desktop`（设备控制 + 设备互联的单一界面）是 `net10.0-windows`，**不进 sln**。
+  而 `MiHome.Desktop`（只有设备互联界面）是 `net10.0-windows`，**不进 sln**。
+- **桌面端不引用米家 SDK**：`MiHome.Desktop` 不引用 `MiHome.Core` / `MiHome.Ble`，也没有米家页面、
+  导航、托盘入口与设置项；这两个项目仍进 sln 并可独立构建（给未来的 SDK 使用方）。
 - **没有原生服务就不能跑**：找不到原生宿主时**不回退进程内 Mock**，界面保持未连接并显示原因。
   不提供演示数据与手动 Mock 开关，也不保留 `--demo` / 内置示例家庭。
 - **控件边框一律自绘，不用系统默认**：按钮 / 输入框 / 下拉框 / 勾选 / 开关 / 滑块 / 列表项 /
@@ -154,10 +156,34 @@
   `System.Windows.Shell.WindowChrome`（`CaptionHeight=0`、`ResizeBorderThickness=6`、`CornerRadius=8`），
   系统的拖动 / 双击最大化 / 贴边吸附 / 四边改大小都由 WindowChrome 交给系统；标题栏拖动与双击在
   `MainWindow.OnTitleBarMouseDown` 里处理。外观是 1px 外框 + 圆角 8，最大化时去掉圆角与描边；
-  标题栏左侧是米家登录状态胶囊，右侧 `ButtonPanel` 里是三枚窗口按钮 —— 新按钮放进去就能点。
+  标题栏左侧是应用名，右侧 `ButtonPanel` 里是三枚窗口按钮 —— 新按钮放进去就能点。
 - **窗口默认居中打开**：落位一律走 `Services/WindowPlacement.cs`（按显示器工作区居中），
   不要依赖系统给的默认位置。独立浮层只保留托盘控制中心（`Views/ControlCenterWindow.xaml`，328×568），
   不要再加别的独立浮层窗口。
+- **账号身份统一到小米账号，登录走官方网页窗**（2026-11-18 按用户决策）：
+  - 唯一账号是小米账号（电脑管家那个 uid）；**不自建账号体系，也不做登录页**。
+  - **登录环节允许使用网页，但只允许官方的那个窗**：电脑管家侧调用 `mi_pc_business_thrift` 的
+    `request_login`，官方会拉起独立进程
+    `C:\Program Files (x86)\Timi Personal Computing\MiService\<ver>\MiUserLogon.exe /Login /LoginUrl`
+    （CEF，标题「账号登录」，**不是电脑管家主程序**）；登录完成后用 `get_login_info` 刷新账号态。
+    登录成功后由 `InterconnectSession.RefreshDevicesAsync` 主动补拉一次设备列表并广播
+    `DevicesChanged`（宿主不会因登录立刻推列表事件），已打开的设备 / 互传 / 妙享桌面页随之刷新。
+    实现见 `PcBusinessAccountClient.RequestLoginAsync` 与运行环境页的「登录小米账号」按钮。
+  - **界面栈仍然无 WebView**（与本条 §3 前面的「无 WebView」不冲突）：不引 `Microsoft.Web.WebView2`、
+    不内嵌浏览器、不走 JS 桥、不自建登录页；只唤起上面那个官方进程。
+  - 桌面端**不再提供米家扫码登录**：米家账号那套（`MiOAuth` / `auth.json`）随设备控制一起移出为 SDK；
+    控制中心账号头与运行环境页统一显示电脑管家账号。
+  - 管家账号凭据（`%LOCALAPPDATA%\mi_login` 的 MDAT + MiService 的 32 位 SSO）**只读**：
+    不复制、不转存、不尝试解密、不在 C# 里重写 SSO（外部进程也读不到，见 `docs/xpm-user-management.md`）。
+    写入方向 `SSO_SDK.SetPasstoken` / `SetAccountInfo` 在外部进程实测失效，不做。
+  - 不要用 `smartshare.miAccount.login` / `openWebsite` 替代 `request_login`：它们内部同样落到
+    SSO 登录窗，但参数面不稳定；账号读取固定 `get_login_info` → 降级
+    `interconnect.getAccountStatus`（`smartshare.miAccount.getLoginStatus`）。
+  - 排查「设备列表为空 / 搜不到手机平板」先看管家账号是否已登录：`%LOCALAPPDATA%\mi_login\xx0.dat`
+    是否存在、`C:\ProgramData\MI\MiService\sso_log.txt` 的 `IsLogin` 是否为 1。未登录时
+    `deviceCenter.getDeviceList` 只回空缓存快照（`dataSource=cacheSnapshot`）、`devicepin.getPinnedDevices`
+    回 `AccountNotReady`，与本端代码无关 —— 互联的鉴权在宿主内部，无法绕开管家账号，只能按上面的
+    `request_login` 登录一次。
 - **设备互联只有一个后端：小米电脑管家（XPM）**（2026-11-16 按用户决策调整为单后端）。
   > **2026-11-16 移除 HyperConnect 原生后端**：`MiPcContinuity.exe` 宿主、随包 `runtime/native-interconnect`、
   > HC JSON-RPC 服务端 / 帧编解码 / 命名管道传输、MiService 账号桥、入站防火墙放行与 HC 专属设置页
@@ -223,7 +249,7 @@ dotnet run build/build.cs -- --description      # 列出全部 target
 - 改协议 / 编解码要有逐字节黄金向量或真实载荷形状的用例；改界面以编译通过 + 相关 VM 测试为准。
 - **发布只出 Windows 产物、且只发桌面端，不发 nupkg**（2026-11-08 / 2026-11-17 收敛）：`ci.yml` 不跑
   非 Windows 的 CLI 发布冒烟（Linux 作业只做 restore → build → test，用来守跨平台可构建）；
-  `release.yml` **不再发 CLI**（`PublishCli` target 已删，`MiHome.Cli` 项目保留、可本地自行发布，但不进
-  Release 附件）；`Pack` target、`NUGET_API_KEY` 推送步骤与打包元数据已删，`Directory.Build.props` 里
+  `release.yml` 只发桌面端运行包（`MiHome.Cli` / `MiHome.Mcp` 项目已于 2026-11-18 随米家产品线删除）；
+  `Pack` target、`NUGET_API_KEY` 推送步骤与打包元数据已删，`Directory.Build.props` 里
   `IsPackable=false` 兜底。原因是跨架构产物在 CI 上只能交叉编译、跑不起来，发出去等于没验证过；
   发版只保留桌面端运行包。要恢复任一方向，先和用户确认，不要顺手加回来。
