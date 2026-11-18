@@ -98,4 +98,28 @@ public sealed class TransferFailureTextTests
     {
         Assert.Equal("传输失败（原生错误码 500）", TransferFailureText.Describe("500", 10, 1_000));
     }
+
+    /// <summary>
+    /// 2026-11-18 22:58:49 实测（PC → Xiaomi 15 / Pad 9 Pro Max）：<c>task.status.get</c> 给
+    /// <c>error=302</c>、<c>state=6</c>、一个字节都没发；宿主日志是
+    /// <c>OnChannelCreateFailed err_code=3</c>，lyra 侧 <c>15015 "logical conn connection remote reject"</c>
+    /// —— 对端主动拒绝了逻辑连接，所以文案要能说清「对方设备正忙」而不是只贴数字。
+    /// </summary>
+    [Fact]
+    public void Describe_Midrop302_ExplainsPeerRejectedConnection()
+    {
+        var text = TransferFailureText.Describe("302", 0, 3_388_544);
+
+        Assert.Contains("对方设备", text);
+        Assert.DoesNotContain("302", text);
+        Assert.NotEqual(TransferFailureText.Unknown, text);
+    }
+
+    [Fact]
+    public void Describe_MidropFileCodes_Translated()
+    {
+        Assert.Contains("存储空间", TransferFailureText.Describe("1", 0, 1_000));
+        Assert.Contains("无法读取文件", TransferFailureText.Describe("3", 0, 1_000));
+        Assert.Contains("网络连接异常", TransferFailureText.Describe("403", 0, 1_000));
+    }
 }

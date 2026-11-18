@@ -374,6 +374,48 @@ lyra 服务日志（`C:\ProgramData\MI\Lyra\Log\micont_service_micont_*.log`）�
 小米互传发送不可用；要传文件先走别的通道（SMB / 妙享桌面 / 局域网共享），
 并把上面这段剧本反馈给小米（`kMediumUpgradeAsServer` + 33006/15006 是明确指纹）。
 
+### 4.12 第二种失败模式：对端在逻辑握手阶段直接拒绝（`error=302`，2026-11-18 实测）
+
+与 §4.11 的 404（介质升级走死）**不同**：这次对端在 `LOGI_CONN_REQUEST` 后 ~270 ms 内回
+`LOGI_CONN_RESPONSE status:3`，主动拒绝，PC → 小米 15 与 PC → 平板 9 Pro Max 都复现（22:58 / 23:00 / 23:01 / 23:07 四轮）。
+
+```
+# smart_share_log.txt（C:\ProgramData\MI\AIoT\Log）
+[midrop] HandleCreateSendTask device_id 3546743164, selected_parent_dir …, size 1, TaskFromType 3
+[midrop] task 9702 created / execute, type 0 / set state 2, kWaitReceive
+[midrop][lyra] SendFile send RequestJoinSession()
+[midrop][lyra] send file CreateChannel …miLyraShareTransfer, conn_medium_type=32, send_channel_id_=242
+[midrop][lyra] OnChannelCreateFailed device_id=D367017C … err_code=3 MiContGetErrMsg=unknown
+[ERROR] [midrop] task set error 302 → set state 6, kFailed
+
+# micont_service_micont_*.log（C:\ProgramData\MI\Lyra\Log）
+HeteroChannel::CreateChannel … options={trust_level=48, timeout=10000}（宿主内部发起，与我方参数无关）
+ConnectionManager::RequestConnection … medium_type=20(p2p), confirm=1, my_device_id=C11CDE2B
+LogiConnClientHandler::RequestConnectPhysServer … reuse phys_conn_id=4F38E460, medium=100(wifi_lan1)  ← 复用物理连接成功
+LogiStateAuthClient::HandleReceiveConnectData … auth reuse success, reuse key_index=3           ← 账号鉴权通过
+LogiConnProtocol::PrintFrame frame=logi_frame{frame_type:LOGI_CONN_RESPONSE(2), frame_response{status:3, private_data_size:168}}
+LogiStateConnectFailed::OnStateEnter … err_code=15015 err_msg="logical conn connection remote reject"
+ChannelClientHandler::OnConnectFailed :525 user reject, reason: 3 (inner: 15015)
+IRtmChannelListenerImpl::OnChannelCreateFailed … code:3
+```
+
+- **不是本端实现**：宿主只暴露 `createSendTask`，官方客户端 `MiDropViewModel.SendFileToDevice`
+  调的是同一方法、同一参数形状（`deviceId + selectedParentDir + type=3 + files`），lyra 建连完全在宿主内部；
+  我方代码没有任何可影响握手的入口。
+- **不是设备离线 / 忙**：失败前后 `getCachedDeviceList` 里两台设备都是
+  `offline:false, busyWithMe:false, sendState:0, receiveState:0, discovered:true`；
+  物理连接上的 keep-alive 正常，剪贴板等其它服务仍走同一物理连接。
+- **不是账号鉴权**：`auth reuse success`，同步帧里 `encrypted_cred_size:142` 完整。
+- **302 的官方语义**：反编译 `MiDropErrorDescription.DescribeTaskError` 里
+  `302 → MiDrop_ConnectDeviceBusy`（「对方设备正忙」），配套 `MiDropTransferPresentationPolicy`
+  把 302 的标题也归到「对方设备正忙」。`TransferFailureText` 已收录该码族并给出可操作文案。
+- **与 404 的区分**：404 = 通道确认后数据面无响应（介质升级走死，§4.11）；
+  302 = 逻辑握手即被对端拒绝。两者的 `OnChannelCreateFailed` 前置过程完全不同，
+  lyra 内码也不同（33006/15006 vs 15015）。
+- **待排除（设备侧，本机无法验证）**：手机 / 平板的互传快捷开关、锁屏状态、
+  「仅同账号设备」接收限制、设备端 mishare 服务状态；以及反向（手机 → PC）是否成功——
+  若反向成功而正向持续 302，则是设备端对接收会话的拒绝策略，同样超出 RPC 层可控范围。
+
 ## 5. C# 落点
 
 | 文件 | 职责 |
