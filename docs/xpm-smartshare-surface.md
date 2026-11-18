@@ -43,6 +43,11 @@ taskStateChanged {"state":2,"type":0,"taskId":54085}           0/1/2 都映射�
 task.status.get  {"statuses":[{"type":0,"receive":false,"event":"taskFailed","state":6,"task":{…}}]}
 ```
 
+> 上面这条 `taskFailed / state 6` 已是**失败终态**，不是「等对端接手」：`statuses[].error`
+> 会给失败码（`404` = lyra 通道建不起来，原生日志 `kcp trans timeout`；`402` = 对端释放通道），
+> 现在由 `MapFileTransferStatus` 透出并翻成中文，见
+> [hyperconnect/09-file-transfer.md](hyperconnect/09-file-transfer.md) §4.10。
+
 **`state 0/1/2 = waiting` 对收发两个方向都成立**：发送任务也在 waiting 里等对端接手。
 所以「对方发来、等本端确认」的判定必须是 `direction == receive && status in (waiting,pending)`
 （`TransferIncomingPolicy`），只看状态会让发送方自己弹出一条「xxx 请求发送 N 个文件」，

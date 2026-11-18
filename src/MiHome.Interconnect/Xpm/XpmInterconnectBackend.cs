@@ -537,6 +537,10 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
                     ["totalSize"] = total,
                     ["fileCount"] = task?["fileCount"]?.DeepClone(),
                     ["fileName"] = fileName ?? string.Empty,
+                    // 失败原因在 statuses[].error（midrop 任务错误码，实测 402 = 通道被对端释放、
+                    // 404 = 通道建不起来）。以前没带出去，界面只能落回「原生未说明失败原因」。
+                    ["error"] = TaskErrorCode(item?["error"]),
+                    ["event"] = Text(item?["event"]),
                 });
             }
         }
@@ -1338,6 +1342,15 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         12 => "succeeded",
         _ => "running",
     };
+
+    /// <summary>
+    /// <c>statuses[].error</c> → 错误码字符串；0 / 缺失视为无错误（成功任务恒为 0）。
+    /// </summary>
+    private static string? TaskErrorCode(JsonNode? node)
+    {
+        var code = Int(node);
+        return code is null or 0 ? null : code.Value.ToString(CultureInfo.InvariantCulture);
+    }
 
     /// <summary><c>files[]</c> 里各文件的 <c>fileSize</c> 合计；出现超大值（未初始化）时不采信。</summary>
     private static long? SumFileSizes(JsonArray? files)

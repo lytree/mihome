@@ -29,6 +29,15 @@ public sealed class XpmPayloadMapperTests
         {"progresses":[{"deviceId":3546743164,"taskId":43421,"currentProgress":120,"totalProgress":240,"remainedSeconds":2}]}
         """;
 
+    /// <summary>
+    /// 2026-11-17 23:32:05 实测的失败快照（发送 <c>qbank-0.0.62.apk</c> 到平板）：
+    /// 通道创建 12 秒后被 lyra 判 <c>kcp trans timeout</c>，midrop 落 <c>error=404</c>、<c>state=6</c>，
+    /// 一个字节都没发出去。
+    /// </summary>
+    private const string FailedStatusPayload = """
+        {"statuses":[{"deviceId":3546743164,"error":404,"event":"taskFailed","receive":false,"state":6,"task":{"channel":143,"deviceId":3546743164,"deviceName":"我的Xiaomi Pad 9 Pro Max","deviceType":2,"fileCount":1,"filePath":"C:\\Users\\hiyan\\Downloads\\qbank-0.0.62.apk","files":[],"filesTotalSize":1623103127840,"nounce":62240,"taskId":26144,"taskType":0,"thumbnailPath":""},"taskId":26144,"type":0}]}
+        """;
+
     private const string ReceiveStatusPayload = """
         {"statuses":[{"deviceId":3546743164,"event":"","state":2,"task":{"channel":159,"deviceId":3546743164,"fileCount":2,"nounce":33776,"taskId":500,"taskType":1},"taskId":500,"type":1}]}
         """;
@@ -135,6 +144,28 @@ public sealed class XpmPayloadMapperTests
         Assert.Equal(120, transfer!["currentSize"]!.GetValue<long>());
         Assert.Equal(240, transfer["totalSize"]!.GetValue<long>());
         Assert.Equal(0.5, transfer["progress"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void MapFileTransferStatus_CarriesNativeErrorCodeForFailedTask()
+    {
+        var mapped = XpmInterconnectCaller.MapFileTransferStatus(JsonNode.Parse(FailedStatusPayload));
+
+        var status = FileTransferCodec.DecodeStatus(mapped);
+        var item = Assert.Single(status!.Transfers);
+        Assert.Equal("failed", item.Status);
+        // 原生确实给了 error=404，映射不能把它丢掉，否则界面只能显示「原生未说明失败原因」。
+        Assert.Equal("404", item.Message);
+        Assert.Contains("传输通道", TransferFailureText.Describe(item.Message, 0, item.TotalSize ?? 0));
+    }
+
+    [Fact]
+    public void MapFileTransferStatus_SuccessTaskHasNoErrorCode()
+    {
+        var mapped = XpmInterconnectCaller.MapFileTransferStatus(JsonNode.Parse(TaskStatusPayload));
+        var transfer = Assert.Single(Assert.IsType<JsonArray>(mapped["transfers"]));
+
+        Assert.Null(transfer!["error"]);
     }
 
     [Fact]

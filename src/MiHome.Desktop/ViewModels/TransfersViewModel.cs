@@ -850,23 +850,24 @@ public sealed class TransfersViewModel : ObservableObject
             progress.TotalSize ?? 0);
     }
 
-    /// <summary>把失败任务写进当前运行期的记录列表；同一 operationId 只写一次。</summary>
+    /// <summary>
+    /// 把失败任务写进当前运行期的记录列表；同一 operationId 只写一次。
+    /// <para>
+    /// 例外是<b>失败原因变清楚了</b>：宿主的 <c>taskStateChanged{state:6}</c> 事件不带错误码，
+    /// 紧接着的 <c>task.status.get</c> 快照才有 <c>statuses[].error</c>（实测 404 = 通道没建起来）。
+    /// 若先到的是事件，记录会停在「原生未说明失败原因」并且因为「同一 op 只写一次」永远不再刷新，
+    /// 所以这里允许用后到的真实原因原地替换那一条。
+    /// </para>
+    /// </summary>
     private void RecordHistory(TransferProgress progress)
     {
         var operationId = progress.OperationId ?? string.Empty;
-
-        // 原生会把失败任务留在状态快照里：已经记录过的任务不再重复添加。
-        if (string.IsNullOrWhiteSpace(operationId)
-            || History.Any(entry => entry.OperationId == operationId))
+        if (string.IsNullOrWhiteSpace(operationId))
         {
             return;
         }
 
-        var startedAt = _startedAt.TryGetValue(operationId, out var at) ? at : DateTimeOffset.Now;
-        var deviceName = ResolveDeviceName(progress.DeviceId);
-        var sendPaths = progress.Direction?.ToLowerInvariant() is "receive"
-            ? null
-            : FindSendPaths(operationId, progress.DeviceId);
+        var existing = History.FirstOrDefault(entry => entry.OperationId == operationId);
 
         // 界面文案已经翻译过了，原始错误码只留在这里——排障按码搜日志时还要用。
         AppLog.Write(
@@ -874,7 +875,41 @@ public sealed class TransfersViewModel : ObservableObject
             $"status={progress.Status} error={progress.Error ?? progress.Message ?? "无"} " +
             $"{progress.CurrentSize ?? 0}/{progress.TotalSize ?? 0} 字节");
 
-        var entry = new TransferHistoryEntry
+        var entry = BuildHistoryEntry(progress, operationId);
+
+        if (existing is not null)
+        {
+            // 原生会把失败任务留在状态快照里：已记录的任务不再重复添加，
+            // 但如果原来是「没说原因」而这次带了真原因，就把那条换成新的（位置不变）。
+            if (IsUninformative(existing.Error) && !IsUninformative(entry.Error))
+            {
+                var index = History.IndexOf(existing);
+                History[index] = entry;
+                AppLog.Write($"传输失败原因已补全：op={operationId} {existing.Error ?? "无"} → {entry.Error}");
+            }
+
+            return;
+        }
+
+        History.Insert(0, entry);
+        while (History.Count > HistoryDisplayLimit)
+        {
+            History.RemoveAt(History.Count - 1);
+        }
+
+        OnPropertyChanged(nameof(HasHistory));
+        OnPropertyChanged(nameof(HistorySummaryText));
+    }
+
+    private TransferHistoryEntry BuildHistoryEntry(TransferProgress progress, string operationId)
+    {
+        var startedAt = _startedAt.TryGetValue(operationId, out var at) ? at : DateTimeOffset.Now;
+        var deviceName = ResolveDeviceName(progress.DeviceId);
+        var sendPaths = progress.Direction?.ToLowerInvariant() is "receive"
+            ? null
+            : FindSendPaths(operationId, progress.DeviceId);
+
+        return new TransferHistoryEntry
         {
             Direction = progress.Direction ?? "send",
             OperationId = operationId,
@@ -890,16 +925,13 @@ public sealed class TransfersViewModel : ObservableObject
             UpdatedAt = DateTimeOffset.Now,
             RetryCommand = RetryCommand,
         };
-
-        History.Insert(0, entry);
-        while (History.Count > HistoryDisplayLimit)
-        {
-            History.RemoveAt(History.Count - 1);
-        }
-
-        OnPropertyChanged(nameof(HasHistory));
-        OnPropertyChanged(nameof(HistorySummaryText));
     }
+
+    /// <summary>没有信息量的失败原因：占位文案（原生只给状态、没给码时用）。</summary>
+    private static bool IsUninformative(string? reason)
+        => string.IsNullOrWhiteSpace(reason)
+            || reason == TransferFailureText.Unknown
+            || reason == "传输失败";
 
     private Task ClearHistoryAsync()
     {

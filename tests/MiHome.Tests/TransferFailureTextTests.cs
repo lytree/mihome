@@ -70,4 +70,32 @@ public sealed class TransferFailureTextTests
         Assert.Equal("目标设备已不可达", TransferFailureText.Describe("Device not found", 0, 0));
         Assert.Equal("目标设备正在传输别的任务", TransferFailureText.Describe("FILE_TRANSFER_DEVICE_BUSY", 0, 0));
     }
+
+    /// <summary>
+    /// 2026-11-17 23:32:05 实测：<c>task.status.get</c> 给 <c>error=404</c>、<c>state=6</c>，
+    /// 原生日志是 <c>OnChannelCreateFailed … err_code=33006 "kcp trans timeout"</c>（一个字节都没发）。
+    /// </summary>
+    [Fact]
+    public void Describe_Midrop404_ExplainsChannelNotEstablished()
+    {
+        var text = TransferFailureText.Describe("404", 0, 3_385_620);
+
+        Assert.Contains("传输通道", text);
+        Assert.DoesNotContain("404", text);
+        Assert.NotEqual(TransferFailureText.Unknown, text);
+    }
+
+    [Fact]
+    public void Describe_Midrop402_MatchesChannelReleaseWording()
+    {
+        Assert.Equal(
+            TransferFailureText.Describe("LYRA_CHANNEL_RELEASE", 10, 1_000),
+            TransferFailureText.Describe("402", 10, 1_000));
+    }
+
+    [Fact]
+    public void Describe_UnknownNumericCode_LabelsItsOrigin()
+    {
+        Assert.Equal("传输失败（原生错误码 500）", TransferFailureText.Describe("500", 10, 1_000));
+    }
 }

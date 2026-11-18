@@ -278,6 +278,102 @@ netsh advfirewall firewall add rule name="MiHome.NET 互联接收（MiPcContinui
 **排查口径**：发送方向（PC → 手机）正常、只有接收失败时，先看这一行状态，不要先去怀疑热点 / 网络路径；
 `transferArrived` 全无 + 通道 19 秒后被 `channel destroy manually` 是这条问题的指纹。
 
+### 4.10 XPM 发送失败：`error=404` 背后是 lyra 通道建不起来（2026-11-17 实测，PC → 平板）
+
+现行 XPM 后端（`MiSmartShareHost.exe`，6.0.0.39）把失败原因放在 `task.status.get` 的
+**`statuses[].error`**（整数），不是 `message`。一个字节都没发出去时的实测快照：
+
+```jsonc
+{"statuses":[{"deviceId":3546743164,"error":404,"event":"taskFailed","receive":false,"state":6,
+  "task":{"channel":143,"fileCount":1,"filePath":"C:\\Users\\…\\qbank-0.0.62.apk","files":[],
+          "nounce":62240,"taskId":26144,"taskType":0},"taskId":26144,"type":0}]}
+```
+
+同一时刻的原生日志（`C:\ProgramData\MI\AIoT\Log\smart_share_log.txt`）才是真原因：
+
+```
+23:31:53,243 [midrop] task_id 26144 set state 2, kWaitReceive
+23:31:53,244 [midrop][lyra]SendFile send RequestJoinSession()
+23:31:53,245 [midrop][lyra]send file CreateChannel com.miui.mishare.connectivity, conn_medium_type=32, send_channel_id_=752
+23:31:53,675 [midrop][lyra]OnChannelConfirm … channel_id=752 trust_level=16 connect_medium_type=32
+23:31:53,675 [midrop][lyra]ConfirmChannel kMiContChannelConfirmResultAccepted err_code=0
+            —— 之后 11 秒没有任何 ConnectSocketServer / file_send_request ——
+23:32:05,085 [midrop][lyra]OnChannelCreateFailed … err_code=33006 MiContGetErrMsg="kcp trans timeout"
+23:32:05,086 [midrop] task set error 404
+23:32:05,086 [midrop] call StopSoftAP task_id 26144
+23:32:05,086 [midrop] task_id 26144 set state 6, kFailed
+23:32:05,086 WARNING message_channel_selector.cpp BT&WIFI channel neither valid
+```
+
+- **`404` 不是「文件没找到」，是 midrop 的通道失败码**：`state` 从 2（等对端接手）直接跳到 6（失败），
+  `currentSize` 始终 0。lyra 侧的真码是 `33006 kcp trans timeout` —— 对端在 KCP（UDP）数据面上没有回应，
+  于是 `BT&WIFI channel neither valid`，任务收尾时把刚起的 SoftAP 停掉。
+- **不是本机防火墙**：同一台机器上 `MiSmartShareHost.exe` 的入站 / 出站 `Allow` 规则齐全（`Profile=Any`），
+  而且剪贴板的 `shared_channel`（TCP）在同一次会话里 120 ms 就 `ConnectSocketServer` 成功；
+  只有 `miLyraShareTransfer` 这条通道在确认后收不到任何数据包。
+- **`402` 是同一族的另一个码**：对端主动释放通道（§4.8 的 `LYRA_CHANNEL_RELEASE`）。
+- **落点**：`XpmInterconnectCaller.MapFileTransferStatus` 现在把 `statuses[].error` 透出成
+  `transfers[].error`（`0` / 缺失为 `null`），`TransferFailureText` 认 `402` / `404`，
+  其余纯数字码统一写成「传输失败（原生错误码 N）」；之前这个字段没带出去，界面只能显示
+  「原生未说明失败原因」，用户与日志都拿不到线索。
+
+**排查口径**：0 字节 + `error=404` + 原生 `OnChannelCreateFailed` 三件套 = 对端没应答，
+按「设备侧」查（平板是否唤醒、小米互传接收服务是否在跑、两台设备是否同一 Wi-Fi），不要按文件问题查。
+
+**失败原因的送达顺序（2026-11-17 23:45 实测，容易白改一次）**
+
+同一个失败会从两条路各来一次，**先到的往往没有原因**：
+
+| 来源 | 形状 | 带错误码 |
+| --- | --- | --- |
+| 宿主回调 `taskStateChanged` | `{"state":6,"type":0,"taskId":21131}` | ❌ |
+| 轮询 `task.status.get` | `{"statuses":[{"state":6,"error":404,…}]}` | ✅ |
+
+界面「最近传输失败记录」是按 op 只写一次的，所以只要回调先到，那一条就会永久停在
+「原生未说明失败原因」——`MapFileTransferStatus` 已经把码带出来了也没用。
+落点：`TransfersViewModel.RecordHistory` 允许**用后到的真实原因原地替换**那条占位记录
+（`IsUninformative` 判 null / 「原生未说明失败原因」/「传输失败」），日志里留一行
+`传输失败原因已补全：op=… … → …`。
+
+### 4.11 已确认的原生缺陷：midrop 的 P2P 介质升级会把通道自己走死（2026-11-18 实测）
+
+**现象**：PC → 小米平板 9 Pro，任何文件都是 0 字节失败；**官方客户端同样失败**，
+所以与本仓库的调用路径无关。两种网络拓扑（PC 走有线 / PC 走 Wi-Fi）都复现。
+
+lyra 服务日志（`C:\ProgramData\MI\Lyra\Log\micont_service_micont_*.log`）的固定剧本：
+
+```
+00:04:03.057  CreateChannel miLyraShareTransfer, connect_medium_type=20(p2p)
+00:04:03.058  复用已有物理连接 phys=C27C6A0D, medium=100(wifi_lan1)
+              trans_addr = 本机 192.x.x.101:62732 ↔ 平板 192.x.x.102:42083（家庭路由）
+00:04:03.459  OnChannelConfirm … trust_level=10(same account)         ← 握手过
+00:04:03.494  LogiWorkflow → 18(kMediumUpgradeAsServer)               ← 开始介质升级
+00:04:03.821  p2p started（PC 开 Wi-Fi Direct 热点 192.168.x.1）
+              平板为加入该热点离开家庭 Wi-Fi，192.x.x.102 失效
+00:04:09.475  OnConnectPhysDisconnect phys=C27C6A0D err=33006 "kcp trans timeout"
+00:04:18.473  logical conn timeout → 15006 → channel 787 失败
+```
+
+- **平板确实连上了热点**：一次成功案例里 lyra 在新路径上为另一个服务建过 KCP
+  （`192.x.x.1:58013 ↔ 192.168.x.184:42083`，`[QOS] srtt=15`，收发正常），说明热点与驱动不是完全不可用；
+  只有 `miLyraShareTransfer` 这条通道**没有迁移过去**——它一直停在 `kMediumUpgradeAsServer`，
+  收尾时我们这侧 `send_count=556, sent_count=556`（全"发出"到旧地址），对方一个包也没收到。
+- 两个错误码是同一件事的两种收尾：`33006 kcp trans timeout`（旧路径随平板换网而死）、
+  `15006 logical conn timeout`（更靠前，连逻辑握手都没应答）。界面统一按 `404` 显示。
+- **不是防火墙**：`MiSmartShareHost.exe` 入站/出站 `Allow`（Profile=Any）齐全；
+  **不是文件**：`currentSize` 恒为 0；**不是我们的参数**：`createSendTask` / `taskCreated` / `state 2` /
+  `OnChannelConfirm accepted` 全部正常。
+- **RPC 层无法干预**：宿主只暴露 23 个 `midrop.*` 方法
+  （`createSendTask` / `cancelTask` / `receiveTask` / `getCachedDeviceList` / `setDownloadFolder` …），
+  没有任何一个能指定或锁定传输介质；介质由宿主内部按 p2p 申请。
+
+**机器侧线索**：`netsh wlan show drivers` → `支持的承载网络: 否`；Intel AX200 驱动 22.240.0.6（2023-06）。
+"STA + GO 并发"在旧驱动上出问题的可能性存在，升级无线驱动是唯一可能改变原生行为的软改动。
+
+**实用结论**：在这台机器 / 这组版本（电脑管家 6.0.0.39，lyra 5.1.231.10）上，
+小米互传发送不可用；要传文件先走别的通道（SMB / 妙享桌面 / 局域网共享），
+并把上面这段剧本反馈给小米（`kMediumUpgradeAsServer` + 33006/15006 是明确指纹）。
+
 ## 5. C# 落点
 
 | 文件 | 职责 |
@@ -362,6 +458,6 @@ dotnet build src/MiHome.Desktop/MiHome.Desktop.csproj -c Release -p:Platform=x64
   强类型 respond 发 `accept`、`TryRefresh` 容忍 `-32601`。
 - Mock 对齐：真实形状状态、未知设备失败 + 事件、空列表、`respond` 的 `accept` 要求。
 
-`tests/MiHome.Tests/TransferFailureTextTests.cs`（8 个用例）覆盖失败文案：`LYRA_CHANNEL_RELEASE`
+`tests/MiHome.Tests/TransferFailureTextTests.cs`（11 个用例）覆盖失败文案：`LYRA_CHANNEL_RELEASE`
 在「未发完 / 已发完」两种字节数下的两套文案、无原因兜底、未知码原样透传、未知 `LYRA_*` 归类、
-`Device not found` / `FILE_TRANSFER_DEVICE_BUSY` 翻译。
+`Device not found` / `FILE_TRANSFER_DEVICE_BUSY` 翻译、midrop `402` / `404` 与未收录纯数字码（§4.10）。

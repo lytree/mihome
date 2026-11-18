@@ -55,10 +55,28 @@ public static class TransferFailureText
     private static string? Translate(string code) => code switch
     {
         "LYRA_CHANNEL_RELEASE" => "传输通道被对端释放，对方可能退出了接收或切到后台",
+        // midrop 任务错误码（实测取自 task.status.get 的 statuses[].error）。
+        "402" => "传输通道被对端释放，对方可能退出了接收或切到后台",
+        "404" => "传输通道没能建立，对方没有响应（确认同一网络、对方已开小米互传）",
         "FILE_TRANSFER_DEVICE_BUSY" => "目标设备正在传输别的任务",
         "Device not found" or "Device not found or unavailable" => "目标设备已不可达",
         "No valid file paths provided" => "没有可发送的有效文件",
         _ when code.StartsWith("LYRA_", StringComparison.Ordinal) => "传输通道异常断开",
+        // 只有数字、又没有收录的码：标出来源，别让它看起来像 HTTP 状态码。
+        _ when IsNumericCode(code) => $"传输失败（原生错误码 {code}）",
         _ => null,
     };
+
+    private static bool IsNumericCode(string code)
+    {
+        foreach (var ch in code)
+        {
+            if (!char.IsAsciiDigit(ch))
+            {
+                return false;
+            }
+        }
+
+        return code.Length > 0;
+    }
 }
