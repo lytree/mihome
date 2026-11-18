@@ -192,7 +192,6 @@ Task("PublishDesktop")
             "mihome-desktop.dll",
             "Assets/mihome.ico",
             "Assets/icons/btnicon/general-more.svg",
-            "MiHome.Core.dll",
             "MiHome.Interconnect.dll",
         };
         var missing = required

@@ -3,91 +3,173 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:MiHome.Desktop.Controls"
              xmlns:mvvm="clr-namespace:MiHome.Desktop.Mvvm"
+             xmlns:views="clr-namespace:MiHome.Desktop.Views"
              Background="Transparent"
+             AllowDrop="True"
+             DragEnter="OnDragOver" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop"
              UseLayoutRounding="True">
 
   <UserControl.Resources>
     <mvvm:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+    <mvvm:BoolToVisibilityConverter x:Key="InverseBoolToVisibility" Invert="True" />
     <mvvm:NotEmptyToVisibilityConverter x:Key="NotEmptyToVisibility" />
+    <views:DeviceProductIconConverter x:Key="DeviceProductIcon" />
 
-    <!-- 发送按钮：没有目标设备时置灰，原因写在下方的说明行 -->
-    <Style x:Key="SendButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding SelectedDevice}" Value="{x:Null}">
-          <Setter Property="IsEnabled" Value="False" />
-        </DataTrigger>
-      </Style.Triggers>
+    <!-- 官方 MiDropWindow 的设备格：53 圆底 + 40 产品图 + 两行文字；选中由 ListBoxItem 承载 -->
+    <Style x:Key="DeviceTileItemStyle" TargetType="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Bd" CornerRadius="10" Padding="2,4" Background="Transparent">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Top" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background"
+                        Value="{DynamicResource ControlCenterHomeDeviceIconHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background"
+                        Value="{DynamicResource AccentSoftBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
 
-    <!-- 列表行内的小按钮（取消 / 重发） -->
+    <!-- 传输行内的小按钮（取消 / 重发） -->
     <Style x:Key="RowActionButtonStyle" TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}">
       <Setter Property="MinHeight" Value="26" />
       <Setter Property="Padding" Value="10,0" />
       <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
     </Style>
+
+    <!-- 取消：20×20 的圆形 X，只在任务进行中出现 -->
+    <Style x:Key="CancelGlyphButtonStyle" TargetType="Button">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Background" Value="{DynamicResource CardFillBrush}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="10" Background="{TemplateBinding Background}">
+              <Path Width="9" Height="9" Data="M1,1 L8,8 M8,1 L1,8"
+                    Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.3"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.75" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </UserControl.Resources>
 
   <ScrollViewer Style="{StaticResource PageScrollViewerStyle}" Padding="16,14,10,16">
-    <StackPanel Margin="0,0,6,0">
+    <StackPanel MaxWidth="412" HorizontalAlignment="Center">
 
-      <!-- ============================================================ 发送 -->
-      <Border Style="{StaticResource SolidCardStyle}" Padding="14,12">
+      <!-- ============================================================ 发送（官方顶部拖放区 + 我的设备） -->
+      <Border x:Name="SendCard" Style="{StaticResource SolidCardStyle}" Padding="14,12">
         <StackPanel>
           <Grid>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <controls:SvgIcon Icon="btnicon/midrop_normal" Width="18" Height="18" Margin="0,0,8,0" />
-              <TextBlock Text="发送文件" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+              <TextBlock Text="小米互传" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
             </StackPanel>
             <Button Content="刷新" HorizontalAlignment="Right" VerticalAlignment="Center"
                     Style="{StaticResource LinkButtonStyle}" Click="OnRefreshClick"
                     ToolTip="重新搜索附近可互传的设备" />
           </Grid>
 
-          <TextBlock Text="发送到" Margin="0,12,0,4" Style="{StaticResource CaptionTextStyle}" />
+          <!-- 拖拽反馈：文件进入窗口时浮出，松开即发送（判定见 TransferDropPolicy） -->
+          <Border x:Name="DropHint" Margin="0,10,0,0" Padding="10,8" CornerRadius="8"
+                  BorderThickness="1" Visibility="Collapsed"
+                  Background="{DynamicResource AccentSoftBrush}"
+                  BorderBrush="{DynamicResource AccentBrush}">
+            <StackPanel Orientation="Horizontal">
+              <controls:SvgIcon Icon="btnicon/midrop_normal" Width="16" Height="16"
+                                Margin="0,0,8,0" VerticalAlignment="Center" />
+              <TextBlock x:Name="DropHintText" Style="{StaticResource CaptionTextStyle}"
+                         VerticalAlignment="Center" Text="松开即可发送" />
+            </StackPanel>
+          </Border>
 
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <ComboBox x:Name="DeviceComboBox" VerticalAlignment="Center"
-                      ItemsSource="{Binding Devices}"
-                      SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
-                      DisplayMemberPath="DisplayName"
-                      ToolTip="选择要发送到的设备" />
-
-            <Button Grid.Column="1" Margin="8,0,0,0" Content="选择文件发送"
-                    Style="{StaticResource SendButtonStyle}" Click="OnPickFilesClick"
-                    ToolTip="打开文件选择器，选中后立即发送" />
+          <!-- 官方 364×102 虚线拖放区：拖进来，或点「添加文件」 -->
+          <Grid Height="102" Margin="0,10,0,0">
+            <Rectangle RadiusX="8" RadiusY="8" Stroke="{DynamicResource AccentBrush}"
+                       StrokeDashArray="4 4" StrokeThickness="1" Fill="Transparent" />
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+              <TextBlock Text="拖拽文件到此处发送" FontSize="14" HorizontalAlignment="Center"
+                         Style="{StaticResource CaptionTextStyle}" />
+              <Button Content="添加文件" Margin="0,10,0,0" HorizontalAlignment="Center"
+                      Style="{StaticResource LinkButtonStyle}" Click="OnPickFilesClick"
+                      ToolTip="打开文件选择器，选中后立即发送" />
+            </StackPanel>
           </Grid>
 
-          <TextBlock Margin="0,8,0,0" Text="{Binding TargetDeviceText}"
+          <!-- 我的设备：官方 UniformGrid 4 列，点一台即设为发送目标 -->
+          <TextBlock Text="我的设备" Margin="2,14,0,0" FontSize="12"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <ListBox ItemsSource="{Binding Devices}" Margin="0,6,0,0"
+                   SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+                   Background="Transparent" BorderThickness="0"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                   ItemContainerStyle="{StaticResource DeviceTileItemStyle}">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="4" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel ToolTip="{Binding DisplayName}">
+                  <Grid Width="53" Height="53" HorizontalAlignment="Center">
+                    <Border Width="53" Height="53" CornerRadius="27"
+                            Background="{DynamicResource ControlCenterHomeDeviceIconFillBrush}">
+                      <controls:SvgIcon Width="40" Height="40" HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Icon="{Binding Type, Converter={StaticResource DeviceProductIcon}}" />
+                    </Border>
+                  </Grid>
+                  <TextBlock Text="{Binding DisplayName}" Margin="0,4,0,0" FontSize="12"
+                             FontFamily="{StaticResource MiSansMedium}" HorizontalAlignment="Center"
+                             TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="88"
+                             Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}" />
+                  <TextBlock Margin="0,1,0,0" FontSize="12" HorizontalAlignment="Center"
+                             Text="在线"
+                             Foreground="{DynamicResource DeviceCenterStatusBrush}"
+                             Visibility="{Binding IsOnline, Converter={StaticResource BoolToVisibility}}" />
+                  <TextBlock Margin="0,1,0,0" FontSize="12" HorizontalAlignment="Center"
+                             Text="离线"
+                             Foreground="{DynamicResource TextTertiaryBrush}"
+                             Visibility="{Binding IsOnline, Converter={StaticResource InverseBoolToVisibility}}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <TextBlock Margin="0,10,0,0" Text="{Binding TargetDeviceText}"
                      Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" />
           <TextBlock Margin="0,2,0,0" Text="{Binding StatusMessage}"
                      Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
 
-          <!-- 没有目标设备：说清楚怎么让设备出现，而不是只留一个禁用的按钮 -->
-          <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="8" BorderThickness="1"
-                  Background="{DynamicResource IconBackgroundBrush}"
-                  BorderBrush="{DynamicResource CardBorderBrush}">
-            <Border.Style>
-              <Style TargetType="Border">
-                <Setter Property="Visibility" Value="Collapsed" />
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding SelectedDevice}" Value="{x:Null}">
-                    <Setter Property="Visibility" Value="Visible" />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </Border.Style>
-            <StackPanel Orientation="Horizontal">
-              <controls:SvgIcon Icon="midrop/midrop_exception_no_device" Width="16" Height="16"
-                                Margin="0,0,8,0" VerticalAlignment="Top" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
-                         Text="在小屏设备上打开小米互传后会自动出现在这里；请确认两台设备在同一网络，且对方已允许互联。" />
-            </StackPanel>
-          </Border>
+          <Button Content="选择文件发送" Margin="0,10,0,0" HorizontalAlignment="Left"
+                  Style="{StaticResource PrimaryButtonStyle}" Click="OnPickFilesClick"
+                  ToolTip="打开文件选择器，选中后立即发送" />
+
+          <!-- 拖拽入口没有按钮可点，这里把「能拖」写出来 -->
+          <TextBlock Margin="0,8,0,0" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                     Text="也可以把文件 / 图片从资源管理器直接拖到上面的虚线区域发送。" />
         </StackPanel>
       </Border>
 
@@ -124,7 +206,7 @@
         </StackPanel>
       </Border>
 
-      <!-- ============================================================ 进行中 / 本次会话的任务 -->
+      <!-- ============================================================ 传输任务（官方 DevicePage 卡片：文件图标 + 标题 + 6px 进度条） -->
       <Border Margin="0,12,0,0" Style="{StaticResource SolidCardStyle}" Padding="14,12">
         <StackPanel>
           <Grid>
@@ -139,43 +221,65 @@
           <ItemsControl ItemsSource="{Binding Transfers}" Margin="0,2,0,0">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Border Margin="0,8,0,0" Style="{StaticResource InnerCardStyle}" Padding="12,10">
-                  <StackPanel>
-                    <Grid>
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                      </Grid.ColumnDefinitions>
+                <Border Height="68" Margin="0,10,0,0" CornerRadius="8"
+                        Background="{DynamicResource CardFillBrush}">
+                  <Grid Margin="12,0,10,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="32" />
+                      <ColumnDefinition Width="10" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                      <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                        <TextBlock Text="{Binding TitleText}" Style="{StaticResource CardTitleTextStyle}" />
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                          <TextBlock Text="{Binding Direction}" Style="{StaticResource CaptionTextStyle}" />
-                          <TextBlock Text="{Binding StatusText}" Margin="6,0,0,0"
-                                     Style="{StaticResource CaptionTextStyle}" />
-                          <TextBlock Text="{Binding SizeText}" Margin="6,0,0,0"
-                                     Style="{StaticResource CaptionTextStyle}"
-                                     Visibility="{Binding SizeText, Converter={StaticResource NotEmptyToVisibility}}" />
-                        </StackPanel>
+                    <controls:SvgIcon Grid.Column="0" Width="32" Height="32" VerticalAlignment="Center"
+                                      Icon="midrop/drop_unknown" />
+
+                    <Grid Grid.Column="2" Margin="0,0,8,0">
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="20" />
+                        <RowDefinition Height="16" />
+                        <RowDefinition Height="6" />
+                      </Grid.RowDefinitions>
+
+                      <TextBlock Text="{Binding TitleText}" VerticalAlignment="Bottom" FontSize="14"
+                                 FontFamily="{StaticResource MiSansMedium}" TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource CardTextPrimaryBrush}" />
+
+                      <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="{Binding Direction}" FontSize="11"
+                                   Style="{StaticResource CaptionTextStyle}" />
+                        <TextBlock Text="{Binding StatusText}" Margin="6,0,0,0" FontSize="11"
+                                   Style="{StaticResource CaptionTextStyle}" />
+                        <TextBlock Text="{Binding SizeText}" Margin="6,0,0,0" FontSize="11"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   Visibility="{Binding SizeText, Converter={StaticResource NotEmptyToVisibility}}" />
                       </StackPanel>
 
-                      <!-- 取消的是「当前进行中的传输」（ViewModel 的 CancelCommand 语义） -->
-                      <Button Grid.Column="1" Content="取消" VerticalAlignment="Top"
-                              Style="{StaticResource RowActionButtonStyle}"
-                              Command="{Binding DataContext.CancelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                              Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}"
-                              ToolTip="取消当前进行中的传输" />
+                      <ProgressBar Grid.Row="2" Height="6" Margin="0,4,0,0" Maximum="100"
+                                   Value="{Binding Percent, Mode=OneWay}"
+                                   Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}" />
                     </Grid>
 
-                    <ProgressBar Margin="0,8,0,0" Height="4" Maximum="100"
-                                 Value="{Binding Percent, Mode=OneWay}" />
-
-                    <TextBlock Margin="0,6,0,0" Text="{Binding ErrorText}"
-                               Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
-                               Style="{StaticResource CaptionTextStyle}"
-                               Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
-                  </StackPanel>
+                    <!-- 取消的是「当前进行中的传输」：先弹官方同款确认浮窗，确认后才真正终止 -->
+                    <Button Grid.Column="3" Style="{StaticResource CancelGlyphButtonStyle}"
+                            VerticalAlignment="Center"
+                            Click="OnCancelTransferClick"
+                            Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}"
+                            ToolTip="取消当前进行中的传输" />
+                  </Grid>
                 </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- 失败原因跟在任务卡下面，不再挤在 68 高的行里 -->
+          <ItemsControl ItemsSource="{Binding Transfers}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Margin="44,4,8,0" Text="{Binding ErrorText}"
+                           Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                           Style="{StaticResource CaptionTextStyle}"
+                           Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>

@@ -107,7 +107,7 @@
               <TextBlock Text="{Binding DeviceCountText}" Margin="8,0,0,0" VerticalAlignment="Center"
                          Style="{StaticResource CaptionTextStyle}" />
             </StackPanel>
-            <TextBlock Text="点击设备进入设备互联" HorizontalAlignment="Right" VerticalAlignment="Center"
+            <TextBlock Text="点击设备查看设备详情" HorizontalAlignment="Right" VerticalAlignment="Center"
                        Style="{StaticResource CaptionTextStyle}" />
           </Grid>
 
@@ -129,6 +129,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Button Style="{StaticResource DeviceRowButtonStyle}" Click="OnDeviceRowClick"
+                          AutomationProperties.Name="{Binding DisplayName}"
                           ToolTip="{Binding DisplayName}">
                     <Grid>
                       <Grid.ColumnDefinitions>
@@ -171,8 +172,10 @@
         </Grid>
       </Border>
 
-      <!-- 右：三张能力卡（高度自适应，不跟着左侧面板一起拉长） -->
-      <StackPanel Grid.Column="1">
+      <!-- 右：四张能力卡（与控制中心首页的四项一致），放不下时可滚动 -->
+      <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+        <StackPanel>
         <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
           <Grid>
             <Grid.RowDefinitions>
@@ -263,7 +266,36 @@
             </Grid>
           </Grid>
         </Border>
+
+        <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Orientation="Horizontal">
+              <controls:SvgIcon Icon="btnicon/Clipboard_Normal" Width="20" Height="20"
+                                Margin="0,0,8,0" />
+              <TextBlock Text="跨设备剪贴板" Style="{StaticResource CardTitleTextStyle}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+
+            <!-- 状态由 code-behind 从剪贴板服务回读，不写死「已开启」 -->
+            <TextBlock x:Name="ClipboardStateText" Grid.Row="1" Margin="0,10,0,0" Text="未确认"
+                       Style="{StaticResource SecondaryTextStyle}" />
+
+            <Grid Grid.Row="2" Margin="0,12,0,0">
+              <Button Content="管理设置" HorizontalAlignment="Left"
+                      Style="{StaticResource BaseButtonStyle}" Click="OnOpenClipboardClick" />
+              <Button Content="更多 ›" HorizontalAlignment="Right" VerticalAlignment="Center"
+                      Style="{StaticResource LinkButtonStyle}" Click="OnOpenClipboardClick" />
+            </Grid>
+          </Grid>
+        </Border>
       </StackPanel>
+      </ScrollViewer>
     </Grid>
 
     <!-- ============================================================ 子页宿主 -->

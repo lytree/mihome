@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using MiHome.Desktop.Services;
 
@@ -72,4 +74,29 @@ public sealed partial class NotificationsPage : UserControl, IRefreshablePage
     private void OnMarkAllReadClick(object sender, RoutedEventArgs e) => Center.MarkAllRead();
 
     private void OnClearClick(object sender, RoutedEventArgs e) => Center.Clear();
+
+    private void OnMarkReadClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is NotificationEntry entry)
+        {
+            Center.MarkRead(entry);
+        }
+    }
+}
+
+/// <summary>通知分类 → <c>Assets/icons</c> 下的图标（官方通知卡片左上角的品类图）。</summary>
+public sealed class NotificationIconConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is string category
+            ? category switch
+            {
+                NotificationCategory.Transfer => "btnicon/midrop_normal",
+                NotificationCategory.Device => "btnicon/deviceCenterLogo",
+                _ => "btnicon/warning_blue",
+            }
+            : "btnicon/warning_blue";
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
 }

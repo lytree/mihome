@@ -46,8 +46,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 托盘与窗口图标：随产物复制到 Assets/，托盘用 ExtractIconEx 读取 -->
+    <!-- 托盘与窗口图标：随产物复制到 Assets/，托盘用 LoadImage 读文件；同时打进程序集，
+         标题栏的 pack://application:,,,/Assets/mihome.ico 才取得到（Content 不进资源流） -->
     <Content Include="Assets\mihome.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="Assets\mihome.ico" />
     <!-- 控制中心 SVG 图标：SharpVectors 按文件路径加载，随产物复制 -->
     <Content Include="Assets\icons\**\*.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 字体与背景：打进程序集，pack://application 直接取（与 XPM 一致，避免散落一堆 ttf） -->

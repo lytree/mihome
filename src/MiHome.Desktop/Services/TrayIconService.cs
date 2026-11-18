@@ -70,7 +70,6 @@ public sealed class TrayIconService : IDisposable
     private const int WmApp = 0x8000;
     private const int WmTrayCallback = WmApp + 1;
     private const int WmShowBalloon = WmApp + 2;
-    private const int WmNull = 0x0000;
     private const int WmClose = 0x0010;
 
     private const uint NinSelect = 0x0400;
@@ -96,16 +95,6 @@ public sealed class TrayIconService : IDisposable
     private const uint NiifInfo = 0x1;
     private const uint NiifError = 0x3;
 
-    private const uint MfString = 0x0;
-    private const uint MfGrayed = 0x1;
-    private const uint MfChecked = 0x8;
-    private const uint MfSeparator = 0x800;
-    private const uint TpmRightButton = 0x0002;
-    private const uint TpmReturnCmd = 0x0100;
-
-    /// <summary>菜单项命令 ID 的起点（避开系统保留的 0）。</summary>
-    private const int MenuIdBase = 100;
-
     private const int IdiApplication = 32512;
 
     private const uint ImageIcon = 1;
@@ -129,6 +118,7 @@ public sealed class TrayIconService : IDisposable
 
     private readonly Func<IReadOnlyList<TrayMenuEntry>> _menuBuilder;
     private readonly Action _openMain;
+    private readonly Action<IReadOnlyList<TrayMenuEntry>, int, int> _showMenu;
     private readonly DispatcherQueue? _uiQueue;
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new(false);
@@ -153,14 +143,17 @@ public sealed class TrayIconService : IDisposable
     /// <summary>创建托盘图标；失败时 <see cref="IsAvailable"/> 为 <c>false</c>，不影响主窗口。</summary>
     /// <param name="menuBuilder">右键菜单项提供者（弹出前调用，可读实时状态）。</param>
     /// <param name="openMain">左键单击 / 双击的动作。</param>
+    /// <param name="showMenu">右键菜单的显示动作（UI 线程执行，参数是菜单项与屏幕光标坐标）。</param>
     /// <param name="uiDispatcher">主窗口的 UI 线程队列：菜单项计算与动作执行都在它上面跑。</param>
     public TrayIconService(
         Func<IReadOnlyList<TrayMenuEntry>> menuBuilder,
         Action openMain,
+        Action<IReadOnlyList<TrayMenuEntry>, int, int> showMenu,
         DispatcherQueue? uiDispatcher = null)
     {
         _menuBuilder = menuBuilder;
         _openMain = openMain;
+        _showMenu = showMenu;
         _uiQueue = uiDispatcher;
         _wndProc = OnWndProc;
 
@@ -566,140 +559,20 @@ public sealed class TrayIconService : IDisposable
     }
 
     /// <summary>
-    /// 让托盘菜单的宿主窗口拿到前台。
-    /// <para>
-    /// **为什么需要**：<c>TrackPopupMenu</c> 的宿主窗口不是前台窗口时，菜单是「非激活」的——
-    /// 第一次点击只把菜单关掉（返回 0），不会选中菜单项。用户看到的就是「退出要点两次」。
-    /// </para>
-    /// <para>
-    /// 用户点托盘图标时前台属于资源管理器，我们没收到这次输入，单靠 <c>SetForegroundWindow</c>
-    /// 常被前台锁拒绝；临时 <c>AttachThreadInput</c> 到自己与前台线程，借它的输入状态把窗口推上前台，
-    /// 推完立即断开（共享输入队列不能常驻）。
-    /// </para>
+    /// 右键菜单：菜单项在 UI 线程现算（读的是窗口可见性等界面状态），
+    /// 再带着屏幕光标坐标回投到 UI 线程，由 WPF 的自绘菜单 <c>TrayMenuWindow</c> 弹出。
     /// </summary>
-    private void ActivateOwnerWindow()
-    {
-        if (_window == IntPtr.Zero || GetForegroundWindow() == _window)
-        {
-            return;
-        }
-
-        var foreground = GetForegroundWindow();
-        var foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
-        var ownThread = GetCurrentThreadId();
-        var attached = false;
-
-        if (foregroundThread != 0 && foregroundThread != ownThread)
-        {
-            attached = AttachThreadInput(ownThread, foregroundThread, true);
-        }
-
-        var activated = SetForegroundWindow(_window);
-
-        if (attached)
-        {
-            AttachThreadInput(ownThread, foregroundThread, false);
-        }
-
-        if (!activated || GetForegroundWindow() != _window)
-        {
-            AppLog.Warn("托盘菜单取不到前台：菜单可能处于非激活状态（第一次点击只会关掉菜单）");
-        }
-    }
-
     private void ShowMenu()
     {
-        // 退出过程中不再弹菜单：托盘线程一进 TrackPopupMenu 就出不来，
-        // 会让「点了退出但图标还在」的时间被拉长（上一版退出要等它 2 秒就是这个原因）。
+        // 退出过程中不再弹菜单
         if (_disposed)
         {
             return;
         }
 
-        var menu = CreatePopupMenu();
-        if (menu == IntPtr.Zero)
-        {
-            AppLog.Warn("创建托盘菜单失败");
-            return;
-        }
-
-        var actions = new Dictionary<int, Action>();
-        var labels = new Dictionary<int, string>();
-        try
-        {
-            var entries = BuildMenuEntries();
-            var id = MenuIdBase;
-
-            foreach (var entry in entries)
-            {
-                if (entry.IsSeparator)
-                {
-                    AppendMenuW(menu, MfSeparator, 0, null);
-                    continue;
-                }
-
-                if (string.IsNullOrEmpty(entry.Text))
-                {
-                    continue;
-                }
-
-                var flags = MfString;
-                if (!entry.IsEnabled)
-                {
-                    flags |= MfGrayed;
-                }
-
-                if (entry.IsChecked)
-                {
-                    flags |= MfChecked;
-                }
-
-                var command = id++;
-                AppendMenuW(menu, flags, command, entry.Text);
-                labels[command] = entry.Text;
-
-                if (entry.IsEnabled && entry.Invoke is not null)
-                {
-                    actions[command] = entry.Invoke;
-                }
-            }
-
-            GetCursorPos(out var cursor);
-            ActivateOwnerWindow();
-            var chosen = TrackPopupMenu(
-                menu,
-                TpmRightButton | TpmReturnCmd,
-                cursor.X,
-                cursor.Y,
-                0,
-                _window,
-                IntPtr.Zero);
-
-            // 菜单收起后给窗口补一条消息：否则菜单会「粘」在屏幕上
-            PostMessageW(_window, WmNull, IntPtr.Zero, IntPtr.Zero);
-
-            if (chosen == 0 && actions.Count > 0)
-            {
-                // 有可点项却回 0：菜单开着但没选中任何一项（点空白处关掉也会走到这里）。
-                // 若用户是「点了菜单项却没反应」，这条就是证据：菜单处于非激活状态时，
-                // 第一次点击只做激活、不选中。只在排障时关心，所以记 Info。
-                AppLog.Write("托盘菜单关闭但未选中任何项");
-            }
-
-            if (actions.TryGetValue(chosen, out var action))
-            {
-                AppLog.Write($"托盘菜单选择：{labels.GetValueOrDefault(chosen, chosen.ToString())}");
-                InvokeOnUi(action);
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("托盘菜单处理失败", ex);
-        }
-        finally
-        {
-            DestroyMenu(menu);
-        }
+        var entries = BuildMenuEntries();
+        GetCursorPos(out var cursor);
+        InvokeOnUi(() => _showMenu(entries, cursor.X, cursor.Y));
     }
 
     /// <summary>
@@ -918,35 +791,7 @@ public sealed class TrayIconService : IDisposable
     private static extern uint RegisterWindowMessageW(string message);
 
     [DllImport("user32.dll")]
-    private static extern IntPtr CreatePopupMenu();
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern bool AppendMenuW(IntPtr menu, uint flags, int id, string? text);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyMenu(IntPtr menu);
-
-    [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out Point point);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
-    [DllImport("kernel32.dll")]
-    private static extern uint GetCurrentThreadId();
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
-
-    [DllImport("user32.dll")]
-    private static extern int TrackPopupMenu(
-        IntPtr menu, uint flags, int x, int y, int reserved, IntPtr hWnd, IntPtr rect);
 
     [DllImport("user32.dll")]
     private static extern bool PostMessageW(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);

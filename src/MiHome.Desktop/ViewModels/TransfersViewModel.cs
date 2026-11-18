@@ -255,8 +255,13 @@ public sealed class TransfersViewModel : ObservableObject
 
     public bool HasHistory => History.Count > 0;
 
+    /// <summary>
+    /// 当前进行中的第一条任务（取消确认浮窗与 <see cref="CancelAsync"/> 认的都是这一条）。
+    /// </summary>
+    public TransferItem? ActiveTransfer => Transfers.FirstOrDefault(item => item.IsActive);
+
     /// <summary>有进行中的任务时「取消传输」才可用。</summary>
-    public bool HasActiveTransfers => Transfers.Any(item => item.IsActive);
+    public bool HasActiveTransfers => ActiveTransfer is not null;
 
     public string HistorySummaryText => History.Count == 0
         ? "暂无传输失败记录"
@@ -527,7 +532,7 @@ public sealed class TransfersViewModel : ObservableObject
             return;
         }
 
-        var item = Transfers.FirstOrDefault(t => t.IsActive);
+        var item = ActiveTransfer;
         if (item is null)
         {
             StatusMessage = "当前没有进行中的传输";

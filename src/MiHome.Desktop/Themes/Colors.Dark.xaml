@@ -90,6 +90,37 @@
   <SolidColorBrush x:Key="DeviceIconFillBrush" Color="#1F2A30" />
   <SolidColorBrush x:Key="DeviceCenterStatusBrush" Color="#6FA8FF" />
 
+  <SolidColorBrush x:Key="CircleDarkFillBrush" Color="#18FFFFFF" />
+  <SolidColorBrush x:Key="CircleHoverBrush" Color="#30FFFFFF" />
+  <LinearGradientBrush x:Key="CircleBorderBrush" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Offset="0.00" Color="#99FFFFFF" />
+    <GradientStop Offset="0.25" Color="#10FFFFFF" />
+    <GradientStop Offset="0.75" Color="#10FFFFFF" />
+    <GradientStop Offset="1.00" Color="#99FFFFFF" />
+  </LinearGradientBrush>
+
+  <SolidColorBrush x:Key="DeviceDetailToastBackgroundBrush" Color="#0FFFFFFF" />
+  <SolidColorBrush x:Key="DeviceDetailToastTextBrush" Color="#F2FFFFFF" />
+  <SolidColorBrush x:Key="DeviceDetailToastErrorBrush" Color="#FE6666" />
+
+  <SolidColorBrush x:Key="MiDropCancelDialogBackgroundBrush" Color="#FF2C313B" />
+  <SolidColorBrush x:Key="MiDropCancelDialogPrimaryTextBrush" Color="#F2FFFFFF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogTitleBrush" Color="#99FFFFFF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogSecondaryTextBrush" Color="#66FFFFFF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogCloseButtonBrush" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogCloseIconBrush" Color="#80FFFFFF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogSecondaryButtonBrush" Color="#14FFFFFF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogSecondaryButtonForegroundBrush" Color="#F2FFFFFF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogPrimaryButtonBrush" Color="#478FFF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogPrimaryButtonForegroundBrush" Color="#FFFFFF" />
+
+  <SolidColorBrush x:Key="TrayPopupBackgroundBrush" Color="#2C313B" />
+  <SolidColorBrush x:Key="TrayPopupTextPrimaryBrush" Color="#F2FFFFFF" />
+  <SolidColorBrush x:Key="TrayPopupTextSecondaryBrush" Color="#80FFFFFF" />
+  <SolidColorBrush x:Key="TrayPopupSeparatorBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="TrayPopupHoverBrush" Color="#3D3D3D" />
+  <SolidColorBrush x:Key="TrayPopupPressBrush" Color="#252525" />
+
   <SolidColorBrush x:Key="ToastBackgroundBrush" Color="#2B3038" />
   <SolidColorBrush x:Key="ToastTextBrush" Color="#E8E8E8" />
   <SolidColorBrush x:Key="ToastBorderBrush" Color="#26FFFFFF" />

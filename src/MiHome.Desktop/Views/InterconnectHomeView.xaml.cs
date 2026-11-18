@@ -170,7 +170,16 @@ public sealed partial class InterconnectHomeView : UserControl
         }
     }
 
-    private void OnDeviceTileClick(object sender, RoutedEventArgs e) => InterconnectHost.Open("devices");
+    private void OnDeviceTileClick(object sender, RoutedEventArgs e)
+    {
+        // 与电脑管家一致：点设备进设备详情，设备列表走「更多」。
+        if (sender is FrameworkElement { DataContext: MiHome.Interconnect.Client.InterconnectDevice device })
+        {
+            ViewModel.SelectedDevice = device;
+        }
+
+        InterconnectHost.Open("detail");
+    }
 
     private void OnMoreDevicesClick(object sender, RoutedEventArgs e) => InterconnectHost.Open("devices");
 

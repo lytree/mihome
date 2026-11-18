@@ -31,16 +31,16 @@
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Height="46" Margin="8,0,10,0">
+        <Grid Height="48" Margin="8,0,20,0">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Button x:Name="BackButton" Width="28" Height="28" Padding="0"
+            <Button x:Name="BackButton" Width="32" Height="32" Padding="0"
                     Style="{StaticResource IconButtonStyle}"
                     Visibility="Collapsed" Click="OnBackClick" ToolTip="返回">
-              <controls:SvgIcon Icon="btnicon/general-arrow-left" Width="16" Height="16" />
+              <controls:SvgIcon Icon="btnicon/general-arrow-left" Width="20" Height="20" />
             </Button>
-            <TextBlock x:Name="TitleText" Text="控制中心" Margin="2,0,0,0" VerticalAlignment="Center"
-                       FontFamily="{StaticResource MiSansMedium}" FontSize="14"
-                       Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}" />
+            <TextBlock x:Name="TitleText" Text="控制中心" Margin="6,0,0,0" VerticalAlignment="Center"
+                       FontFamily="{StaticResource MiSans}" FontSize="14"
+                       Foreground="{DynamicResource CardTextPrimaryBrush}" />
           </StackPanel>
 
           <Button HorizontalAlignment="Right" Content="主界面" Style="{StaticResource GhostButtonStyle}"

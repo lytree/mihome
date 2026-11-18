@@ -86,6 +86,15 @@ public sealed class DevicesViewModel : ObservableObject
 
     public bool HasFeatures => Features.Count > 0;
 
+    /// <summary>设备详情页是否出现「响铃查找」条（设备类型适用即出现，宿主未实现时灰显并说明）。</summary>
+    public bool ShowRingAction => Features.Any(feature => feature.Key == "ring");
+
+    /// <summary>设备详情页是否出现「妙享桌面」条（同样按设备类型，能力不足时灰显）。</summary>
+    public bool ShowDesktopAction => Features.Any(feature => feature.Key == "sharedDesktop");
+
+    /// <summary>设备详情页是否还有可展示的协同功能条，没有时给一句说明。</summary>
+    public bool ShowCollaborationActions => ShowRingAction || ShowDesktopAction;
+
     /// <summary>「对方开放了 N 项」；未选设备时给出提示。</summary>
     public string FeatureSummaryText => SelectedDevice is null
         ? "先选择一台设备"
@@ -371,6 +380,9 @@ public sealed class DevicesViewModel : ObservableObject
 
     /// <summary>响铃 / 停止响铃（XPM <c>deviceRing.*</c>）。</summary>
     public ICommand RingCommand { get; }
+
+    /// <summary>子页顶部浮层提示（失败反馈），由 <see cref="Views.DeviceDetailView"/> 订阅。</summary>
+    public event Action<string>? ToastRequested;
 
     /// <summary>页面卸载时解绑事件（页面每次导航都会新建）。</summary>
     public void Detach()
@@ -917,6 +929,9 @@ public sealed class DevicesViewModel : ObservableObject
 
         OnPropertyChanged(nameof(HasFeatures));
         OnPropertyChanged(nameof(FeatureSummaryText));
+        OnPropertyChanged(nameof(ShowRingAction));
+        OnPropertyChanged(nameof(ShowDesktopAction));
+        OnPropertyChanged(nameof(ShowCollaborationActions));
     }
 
     /// <summary>
@@ -1044,6 +1059,7 @@ public sealed class DevicesViewModel : ObservableObject
             if (!receipt.Accepted)
             {
                 StatusMessage = $"响铃未受理：{DescribeTransferReject(receipt.Reason)}";
+                ShowToast(StatusMessage);
                 return;
             }
 
@@ -1055,6 +1071,7 @@ public sealed class DevicesViewModel : ObservableObject
         catch (Exception ex) when (ex is InterconnectException or TimeoutException)
         {
             StatusMessage = $"响铃失败：{ex.Message}";
+            ShowToast(StatusMessage);
             AppLog.Error("响铃请求失败", ex);
         }
     }
@@ -1073,6 +1090,7 @@ public sealed class DevicesViewModel : ObservableObject
             StatusMessage = string.IsNullOrWhiteSpace(status.Error)
                 ? $"响铃失败：{device.DisplayName}"
                 : $"响铃失败：{status.Error}";
+            ShowToast(StatusMessage);
         }
     });
 
@@ -1138,4 +1156,13 @@ public sealed class DevicesViewModel : ObservableObject
     public void ReportError(Exception ex) => StatusMessage = ex.Message;
 
     private void ShowError(Exception ex) => StatusMessage = ex.Message;
+
+    /// <summary>弹一条子页顶部提示（与官方 SubViewPage toast 一致：空串不弹）。</summary>
+    private void ShowToast(string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            ToastRequested?.Invoke(text);
+        }
+    }
 }

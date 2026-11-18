@@ -130,11 +130,10 @@ public sealed partial class MainWindow : Window
         AddItem("ihome", "概览", "btnicon/deviceCenterLogo");
         AddItem("environment", "运行环境", "btnicon/xiaomi_pc_host_information");
 
-        AddSpacer();
-
-        AddItem("notifications", "通知", "btnicon/warning_blue", badge: true);
-        AddItem("logs", "日志", "midrop/drop_txt");
-        AddItem("settings", "设置", "btnicon/general-more");
+        // 通知 / 日志 / 设置按电脑管家外壳钉在导航底部，不再跟着上面的分组走
+        AddItem("notifications", "通知", "btnicon/warning_blue", badge: true, bottom: true);
+        AddItem("logs", "日志", "midrop/drop_txt", bottom: true);
+        AddItem("settings", "设置", "btnicon/general-more", bottom: true);
     }
 
     private void AddGroup(string title)
@@ -149,9 +148,7 @@ public sealed partial class MainWindow : Window
         });
     }
 
-    private void AddSpacer() => NavStack.Children.Add(new Border { Height = 1, Margin = new Thickness(12, 10, 12, 6) });
-
-    private void AddItem(string tag, string label, string icon, bool badge = false)
+    private void AddItem(string tag, string label, string icon, bool badge = false, bool bottom = false)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         content.Children.Add(new Controls.SvgIcon
@@ -203,7 +200,7 @@ public sealed partial class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(item, label);
 
         _navItems[tag] = item;
-        NavStack.Children.Add(item);
+        (bottom ? NavBottomStack : NavStack).Children.Add(item);
     }
 
     /// <summary>切到某个页面（导航项与托盘入口最终都落到这里）。</summary>

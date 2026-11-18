@@ -16,6 +16,7 @@ public sealed partial class ControlCenterWindow : Window
     private readonly Stack<string> _history = new();
     private bool _suppressHide;
     private IDisposable? _navigation;
+    private InterconnectHomeView? _home;
 
     /// <summary>创建控制中心浮层。</summary>
     public ControlCenterWindow()
@@ -57,7 +58,8 @@ public sealed partial class ControlCenterWindow : Window
         BackButton.Visibility = Visibility.Collapsed;
         TitleText.Text = "控制中心";
         AttachHost();
-        Host.Content = InterconnectViews.CreateOverview();
+        _home = (InterconnectHomeView)InterconnectViews.CreateOverview();
+        Host.Content = _home;
     }
 
     private void AttachHost()
@@ -68,10 +70,13 @@ public sealed partial class ControlCenterWindow : Window
         }
     }
 
-    /// <summary>切到子页（互传 / 妙享桌面 / 设备互联 / 剪贴板 / 运行环境）。</summary>
+    /// <summary>切到子页（互传 / 妙享桌面 / 设备互联 / 剪贴板 / 运行环境 / 设备详情）。</summary>
     private void OpenSub(string tag)
     {
-        var view = InterconnectViews.CreateSub(tag);
+        // 设备详情沿用首页的选中设备；首页 VM 在换页时会被摘掉订阅，这里给详情一份新 VM。
+        var view = tag == "detail" && _home is not null
+            ? InterconnectViews.CreateDetail(new ViewModels.DevicesViewModel(), _home.ViewModel.SelectedDevice)
+            : InterconnectViews.CreateSub(tag);
         if (view is null)
         {
             return;
@@ -86,6 +91,7 @@ public sealed partial class ControlCenterWindow : Window
             "devices" => "设备互联",
             "clipboard" => "跨设备剪贴板",
             "environment" => "运行环境",
+            "detail" => "设备详情",
             _ => "控制中心",
         };
 
@@ -103,7 +109,8 @@ public sealed partial class ControlCenterWindow : Window
         var title = _history.Pop();
         TitleText.Text = title;
         BackButton.Visibility = _history.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Host.Content = InterconnectViews.CreateOverview();
+        _home = (InterconnectHomeView)InterconnectViews.CreateOverview();
+        Host.Content = _home;
     }
 
     private void OnBackClick(object sender, RoutedEventArgs e) => GoHome();

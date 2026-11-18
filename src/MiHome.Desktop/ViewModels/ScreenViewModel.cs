@@ -96,6 +96,8 @@ public sealed class ScreenViewModel : ObservableObject
         {
             if (SetProperty(ref _selectedDevice, value))
             {
+                OnPropertyChanged(nameof(CanToggleDesktop));
+
                 // 换设备就重新拉一次最近应用（原生 getRecentApps 必须带 deviceId）。
                 // 列表刷新时会由 RefreshAsync 统一拉一次，避免重复往返。
                 if (!_suppressRecentAppsReload)
@@ -132,6 +134,9 @@ public sealed class ScreenViewModel : ObservableObject
         _ => DesktopStatus,
     };
 
+    /// <summary>设备详情页的妙享桌面条是否可点：目标设备支持且没有请求在跑。</summary>
+    public bool CanToggleDesktop => SelectedDevice is not null && !IsBusy;
+
     public string StatusMessage
     {
         get => _statusMessage;
@@ -141,7 +146,13 @@ public sealed class ScreenViewModel : ObservableObject
     public bool IsBusy
     {
         get => _isBusy;
-        private set => SetProperty(ref _isBusy, value);
+        private set
+        {
+            if (SetProperty(ref _isBusy, value))
+            {
+                OnPropertyChanged(nameof(CanToggleDesktop));
+            }
+        }
     }
 
     /// <summary>
@@ -162,6 +173,9 @@ public sealed class ScreenViewModel : ObservableObject
 
     /// <summary>提权清理拦截规则（需要 UAC），由用户显式点击触发。</summary>
     public ICommand RepairFirewallCommand { get; }
+
+    /// <summary>子页顶部浮层提示（打开 / 断开失败），由 <see cref="Views.DeviceDetailView"/> 订阅。</summary>
+    public event Action<string>? ToastRequested;
 
     public ICommand RefreshCommand { get; }
 
@@ -592,6 +606,7 @@ public sealed class ScreenViewModel : ObservableObject
         {
             DesktopStatus = "failed";
             StatusMessage = ex.Message;
+            ShowToast(StatusMessage);
             _hc.SharedDesktopRequested = false;
         }
         finally
@@ -612,6 +627,7 @@ public sealed class ScreenViewModel : ObservableObject
         {
             DesktopStatus = "failed";
             StatusMessage = $"{recentAppTitle} 已不可接续，打开共享桌面失败：{receipt.Reason ?? "原生未受理"}";
+            ShowToast(StatusMessage);
             AppLog.Write($"打开共享桌面失败：{device.DisplayName}（{device.Id}），reason={receipt.Reason ?? "-"}");
             return;
         }
@@ -650,6 +666,7 @@ public sealed class ScreenViewModel : ObservableObject
                 DesktopStatus = "failed";
                 _hc.SharedDesktopRequested = false;
                 StatusMessage = $"打开失败：{receipt.Reason ?? "原生未受理"}";
+                ShowToast(StatusMessage);
                 AppLog.Write($"打开共享桌面失败：{device.DisplayName}（{device.Id}），reason={receipt.Reason ?? "-"}");
                 break;
         }
@@ -706,11 +723,17 @@ public sealed class ScreenViewModel : ObservableObject
             _unsolicitedCloseSent = false;
             DesktopStatus = "closed";
             StatusMessage = receipt.Accepted ? "已断开共享桌面" : $"断开未受理：{receipt.Reason ?? "未知"}";
+            if (!receipt.Accepted)
+            {
+                ShowToast(StatusMessage);
+            }
+
             AppLog.Write("断开共享桌面");
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {
             StatusMessage = ex.Message;
+            ShowToast(StatusMessage);
         }
     }
 
@@ -990,6 +1013,7 @@ public sealed class ScreenViewModel : ObservableObject
         if (error.IsSessionConflict)
         {
             StatusMessage = "打开失败：电脑侧上一轮投屏会话还没释放（原生返回「本端业务忙」），正在重启互联服务…";
+            ShowToast(StatusMessage);
             AppLog.Write("共享桌面：判定为本端会话未释放（concurrent business conflict），自动重启原生宿主");
             _ = RestartHostForRetryAsync();
             return;
@@ -1000,6 +1024,7 @@ public sealed class ScreenViewModel : ObservableObject
             : error.IsRemoteSwitchOff
                 ? "打开失败：手机侧没有开启「妙享桌面」开关，请在手机「小米互联服务」里打开后重试"
                 : $"打开失败：{error.Message ?? error.Code}";
+        ShowToast(StatusMessage);
 
         _openStalled = true;
     }
@@ -1262,4 +1287,13 @@ public sealed class ScreenViewModel : ObservableObject
         => device.Capabilities.SharedDesktop || device.Capabilities.ScreenMirroring;
 
     private void ShowError(Exception ex) => StatusMessage = ex.Message;
+
+    /// <summary>弹一条子页顶部提示（与官方 SubViewPage toast 一致：空串不弹）。</summary>
+    private void ShowToast(string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            ToastRequested?.Invoke(text);
+        }
+    }
 }

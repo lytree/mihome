@@ -18,7 +18,7 @@
     </Style>
   </UserControl.Resources>
 
-  <Grid Margin="20,18,14,14">
+  <Grid Margin="24,18,24,18">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -160,17 +160,10 @@
     </Grid>
 
     <!-- ============================================================ 底部状态 -->
-    <Grid Grid.Row="3" Margin="0,8,8,0">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="Auto" />
-      </Grid.ColumnDefinitions>
-
-      <TextBlock Text="{Binding StatusText}" Style="{StaticResource CaptionTextStyle}"
-                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-      <TextBlock Grid.Column="1" Text="{Binding LogDirectoryText}" MaxWidth="420"
-                 Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis"
-                 VerticalAlignment="Center" ToolTip="{Binding LogDirectoryText}" />
-    </Grid>
+    <!-- 条数摘要已在筛选行右侧显示，这里只留日志文件路径，避免同一句话出现两次 -->
+    <TextBlock Grid.Row="3" Text="{Binding LogDirectoryText}" MaxWidth="560" Margin="0,8,0,0"
+               HorizontalAlignment="Right" Style="{StaticResource CaptionTextStyle}"
+               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+               ToolTip="{Binding LogDirectoryText}" />
   </Grid>
 </UserControl>

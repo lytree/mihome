@@ -61,11 +61,25 @@
         <Border Grid.Column="0" Margin="8,0,4,8" CornerRadius="14"
                 Background="{DynamicResource NavPanelBrush}"
                 BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="8,10">
-            <StackPanel x:Name="NavStack">
-              <!-- 导航项由 MainWindow.BuildNavigation() 按分组填充 -->
-            </StackPanel>
-          </ScrollViewer>
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="*" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Padding="8,10">
+              <StackPanel x:Name="NavStack">
+                <!-- 导航项由 MainWindow.BuildNavigation() 按分组填充 -->
+              </StackPanel>
+            </ScrollViewer>
+
+            <!-- 通知 / 日志 / 设置按电脑管家外壳钉在导航底部 -->
+            <Border Grid.Row="1" Padding="8,8,8,10" BorderThickness="0,1,0,0"
+                    BorderBrush="{DynamicResource CardBorderBrush}">
+              <StackPanel x:Name="NavBottomStack" />
+            </Border>
+          </Grid>
         </Border>
 
         <Border Grid.Column="1" Margin="4,0,8,8" CornerRadius="14"

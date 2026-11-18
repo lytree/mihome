@@ -10,13 +10,13 @@
     卡片、行分隔、开关与按钮全部复用 Themes/*.xaml 的样式，颜色只引 DynamicResource 键。
     桌面端只承载设备互联，设置项只剩外观、通知、托盘与启动、跨设备剪贴板与关于。
   -->
-  <ScrollViewer Style="{StaticResource PageScrollViewerStyle}" Padding="20,10,10,24">
-    <StackPanel MaxWidth="820" HorizontalAlignment="Stretch">
+  <ScrollViewer Style="{StaticResource PageScrollViewerStyle}" Padding="24,18,24,24">
+    <StackPanel>
 
-      <TextBlock Style="{StaticResource PageTitleTextStyle}" Text="设置" Margin="2,0,0,4" />
+      <TextBlock Style="{StaticResource PageTitleTextStyle}" Text="设置" Margin="0,0,0,4" />
 
       <!-- ============================================================ 外观 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="外观" Margin="2,16,0,8" />
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="外观" Margin="0,16,0,8" />
       <Border Style="{StaticResource CardStyle}">
         <StackPanel>
           <Grid>
@@ -60,7 +60,7 @@
       </Border>
 
       <!-- ============================================================ 通知 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="通知" Margin="2,20,0,8" />
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="通知" Margin="0,20,0,8" />
       <Border Style="{StaticResource CardStyle}">
         <StackPanel>
           <!-- 系统通知可用性按真实注册状态显示，不可用时给出原因而不是只把按钮置灰 -->
@@ -123,7 +123,7 @@
       </Border>
 
       <!-- ============================================================ 托盘与启动 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="托盘与启动" Margin="2,20,0,8" />
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="托盘与启动" Margin="0,20,0,8" />
       <Border Style="{StaticResource CardStyle}">
         <StackPanel>
           <Grid>
@@ -209,7 +209,7 @@
       </Border>
 
       <!-- ============================================================ 跨设备剪贴板 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="跨设备剪贴板" Margin="2,20,0,8" />
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="跨设备剪贴板" Margin="0,20,0,8" />
       <Border Style="{StaticResource CardStyle}">
         <StackPanel>
           <Grid>
@@ -263,7 +263,7 @@
       </Border>
 
       <!-- ============================================================ 关于 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="关于" Margin="2,20,0,8" />
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="关于" Margin="0,20,0,8" />
       <Border Style="{StaticResource CardStyle}">
         <StackPanel>
           <Grid>

@@ -4,24 +4,73 @@
              xmlns:controls="clr-namespace:MiHome.Desktop.Controls"
              xmlns:mvvm="clr-namespace:MiHome.Desktop.Mvvm"
              xmlns:views="clr-namespace:MiHome.Desktop.Views"
+             xmlns:componentModel="clr-namespace:System.ComponentModel;assembly=WindowsBase"
              Background="Transparent"
              UseLayoutRounding="True">
 
   <UserControl.Resources>
     <mvvm:BoolToVisibilityConverter x:Key="BoolToVisibility" />
     <mvvm:BoolToVisibilityConverter x:Key="InverseBoolToVisibility" Invert="True" />
-    <mvvm:InverseBoolConverter x:Key="InverseBool" />
     <mvvm:NotEmptyToVisibilityConverter x:Key="NotEmptyToVisibility" />
-    <views:DeviceCenterIconConverter x:Key="DeviceIcon" />
+    <views:DeviceProductIconConverter x:Key="DeviceProductIcon" />
+    <views:DeviceGroupNameConverter x:Key="DeviceGroupName" />
 
-    <!-- 行内动作：28×28 的透明图标按钮，控制中心窄宽度下也放得下三项 -->
-    <Style x:Key="RowActionButtonStyle" BasedOn="{StaticResource GhostButtonStyle}" TargetType="Button">
-      <Setter Property="Width" Value="28" />
+    <!-- 官方 DeviceCenterListPage：置顶的进「常用设备」，其余进「我的设备」，各带 12 号小节标题 -->
+    <CollectionViewSource x:Key="GroupedDevices">
+      <CollectionViewSource.SortDescriptions>
+        <componentModel:SortDescription PropertyName="Selected" Direction="Descending" />
+      </CollectionViewSource.SortDescriptions>
+      <CollectionViewSource.GroupDescriptions>
+        <PropertyGroupDescription PropertyName="Selected" Converter="{StaticResource DeviceGroupName}" />
+      </CollectionViewSource.GroupDescriptions>
+    </CollectionViewSource>
+
+    <!-- 官方 DeviceCenterListItemControl：282×67 玻璃卡行，置顶按钮只在悬停 / 已置顶时出现 -->
+    <Style x:Key="PinButtonStyle" TargetType="Button">
+      <Setter Property="MinWidth" Value="70" />
       <Setter Property="Height" Value="28" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontFamily" Value="{StaticResource MiSansMedium}" />
+      <Setter Property="Foreground" Value="#FFFFFFFF" />
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Visibility" Value="Collapsed" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="14" Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <!-- 鼠标进入整行才浮出，避免每行常驻一颗按钮 -->
+        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}"
+                     Value="True">
+          <Setter Property="Visibility" Value="Visible" />
+        </DataTrigger>
+        <!-- 已置顶：常驻显示、透明底强调字，且电脑管家没有取消置顶，按钮不再可点 -->
+        <DataTrigger Binding="{Binding Selected}" Value="True">
+          <Setter Property="Visibility" Value="Visible" />
+          <Setter Property="IsEnabled" Value="False" />
+          <Setter Property="Background" Value="Transparent" />
+          <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
     </Style>
   </UserControl.Resources>
 
@@ -32,18 +81,15 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- ============================================================ 页头 -->
+    <!-- ============================================================ 页头（官方子页不再重复标题，标题由外壳给） -->
     <Grid>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
 
-      <StackPanel VerticalAlignment="Center">
-        <TextBlock Text="设备互联" Style="{StaticResource PageTitleTextStyle}" />
-        <TextBlock Text="{Binding DeviceCountText}" Margin="0,4,0,0"
-                   Style="{StaticResource CaptionTextStyle}" />
-      </StackPanel>
+      <TextBlock Text="{Binding DeviceCountText}" VerticalAlignment="Center"
+                 Style="{StaticResource CaptionTextStyle}" />
 
       <Button Grid.Column="1" Content="刷新" VerticalAlignment="Center"
               Style="{StaticResource BaseButtonStyle}"
@@ -52,9 +98,10 @@
     </Grid>
 
     <!-- 状态行同时承担「未连接」的原因说明：文案就是 VM 收到的会话状态 / 失败原因 -->
-    <Border Grid.Row="1" Margin="0,12,0,0" Padding="10,8" CornerRadius="10" BorderThickness="1"
-            Background="{DynamicResource IconBackgroundBrush}"
-            BorderBrush="{DynamicResource CardBorderBrush}">
+    <Border Grid.Row="1" Margin="0,10,0,0" Padding="10,8" CornerRadius="10" BorderThickness="1"
+            MaxWidth="560" HorizontalAlignment="Stretch"
+            Background="{DynamicResource ControlCenterHomeStatusTipBackgroundBrush}"
+            BorderBrush="{DynamicResource ControlCenterHomeStatusTipBorderBrush}">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto" />
@@ -63,92 +110,121 @@
         <Ellipse Width="6" Height="6" Margin="0,0,8,0" VerticalAlignment="Center"
                  Fill="{DynamicResource AccentBrush}" />
         <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" FontSize="11" TextWrapping="Wrap"
-                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                   Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}" />
       </Grid>
     </Border>
 
-    <!-- ============================================================ 空态 -->
-    <StackPanel Grid.Row="2" Margin="2,24,2,0" VerticalAlignment="Top"
+    <!-- ============================================================ 空态（官方 PageStateControl 形态） -->
+    <StackPanel Grid.Row="2" Margin="0,55,0,0" HorizontalAlignment="Center" VerticalAlignment="Top"
                 Visibility="{Binding HasDevices, Converter={StaticResource InverseBoolToVisibility}}">
-      <controls:SvgIcon Icon="btnicon/EmptyState_Searching" Width="28" Height="28"
-                        HorizontalAlignment="Left" />
-      <TextBlock Text="未发现设备" Margin="0,10,0,0" Style="{StaticResource CardTitleTextStyle}" />
-      <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"
-                 Text="在小屏设备上打开小米互联服务后会出现。" />
-      <Button Content="刷新" Margin="0,10,0,0" HorizontalAlignment="Left"
-              Style="{StaticResource LinkButtonStyle}" Command="{Binding RefreshCommand}" />
+      <controls:SvgIcon Icon="btnicon/EmptyState_Searching" Width="82" Height="82"
+                        HorizontalAlignment="Center" />
+      <TextBlock Text="未发现设备" Margin="0,14,0,0" HorizontalAlignment="Center"
+                 Style="{StaticResource CardTitleTextStyle}" />
+      <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center" TextAlignment="Center"
+                 MaxWidth="240" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"
+                 Text="在小屏设备上打开小米互联服务后，设备会自动出现在这里。" />
+      <Button Content="刷新" Margin="0,12,0,0" HorizontalAlignment="Center" MinWidth="88"
+              Style="{StaticResource BaseButtonStyle}" Command="{Binding RefreshCommand}" />
     </StackPanel>
 
-    <!-- ============================================================ 设备列表 -->
-    <ListBox Grid.Row="2" Margin="0,12,0,0"
-             ItemsSource="{Binding Devices}"
-             SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
-             ScrollViewer.VerticalScrollBarVisibility="Auto"
-             Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibility}}">
-      <ListBox.ItemTemplate>
-        <DataTemplate>
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+    <!-- ============================================================ 设备卡片列表 -->
+    <ScrollViewer Grid.Row="2" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibility}}">
+      <ItemsControl ItemsSource="{Binding Source={StaticResource GroupedDevices}}"
+                    MaxWidth="420" HorizontalAlignment="Stretch">
+        <ItemsControl.GroupStyle>
+          <GroupStyle>
+            <GroupStyle.HeaderTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Name}" Margin="4,8,0,4" FontSize="12"
+                           FontFamily="{StaticResource MiSans}"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+              </DataTemplate>
+            </GroupStyle.HeaderTemplate>
+          </GroupStyle>
+        </ItemsControl.GroupStyle>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Height="67" Margin="0,6" CornerRadius="16" BorderThickness="1"
+                    Background="{DynamicResource CardFillBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    Cursor="Hand" ToolTip="{Binding DisplayName}"
+                    MouseLeftButtonUp="OnDeviceRowClick">
+              <!-- 官方的玻璃卡行都带一层极淡的投影（BlurRadius 40 / Opacity 0.06） -->
+              <Border.Effect>
+                <DropShadowEffect Color="#000000" ShadowDepth="0" BlurRadius="40" Opacity="0.06" />
+              </Border.Effect>
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter Property="Background" Value="{DynamicResource ControlCenterHomeDeviceIconHoverBrush}" />
+                    </Trigger>
+                    <!-- 置顶的那台（官方 Connected 位）：强调色描边 -->
+                    <DataTrigger Binding="{Binding Selected}" Value="True">
+                      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
 
-            <Border Width="32" Height="32" CornerRadius="8" VerticalAlignment="Center"
-                    Background="{DynamicResource IconBackgroundBrush}">
-              <controls:SvgIcon Width="18" Height="18"
-                                Icon="{Binding Type, Converter={StaticResource DeviceIcon}}" />
+              <Grid Margin="17,0,12,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="36" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Grid Width="36" Height="36" VerticalAlignment="Center">
+                  <Ellipse Fill="{DynamicResource ControlCenterHomeDeviceIconFillBrush}" />
+                  <controls:SvgIcon Width="28" Height="28" HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Icon="{Binding Type, Converter={StaticResource DeviceProductIcon}}" />
+                </Grid>
+
+                <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding DisplayName}" MaxWidth="150" FontSize="14"
+                             HorizontalAlignment="Left"
+                             FontFamily="{StaticResource MiSansMedium}"
+                             Foreground="{DynamicResource CardTextPrimaryBrush}"
+                             TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                  <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                    <TextBlock Text="在线" FontSize="12" Style="{StaticResource CaptionTextStyle}"
+                               Foreground="{DynamicResource DeviceCenterStatusBrush}"
+                               Visibility="{Binding IsOnline, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="离线" FontSize="12" Style="{StaticResource CaptionTextStyle}"
+                               Visibility="{Binding IsOnline, Converter={StaticResource InverseBoolToVisibility}}" />
+                    <TextBlock Text="{Binding BatteryLevel, StringFormat={}{0}%}" Margin="6,0,0,0"
+                               FontSize="12" Style="{StaticResource CaptionTextStyle}"
+                               Visibility="{Binding BatteryLevel, Converter={StaticResource NotEmptyToVisibility}}" />
+                    <TextBlock Text="充电中" Margin="6,0,0,0" FontSize="12"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Visibility="{Binding Charging, Converter={StaticResource BoolToVisibility}}" />
+                  </StackPanel>
+                </StackPanel>
+
+                <!-- 置顶：电脑管家只有 setDevicePinned，没有取消置顶 -->
+                <Button Grid.Column="2" Style="{StaticResource PinButtonStyle}"
+                        Click="OnPinClick" ToolTip="置顶为常用设备（电脑管家不提供取消置顶）">
+                  <TextBlock Text="置顶">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Selected}" Value="True">
+                            <Setter Property="Text" Value="已置顶" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                </Button>
+              </Grid>
             </Border>
-
-            <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
-              <TextBlock Text="{Binding DisplayName}" Style="{StaticResource CardTitleTextStyle}" />
-
-              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                <TextBlock Text="在线" Style="{StaticResource CaptionTextStyle}"
-                           Foreground="{DynamicResource SuccessBrush}"
-                           Visibility="{Binding IsOnline, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock Text="离线" Style="{StaticResource CaptionTextStyle}"
-                           Foreground="{DynamicResource TextTertiaryBrush}"
-                           Visibility="{Binding IsOnline, Converter={StaticResource InverseBoolToVisibility}}" />
-
-                <TextBlock Text="{Binding BatteryLevel, StringFormat={}{0}%}" Margin="6,0,0,0"
-                           Style="{StaticResource CaptionTextStyle}"
-                           Visibility="{Binding BatteryLevel, Converter={StaticResource NotEmptyToVisibility}}" />
-                <TextBlock Text="充电中" Margin="4,0,0,0"
-                           Style="{StaticResource CaptionTextStyle}"
-                           Visibility="{Binding Charging, Converter={StaticResource BoolToVisibility}}" />
-
-                <TextBlock Text="已置顶" Margin="6,0,0,0"
-                           Style="{StaticResource CaptionTextStyle}"
-                           Foreground="{DynamicResource AccentBrush}"
-                           Visibility="{Binding Selected, Converter={StaticResource BoolToVisibility}}" />
-              </StackPanel>
-            </StackPanel>
-
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-              <!-- 电脑管家后端没有按设备的连接 / 断开命令：禁用并说明改在哪里操作 -->
-              <Button Style="{StaticResource RowActionButtonStyle}" IsEnabled="False"
-                      ToolTip="小米电脑管家不提供按设备连接 / 断开；妙享桌面与互传会在需要时自行建立连接">
-                <controls:SvgIcon Icon="btnicon/deviceCenterLogo" Width="14" Height="14" />
-              </Button>
-
-              <Button Style="{StaticResource RowActionButtonStyle}" Margin="4,0,0,0"
-                      IsEnabled="{Binding IsOnline}"
-                      Click="OnRingClick"
-                      ToolTip="响铃查找（需要设备在线且对方开放响铃；再次点击停止响铃）">
-                <controls:SvgIcon Icon="btnicon/Ring" Width="14" Height="14" />
-              </Button>
-
-              <Button Style="{StaticResource RowActionButtonStyle}" Margin="4,0,0,0"
-                      IsEnabled="{Binding Selected, Converter={StaticResource InverseBool}}"
-                      Click="OnPinClick"
-                      ToolTip="置顶为当前常用设备（电脑管家只提供置顶，没有取消置顶）">
-                <controls:SvgIcon Icon="btnicon/checkmark" Width="14" Height="14" />
-              </Button>
-            </StackPanel>
-          </Grid>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
   </Grid>
 </UserControl>

@@ -98,6 +98,41 @@
   <SolidColorBrush x:Key="DeviceIconFillBrush" Color="#F0F2F2" />
   <SolidColorBrush x:Key="DeviceCenterStatusBrush" Color="#3482FF" />
 
+  <!-- 功能宫格的圆形底板（官方 SingleFuncButton：52 圆 + 1.5 渐变描边） -->
+  <SolidColorBrush x:Key="CircleDarkFillBrush" Color="#B3FFFFFF" />
+  <SolidColorBrush x:Key="CircleHoverBrush" Color="#18000000" />
+  <LinearGradientBrush x:Key="CircleBorderBrush" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Offset="0.00" Color="#99FFFFFF" />
+    <GradientStop Offset="0.25" Color="#10FFFFFF" />
+    <GradientStop Offset="0.75" Color="#10FFFFFF" />
+    <GradientStop Offset="1.00" Color="#99FFFFFF" />
+  </LinearGradientBrush>
+
+  <!-- 子页顶部浮层提示（官方 SubViewPage toast） -->
+  <SolidColorBrush x:Key="DeviceDetailToastBackgroundBrush" Color="#F2F7FF" />
+  <SolidColorBrush x:Key="DeviceDetailToastTextBrush" Color="#CC1D2129" />
+  <SolidColorBrush x:Key="DeviceDetailToastErrorBrush" Color="#FE3333" />
+
+  <!-- 互传取消确认浮窗（官方 MiDropCancelTransferDialog） -->
+  <SolidColorBrush x:Key="MiDropCancelDialogBackgroundBrush" Color="#F2F7FF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogPrimaryTextBrush" Color="#CC000000" />
+  <SolidColorBrush x:Key="MiDropCancelDialogTitleBrush" Color="#99000000" />
+  <SolidColorBrush x:Key="MiDropCancelDialogSecondaryTextBrush" Color="#66000000" />
+  <SolidColorBrush x:Key="MiDropCancelDialogCloseButtonBrush" Color="#0F000000" />
+  <SolidColorBrush x:Key="MiDropCancelDialogCloseIconBrush" Color="#66000000" />
+  <SolidColorBrush x:Key="MiDropCancelDialogSecondaryButtonBrush" Color="#0A000000" />
+  <SolidColorBrush x:Key="MiDropCancelDialogSecondaryButtonForegroundBrush" Color="#CC000000" />
+  <SolidColorBrush x:Key="MiDropCancelDialogPrimaryButtonBrush" Color="#3482FF" />
+  <SolidColorBrush x:Key="MiDropCancelDialogPrimaryButtonForegroundBrush" Color="#FFFFFF" />
+
+  <!-- 托盘右键菜单（官方 TrayPopupWindow） -->
+  <SolidColorBrush x:Key="TrayPopupBackgroundBrush" Color="#F7FBFE" />
+  <SolidColorBrush x:Key="TrayPopupTextPrimaryBrush" Color="#1D2129" />
+  <SolidColorBrush x:Key="TrayPopupTextSecondaryBrush" Color="#8691A7" />
+  <SolidColorBrush x:Key="TrayPopupSeparatorBrush" Color="#DDDDDD" />
+  <SolidColorBrush x:Key="TrayPopupHoverBrush" Color="#F0F0F0" />
+  <SolidColorBrush x:Key="TrayPopupPressBrush" Color="#F7F7F7" />
+
   <!-- 提示条 -->
   <SolidColorBrush x:Key="ToastBackgroundBrush" Color="#F2F7FF" />
   <SolidColorBrush x:Key="ToastTextBrush" Color="#CC1D2129" />

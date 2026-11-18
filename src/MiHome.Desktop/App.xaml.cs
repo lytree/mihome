@@ -142,7 +142,7 @@ public partial class App : Application
         AppLog.Write("主窗口已激活");
 
         // 托盘跑在自己的 STA 线程上；菜单项与动作都回投到 UI 线程
-        _tray = new TrayIconService(BuildTrayMenu, ShowMainWindow, Ui);
+        _tray = new TrayIconService(BuildTrayMenu, ShowMainWindow, ShowTrayMenu, Ui);
         AppLog.Write($"托盘可用={_tray.IsAvailable}");
         AppServices.Notifications.Fallback = (title, body, isError) => _tray?.ShowBalloon(title, body, isError);
 
@@ -249,6 +249,10 @@ public partial class App : Application
         ShowMainWindow();
         SelectNav(tag);
     }
+
+    /// <summary>托盘右键菜单：自绘浮层（官方 TrayPopupWindow 形态），按屏幕光标坐标贴边弹出。</summary>
+    private static void ShowTrayMenu(IReadOnlyList<TrayMenuEntry> entries, int x, int y)
+        => Views.TrayMenuWindow.ShowMenu(entries, x, y);
 
     /// <summary>托盘右键菜单：按当前可见性与剪贴板开关现算。</summary>
     private IReadOnlyList<TrayMenuEntry> BuildTrayMenu()
