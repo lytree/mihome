@@ -10,8 +10,9 @@ namespace MiHome.Desktop.Views;
 /// 开关与回读走 <see cref="ClipboardSyncService"/>（写入 → 原生回读 → 落盘），
 /// 内容同步本身由小米电脑管家负责；托盘入口只有回读状态，没有可写入的原生接口，
 /// 因此这里只展示。全局快捷键的注册入口在 <c>App.ApplyClipboardHotkey</c>。
+/// 既是控制中心的子页，也是主窗口的独立导航页（<see cref="IRefreshablePage"/>）。
 /// </remarks>
-public sealed partial class ClipboardView : UserControl
+public sealed partial class ClipboardView : UserControl, IRefreshablePage
 {
     private readonly ClipboardSyncService _clipboard = AppServices.Clipboard;
 
@@ -30,6 +31,15 @@ public sealed partial class ClipboardView : UserControl
 
     /// <summary>互联设置 ViewModel（剪贴板分区）。</summary>
     public InterconnectSettingsViewModel ViewModel { get; }
+
+    /// <inheritdoc />
+    public string PageTag => "clipboard";
+
+    /// <inheritdoc />
+    public void Refresh() => _ = RefreshAsync();
+
+    /// <inheritdoc />
+    public void Detach() => ViewModel.Detach();
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {

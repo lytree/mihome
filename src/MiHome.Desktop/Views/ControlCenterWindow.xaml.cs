@@ -28,11 +28,24 @@ public sealed partial class ControlCenterWindow : Window
             _navigation?.Dispose();
             _navigation = null;
         };
+
+        // 浮层只是隐藏不是关闭：隐藏时必须把 InterconnectHost 注册摘掉，
+        // 否则它会一直压在栈顶，主窗口里的 Open 全部被转发进看不见的浮层。
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is false)
+            {
+                _navigation?.Dispose();
+                _navigation = null;
+            }
+        };
     }
 
     /// <summary>贴托盘图标弹出：主屏右下角、任务栏之上；已经显示时只切回前台。</summary>
     public void ShowNearTray()
     {
+        AttachHost();
+
         var area = SystemParameters.WorkArea;
         Left = area.Right - Width - 12;
         Top = area.Bottom - Height - 12;

@@ -14,10 +14,11 @@ namespace MiHome.Desktop.Views;
 /// </summary>
 /// <remarks>
 /// 与官方一致：点设备进的是这一页，而不是「设备互联」设备列表；
-/// 顶部的 46×46 圆点是官方控制中心 DevicePanel 的形态，用来就地切换设备
-/// （切换直接写回同一台 <see cref="DevicesViewModel"/>，概览右侧卡片会一起跟过去）。
+/// 顶部的 46×46 圆点是官方控制中心 DevicePanel 的形态，用来就地切换设备。
+/// 既是控制中心的子页，也是主窗口的独立导航页（<see cref="IRefreshablePage"/>）：
+/// 主窗口每次导航都新建实例，VM 也随页面新建、离开时摘订。
 /// </remarks>
-public sealed partial class DeviceDetailView : UserControl
+public sealed partial class DeviceDetailView : UserControl, IRefreshablePage
 {
     private readonly Action<string>? _navigate;
 
@@ -27,12 +28,12 @@ public sealed partial class DeviceDetailView : UserControl
     /// <summary>用宿主的设备 VM 建详情页（概览页与控制中心共用同一套形态）。</summary>
     /// <param name="viewModel">设备 VM。</param>
     /// <param name="preferred">
-    /// 控制中心每次都会重建首页 VM：把点中的那台先带上，页面加载后按 id 补一次刷新。
-    /// 概览页传 <c>null</c>，直接沿用已有选中。
+    /// 主窗口按导航重建详情页：把概览 / 设备列表点中的那台带上，页面加载后按 id 补一次刷新。
+    /// 控制中心传点中的设备；概览页传 <c>null</c>，直接沿用已有选中。
     /// </param>
     /// <param name="navigate">
-    /// 打开其它互联子页的动作。概览页传自己的页内切换（控制中心浮层是隐藏不是关闭，
-    /// 交给 <see cref="InterconnectHost"/> 转发会把子页开进看不见的窗口）；控制中心传 <c>null</c>，走全局宿主。
+    /// 打开其它互联子页的动作。主窗口传 <see cref="App.NavigateMain"/>（直接切左侧导航）；
+    /// 控制中心传 <c>null</c>，走 <see cref="InterconnectHost"/> 全局宿主回到浮层内切换。
     /// </param>
     public DeviceDetailView(DevicesViewModel viewModel, InterconnectDevice? preferred = null,
         Action<string>? navigate = null)
@@ -58,10 +59,29 @@ public sealed partial class DeviceDetailView : UserControl
     /// <summary>宿主页面的设备 VM。</summary>
     public DevicesViewModel ViewModel { get; }
 
+    /// <inheritdoc />
+    public string PageTag => "detail";
+
+    /// <inheritdoc />
+    public void Refresh()
+    {
+        _ = ViewModel.RefreshAsync();
+        _ = ViewModel.Screen.RefreshAsync();
+    }
+
+    /// <inheritdoc />
+    public void Detach()
+    {
+        ViewModel.Detach();
+        ViewModel.Screen.Detach();
+        ViewModel.Transfers.Detach();
+    }
+
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         ViewModel.ToastRequested -= OnToastRequested;
         ViewModel.Screen.ToastRequested -= OnToastRequested;
+        Detach();
         _toastTimer.Stop();
     }
 

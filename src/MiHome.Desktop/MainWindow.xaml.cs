@@ -16,7 +16,8 @@ namespace MiHome.Desktop;
 /// 布局照小米电脑管家的桌面壳做：1160×756、默认居中、左导航固定 216 宽、
 /// 卡片圆角 16、强调色 #3482FF。窗口外框自绘（<see cref="WindowChrome"/> 只保留系统的拖动 /
 /// 吸附 / 改大小），最大化时去掉圆角与描边贴合屏幕。
-/// 导航只保留设备互联（概览 / 运行环境）与通知 / 日志 / 设置；米家设备控制已移出桌面端。
+/// 导航为设备互联组（概览 / 小米互传 / 妙享桌面 / 设备互联 / 跨设备剪贴板 / 运行环境）
+/// 与底部固定的通知 / 日志 / 设置；米家设备控制已移出桌面端。
 /// </remarks>
 public sealed partial class MainWindow : Window
 {
@@ -51,6 +52,20 @@ public sealed partial class MainWindow : Window
         BuildNavigation();
 
         App.Current.NotificationCenter.Changed += OnNotificationsChanged;
+
+        // 本窗口是互联子页的常驻宿主：控制中心浮层 / 设备详情页的 Open 转发到这里时
+        // 就是切左侧导航；窗口收进托盘时先恢复再切，避免子页开进看不见的窗口。
+        InterconnectHost.Attach(
+            tag =>
+            {
+                if (!IsVisibleToUser)
+                {
+                    RestoreFromTray();
+                }
+
+                Navigate(tag);
+            },
+            () => Navigate("ihome"));
 
         StateChanged += OnStateChanged;
         SizeChanged += OnSizeChanged;
@@ -128,6 +143,10 @@ public sealed partial class MainWindow : Window
     {
         AddGroup("设备互联");
         AddItem("ihome", "概览", "btnicon/deviceCenterLogo");
+        AddItem("transfers", "小米互传", "btnicon/midrop_normal");
+        AddItem("screen", "妙享桌面", "btnicon/SmartShareDesktop_Normal");
+        AddItem("devices", "设备互联", "btnicon/deviceCenterLogo");
+        AddItem("clipboard", "跨设备剪贴板", "btnicon/Clipboard_Normal");
         AddItem("environment", "运行环境", "btnicon/xiaomi_pc_host_information");
 
         // 通知 / 日志 / 设置按电脑管家外壳钉在导航底部，不再跟着上面的分组走
@@ -206,11 +225,13 @@ public sealed partial class MainWindow : Window
     /// <summary>切到某个页面（导航项与托盘入口最终都落到这里）。</summary>
     private void ShowPage(string tag)
     {
-        // 旧的深链（互传 / 妙享桌面 / 剪贴板 / 设备）都落到概览，控制中心负责细分页。
+        // 旧深链别名归一到现在的导航 Tag（互传 / 妙享桌面 / 设备互联 / 剪贴板都已是独立导航项）
         var normalized = tag switch
         {
-            "screen" or "iscreen" or "transfers" or "itransfers" or "devices" or "idevices" or "connect"
-            or "iconnect" or "keyboard" or "clipboard" or "ikeyboard" => "ihome",
+            "iscreen" => "screen",
+            "itransfers" => "transfers",
+            "idevices" or "connect" or "iconnect" => "devices",
+            "keyboard" or "ikeyboard" => "clipboard",
             _ => tag,
         };
 

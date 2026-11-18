@@ -10,8 +10,9 @@ namespace MiHome.Desktop.Views;
 /// 目标设备、进度、待确认请求全部来自 <see cref="TransfersViewModel"/>；
 /// 本类只负责取文件路径、把路径交给 ViewModel，以及在卸载时摘掉订阅并停掉轮询。
 /// 拖拽与选择器共用 <c>TransferDropPolicy</c> 的同一套判定，这里不做第二份校验。
+/// 既是控制中心的子页，也是主窗口的独立导航页（<see cref="IRefreshablePage"/>）。
 /// </remarks>
-public sealed partial class TransfersView : UserControl
+public sealed partial class TransfersView : UserControl, IRefreshablePage
 {
     /// <summary>创建互传页。</summary>
     public TransfersView()
@@ -26,6 +27,15 @@ public sealed partial class TransfersView : UserControl
 
     /// <summary>互传 ViewModel。</summary>
     public TransfersViewModel ViewModel { get; }
+
+    /// <inheritdoc />
+    public string PageTag => "transfers";
+
+    /// <inheritdoc />
+    public void Refresh() => _ = ViewModel.RefreshAsync();
+
+    /// <inheritdoc />
+    public void Detach() => ViewModel.Detach();
 
     private void OnLoaded(object sender, RoutedEventArgs e) => _ = ViewModel.RefreshAsync();
 

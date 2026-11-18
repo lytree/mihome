@@ -8,8 +8,9 @@ namespace MiHome.Desktop.Views;
 /// <remarks>
 /// 设备、状态、控制栏设置与最近应用全部来自 <see cref="ScreenViewModel"/>；
 /// 本类只做首次刷新、最近应用图标的按需解码与卸载时的摘订。
+/// 既是控制中心的子页，也是主窗口的独立导航页（<see cref="IRefreshablePage"/>）。
 /// </remarks>
-public sealed partial class ScreenView : UserControl
+public sealed partial class ScreenView : UserControl, IRefreshablePage
 {
     /// <summary>创建妙享桌面页。</summary>
     public ScreenView()
@@ -25,6 +26,15 @@ public sealed partial class ScreenView : UserControl
 
     /// <summary>妙享桌面 ViewModel。</summary>
     public ScreenViewModel ViewModel { get; }
+
+    /// <inheritdoc />
+    public string PageTag => "screen";
+
+    /// <inheritdoc />
+    public void Refresh() => _ = ViewModel.RefreshAsync();
+
+    /// <inheritdoc />
+    public void Detach() => ViewModel.Detach();
 
     private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Detach();
 

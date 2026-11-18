@@ -1,18 +1,27 @@
+using MiHome.Interconnect.Client;
+
 namespace MiHome.Desktop.Views;
 
 /// <summary>
-/// 互联视图的宿主导航：控制中心浮层与主窗口概览页各自注册一次，
+/// 互联视图的宿主导航：控制中心浮层与主窗口各自注册一次，
 /// 内部视图统一通过这里打开子页 / 返回，不必互相持有窗口引用。
 /// </summary>
 /// <remarks>
-/// 注册按栈管理：主窗口概览页常驻，控制中心浮层临时压在上面；
-/// 浮层关掉后自动回落到概览页注册的动作，不会出现「没人接 Open」的空窗。
+/// 注册按栈管理：主窗口在构造时注册常驻宿主（子页 = 主窗口左侧导航项），
+/// 控制中心浮层显示时临时压在上面、隐藏时注销；
+/// 浮层关掉后自动回落到主窗口的导航，不会出现「没人接 Open」的空窗。
 /// </remarks>
 public static class InterconnectHost
 {
     private sealed record Entry(Action<string> Open, Action Back);
 
     private static readonly List<Entry> Entries = [];
+
+    /// <summary>
+    /// 待进详情页的设备：概览页 / 设备列表点中后写入，主窗口按导航重建详情页时读取。
+    /// 控制中心浮层不走这里（它直接把选中设备传给详情页构造）。
+    /// </summary>
+    public static InterconnectDevice? PendingDetailDevice { get; set; }
 
     /// <summary>注册导航动作；返回值 Dispose 时注销（页面 Loaded/Unloaded 成对调用）。</summary>
     public static IDisposable Attach(Action<string> open, Action back)
