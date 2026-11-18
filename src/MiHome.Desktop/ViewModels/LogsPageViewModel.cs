@@ -5,7 +5,6 @@ using System.Text.RegularExpressions;
 using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
-using Microsoft.UI.Xaml;
 
 namespace MiHome.Desktop.ViewModels;
 

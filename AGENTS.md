@@ -128,27 +128,36 @@
 
 ## 3. 其他硬约束（改动时会踩到）
 
-- **无 WebView**：界面只用 WinUI 3 原生控件，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
+- **界面栈是 WPF，不是 WinUI 3**（2026-11-18 整体替换）：`MiHome.Desktop` 用 `net10.0-windows10.0.19041.0`
+  + `UseWPF=true`，不再引用 WindowsAppSDK；`Windows.*`（Toast、Storage.Pickers）由 TFM 的 Windows SDK 投影提供。
+  布局与视觉以反编译的小米电脑管家 WPF 壳为准：**主窗口 1160×756 左导航壳 + 托盘控制中心浮层 328×568**
+  （四层亚克力叠加、MiSans、强调色 `#3482FF`、卡片圆角 16）。壳里与互联无关的功能项不实现。
+  反编译资料原先放在 `artifacts/decompile/xpm-project` 与旧视图副本 `artifacts/port-reference`，
+  两者都在 `artifacts/` 下（会被 `Clean` 清掉）；需要时按 `_re/` 的流程重新反编译，不要依赖它们长期存在。
+- **无 WebView**：界面只用 WPF 原生控件，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
   上游 Electron 侧只接协议层，不搬它的网页界面。
 - **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，
   而 `MiHome.Desktop`（设备控制 + 设备互联的单一界面）是 `net10.0-windows`，**不进 sln**。
 - **没有原生服务就不能跑**：找不到原生宿主时**不回退进程内 Mock**，界面保持未连接并显示原因。
   不提供演示数据与手动 Mock 开关，也不保留 `--demo` / 内置示例家庭。
 - **控件边框一律自绘，不用系统默认**：按钮 / 输入框 / 下拉框 / 勾选 / 开关 / 滑块 / 列表项 /
-  卡片 / 浮层的描边与填充全部由 `src/MiHome.Desktop/Themes/ControlBorders.xaml` 接管
-  （1px 平描边、控件圆角 6、浮层 8，聚焦是整圈强调色而非下划线）。页面 XAML 里不要再写
-  `CardStrokeColorDefaultBrush`、`ButtonBorderBrush` 这类系统边框画刷，卡片走 `ShellCardStyle` /
-  `CardBorderStyle`；新增控件族时改 `tools/gen-control-borders.py` 的 `FAMILIES` 后重新生成
-  （`uv run python tools/gen-control-borders.py`），不要手改那份字典。
-- **窗口外框也自绘，不再用系统标题栏**：`MainWindow` 走 `Services/WindowChrome.cs`
-  —— `WM_NCCALCSIZE` 吃掉系统标题栏与边框，`InputNonClientPointerSource` 把标题栏和四边声明成
-  非客户区（WinUI 的内容岛会吃掉 WM_NCHITTEST，光在子类过程里返回 HT* 不生效），拖动 / 双击
-  最大化 / 贴边吸附 / 右键系统菜单 / 四边改大小都交给系统。外观在 `Views/MainWindow.xaml`
-  （1px 外框 + 圆角 8）+ `Controls/WindowCaptionBar.xaml`（最小化左侧是米家登录状态胶囊，
-  再往右三枚窗口按钮，关闭悬停走系统红）。标题栏右侧整块是 `ButtonPanel`，命中测试整块排除在
-  拖动区之外，所以新加的按钮放进去就能点、不必再改 `WindowChrome`。
+  卡片 / 浮层的描边与填充全部由 `src/MiHome.Desktop/Themes/Controls.xaml` 接管
+  （1px 平描边、控件圆角 6、卡片圆角 16，聚焦是整圈强调色而非下划线）。页面 XAML 里不要再写
+  系统默认边框，卡片走 `CardStyle` / `SolidCardStyle` / `InnerCardStyle`；颜色只引 `Themes/Colors.*.xaml`
+  里的键（`ThemesService` 整套替换色板切深浅色），不要写死颜色。
+- **字体与图标来自小米电脑管家安装目录**（2026-11-18 提取复用）：`Assets/font/misans-*.ttf` 以 Resource
+  打进程序集（`MiSans` / `MiSansMedium` / `MiSansDemiBold` 三个 FontFamily 资源），
+  `Assets/icons/**/*.svg` 以 Content 随产物复制，由 `Controls/SvgIcon`（SharpVectors）按
+  `Icon="btnicon/xxx"` 加载；`btnicon` 有 `Light` / `Dark` 两套，深色主题自动换白色变体。
+  SVG 里 `width="auto"` / `height="auto"` SharpVectors 解析不了，提取时已剔除，新增图标要照做。
+- **窗口外框也自绘，不再用系统标题栏**：`MainWindow.xaml` 用 `WindowStyle=None` + WPF 的
+  `System.Windows.Shell.WindowChrome`（`CaptionHeight=0`、`ResizeBorderThickness=6`、`CornerRadius=8`），
+  系统的拖动 / 双击最大化 / 贴边吸附 / 四边改大小都由 WindowChrome 交给系统；标题栏拖动与双击在
+  `MainWindow.OnTitleBarMouseDown` 里处理。外观是 1px 外框 + 圆角 8，最大化时去掉圆角与描边；
+  标题栏左侧是米家登录状态胶囊，右侧 `ButtonPanel` 里是三枚窗口按钮 —— 新按钮放进去就能点。
 - **窗口默认居中打开**：落位一律走 `Services/WindowPlacement.cs`（按显示器工作区居中），
-  不要依赖系统给的默认位置，也不要再加独立浮层窗口。
+  不要依赖系统给的默认位置。独立浮层只保留托盘控制中心（`Views/ControlCenterWindow.xaml`，328×568），
+  不要再加别的独立浮层窗口。
 - **设备互联只有一个后端：小米电脑管家（XPM）**（2026-11-16 按用户决策调整为单后端）。
   > **2026-11-16 移除 HyperConnect 原生后端**：`MiPcContinuity.exe` 宿主、随包 `runtime/native-interconnect`、
   > HC JSON-RPC 服务端 / 帧编解码 / 命名管道传输、MiService 账号桥、入站防火墙放行与 HC 专属设置页

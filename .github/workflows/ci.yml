@@ -89,10 +89,10 @@ jobs:
           PY
 
   desktop:
-    # 桌面端（WinUI 3，设备控制 + 设备互联合并后的单一应用）只跑 Windows：
-    # net10.0-windows + XAML 编译器在 Linux 上没有，所以它不进 MiHome.sln，
-    # 单独在这里构建（SDK 10 才能解析 WinAppSDK 2.6 的构建资产）
-    name: 桌面端构建（windows / WinUI 3）
+    # 桌面端（WPF，设备控制 + 设备互联合并后的单一应用）只跑 Windows：
+    # net10.0-windows + WPF 的 XAML 编译器在 Linux 上没有，所以它不进 MiHome.sln，
+    # 单独在这里构建（2026-11-18 由 WinUI 3 换成 WPF，不再依赖 WinAppSDK 构建资产）
+    name: 桌面端构建（windows / WPF）
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -159,7 +159,7 @@ jobs:
             *local*) echo "::error::运行包退回了 local 版本，说明版本注入没走到发布参数"; exit 1 ;;
           esac
           [[ -f "${dir}mihome-desktop.exe" ]] || { echo "::error::运行包缺启动器"; exit 1; }
-          [[ -f "${dir}App.xbf" ]] || { echo "::error::运行包缺 WinUI 资源 App.xbf"; exit 1; }
+          [[ -f "${dir}Assets/icons/btnicon/general-more.svg" ]] || { echo "::error::运行包缺控制中心图标 Assets/icons"; exit 1; }
           zips=(artifacts/publish/windows/*.zip)
           if [[ ${#zips[@]} -ne 0 ]]; then
             echo "::error::发布脚本不该再产 zip，实际有：${zips[*]}"

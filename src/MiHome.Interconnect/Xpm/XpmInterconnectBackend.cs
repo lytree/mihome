@@ -65,6 +65,9 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
     /// <summary>1 TB：超过这个量级的「总大小」一定是未初始化值，不采信。</summary>
     private const long PlausibleSizeLimit = 1_099_511_627_776L;
 
+    /// <summary><c>devicepin.getPinnedDevices</c> 的缓存窗口：置顶设备只在用户切换时变，30 秒够用。</summary>
+    private static readonly TimeSpan PinnedCacheWindow = TimeSpan.FromSeconds(30);
+
     private readonly ConcurrentDictionary<string, XpmPendingReceive> _pendingReceives =
         new(StringComparer.Ordinal);
 
@@ -207,12 +210,17 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
 
     /// <summary>
     /// 「当前设备」取当前账号置顶的第一台（<c>devicepin.getPinnedDevices</c>）；
-    /// 未登录 / 取不到时回落本地选择。结果缓存 30 秒，避免每次刷新设备都多打一轮。
+    /// 未登录 / 取不到时回落本地选择。
+    /// <para>
+    /// 结果（含「没有置顶设备」这个空结果）按 <see cref="PinnedCacheWindow"/> 缓存：
+    /// 宿主侧只有用户切换设备时才变，跟着设备列表刷新反复去问没有意义——
+    /// 之前只缓存非空结果，没有置顶设备时每次刷新设备列表都会多打一轮
+    /// <c>getPinnedDevices</c>（实测一秒一次）。
+    /// </para>
     /// </summary>
     private async Task<string?> PinnedDeviceIdAsync(CancellationToken cancellationToken)
     {
-        if (_pinnedDeviceId is not null
-            && DateTimeOffset.UtcNow - _pinnedCheckedAt < TimeSpan.FromSeconds(30))
+        if (DateTimeOffset.UtcNow - _pinnedCheckedAt < PinnedCacheWindow)
         {
             return _pinnedDeviceId;
         }
@@ -429,6 +437,9 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
         }
 
         _selectedDeviceId = deviceId;
+
+        // 刚写过置顶，缓存作废（下一轮设备列表重新读一次真实值）
+        _pinnedCheckedAt = DateTimeOffset.MinValue;
         return Receipt();
     }
 

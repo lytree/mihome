@@ -7,7 +7,7 @@
 
 ## 1. 项目定位
 
-**MiHome.NET** = 米家设备的 .NET 10 客户端库 + 命令行 + MCP Server + WinUI 3 桌面端，
+**MiHome.NET** = 米家设备的 .NET 10 客户端库 + 命令行 + MCP Server + WPF 桌面端，
 外加**小米互联服务（HyperConnect）「设备互联」层的 C# 重写**。
 
 按 `AGENTS.md`，仓库只有两条产品线，其余一律不实现：
@@ -82,7 +82,7 @@ MiHome/
 ```
 ┌─────────────────────── 前端形态（消费同一套核心库）───────────────────────┐
 │ MiHome.Cli（命令行）  MiHome.Mcp（MCP Server，16 工具）                    │
-│ MiHome.Desktop（WinUI 3：设备控制 + 设备互联双分区）                        │
+│ MiHome.Desktop（WPF：设备控制 + 设备互联双分区）                           │
 └────────────┬──────────────────────────────────────────┬──────────────────┘
              │                                            │
    ┌─────────▼────────── MiHome.Core（零第三方依赖，仅 BCL）──────────┐      │
@@ -192,8 +192,8 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 | 依赖 | 谁需要 |
 | --- | --- |
 | .NET 10 | 全部类库与应用（Core 仅 BCL，零第三方包） |
-| Windows App Runtime 2.6 | Desktop / HyperConnect（可自包含发布） |
-| Visual Studio UWP 构建任务（AppxPackage） | Desktop PRI 生成；缺失时自动 `EnableCoreMrtTooling=false` 退化为松散 .xbf |
+| .NET 10 桌面运行时（WPF） | Desktop（框架依赖发布） |
+| SharpVectors.Reloaded | Desktop 的 SVG 图标渲染（`Controls/SvgIcon`） |
 | QRCoder | 仅 CLI / Desktop 的二维码渲染，不进核心库 |
 | .NET 10 SDK | 仅 `tools/MiHomeDataGen.cs`（file-based app，改数据表才需要） |
 | Node.js + PowerShell + IDA 9.2 + ilspycmd | 仅 `_re/` 逆向工具链（不入库） |
@@ -217,7 +217,7 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 ## 7. 硬约束（改动会踩到）
 
-1. **无 WebView**：界面只用 WinUI 3 原生控件，不引 WebView2、不走 JS 桥。
+1. **无 WebView**：界面只用 WPF 原生控件（2026-11-18 由 WinUI 3 换成 WPF），不引 WebView2、不走 JS 桥。
 2. **`MiHome.Interconnect` 零第三方依赖**（仅 BCL）、跨平台可构建、进 sln；Desktop / HyperConnect 不进 sln。
 3. **没有原生服务就不跑**：找不到原生宿主时保持未连接并显示原因，不再回退进程内 Mock。
 4. 构建测试：`dotnet build` / `dotnet test --filter`（只跑相关用例，全量需用户明确要求）；

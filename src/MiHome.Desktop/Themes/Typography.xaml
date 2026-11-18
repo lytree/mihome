@@ -1,0 +1,60 @@
+<!--
+  字体：MiSans（从小米电脑管家安装目录提取，随程序集以 Resource 打包）。
+  三个字重分别是独立 ttf，WPF 不能靠 FontWeight 自动切换，所以拆成三个 FontFamily 资源。
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+  <FontFamily x:Key="MiSans">pack://application:,,,/Assets/font/misans-regular.ttf#MiSans</FontFamily>
+  <FontFamily x:Key="MiSansMedium">pack://application:,,,/Assets/font/misans-medium.ttf#MiSans</FontFamily>
+  <FontFamily x:Key="MiSansDemiBold">pack://application:,,,/Assets/font/misans-demibold.ttf#MiSans</FontFamily>
+
+  <!-- 字号阶梯（沿用 XPM：11 / 12 / 14 / 16 / 20 / 28） -->
+  <sys:Double x:Key="FontSizeCaption">11</sys:Double>
+  <sys:Double x:Key="FontSizeSmall">12</sys:Double>
+  <sys:Double x:Key="FontSizeBody">14</sys:Double>
+  <sys:Double x:Key="FontSizeSubtitle">16</sys:Double>
+  <sys:Double x:Key="FontSizeTitle">20</sys:Double>
+  <sys:Double x:Key="FontSizeDisplay">28</sys:Double>
+
+  <Style x:Key="PageTitleTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MiSansDemiBold}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeTitle}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+
+  <Style x:Key="SectionTitleTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MiSansMedium}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSubtitle}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style x:Key="CardTitleTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MiSansMedium}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <Style x:Key="BodyTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MiSans}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style x:Key="SecondaryTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MiSans}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style x:Key="CaptionTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MiSans}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+</ResourceDictionary>

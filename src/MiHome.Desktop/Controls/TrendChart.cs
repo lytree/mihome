@@ -1,10 +1,8 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using MiHome.Desktop.Services;
-using Microsoft.UI;
-using Microsoft.UI.Text;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 
 namespace MiHome.Desktop.Controls;
 
@@ -13,23 +11,23 @@ namespace MiHome.Desktop.Controls;
 /// <param name="Unit">单位（可空）。</param>
 /// <param name="Points">按时间升序的采样点。</param>
 /// <param name="Color">线条颜色。</param>
-public sealed record ChartSeries(string Label, string? Unit, IReadOnlyList<HistoryPoint> Points, Windows.UI.Color Color);
+public sealed record ChartSeries(string Label, string? Unit, IReadOnlyList<HistoryPoint> Points, Color Color);
 
 /// <summary>
 /// 轻量趋势图：把若干条曲线画在同一块画布上，横轴时间、纵轴数值。
 /// </summary>
 /// <remarks>
 /// <para>不引图表库：只需要折线 + 几条网格线 + 两三个刻度，自绘比拉一个依赖更省。</para>
-/// <para>颜色用中间调，浅色与深色主题下都能看清；网格与文字跟随主题资源。</para>
+/// <para>颜色用中间调，浅色与深色主题下都能看清。</para>
 /// </remarks>
 public sealed class TrendChart : Canvas
 {
-    private static readonly Windows.UI.Color[] Palette =
-    {
-        Windows.UI.Color.FromArgb(255, 0x0F, 0x6C, 0xBD),   // 蓝
-        Windows.UI.Color.FromArgb(255, 0x0F, 0x7B, 0x6C),   // 青
-        Windows.UI.Color.FromArgb(255, 0xC2, 0x39, 0xB3),   // 品红
-    };
+    private static readonly Color[] Palette =
+    [
+        Color.FromArgb(255, 0x0F, 0x6C, 0xBD),   // 蓝
+        Color.FromArgb(255, 0x0F, 0x7B, 0x6C),   // 青
+        Color.FromArgb(255, 0xC2, 0x39, 0xB3),   // 品红
+    ];
 
     private const double LeftPadding = 2;
     private const double RightPadding = 46;
@@ -46,7 +44,7 @@ public sealed class TrendChart : Canvas
     }
 
     /// <summary>给第 <paramref name="index"/> 条曲线分配的颜色。</summary>
-    public static Windows.UI.Color ColorFor(int index) => Palette[index % Palette.Length];
+    public static Color ColorFor(int index) => Palette[index % Palette.Length];
 
     /// <summary>设置数据并重绘（最多画三条，超出的在调用方截断）。</summary>
     public void SetSeries(IReadOnlyList<ChartSeries> series)
@@ -96,7 +94,7 @@ public sealed class TrendChart : Canvas
         DrawGrid(plotWidth, plotHeight, min, max);
         DrawTimeAxis(plotWidth, plotHeight, from, to);
 
-        foreach (var (series, index) in _series.Select((value, i) => (value, i)))
+        foreach (var series in _series)
         {
             if (series.Points.Count == 0)
             {
@@ -114,7 +112,7 @@ public sealed class TrendChart : Canvas
 
             foreach (var point in series.Points)
             {
-                line.Points.Add(new Windows.Foundation.Point(
+                line.Points.Add(new Point(
                     LeftPadding + ScaleX(point.Time, from, to, plotWidth),
                     TopPadding + ScaleY(point.Value, min, max, plotHeight)));
             }
@@ -166,20 +164,19 @@ public sealed class TrendChart : Canvas
         Children.Add(start);
 
         var end = Caption(FormatTime(to), 0, TopPadding + plotHeight + 2);
-        end.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        end.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         end.Foreground = brush;
         var endWidth = end.DesiredSize.Width;
         SetLeft(end, LeftPadding + plotWidth - endWidth);
         Children.Add(end);
     }
 
-    private TextBlock Caption(string text, double left, double top)
+    private static TextBlock Caption(string text, double left, double top)
     {
         var block = new TextBlock
         {
             Text = text,
             FontSize = 11,
-            FontWeight = FontWeights.Normal,
             Foreground = new SolidColorBrush(Colors.Gray),
             IsHitTestVisible = false,
         };

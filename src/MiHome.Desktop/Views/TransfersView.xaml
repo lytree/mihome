@@ -1,0 +1,250 @@
+<UserControl x:Class="MiHome.Desktop.Views.TransfersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MiHome.Desktop.Controls"
+             xmlns:mvvm="clr-namespace:MiHome.Desktop.Mvvm"
+             Background="Transparent"
+             UseLayoutRounding="True">
+
+  <UserControl.Resources>
+    <mvvm:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+    <mvvm:NotEmptyToVisibilityConverter x:Key="NotEmptyToVisibility" />
+
+    <!-- 发送按钮：没有目标设备时置灰，原因写在下方的说明行 -->
+    <Style x:Key="SendButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding SelectedDevice}" Value="{x:Null}">
+          <Setter Property="IsEnabled" Value="False" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 列表行内的小按钮（取消 / 重发） -->
+    <Style x:Key="RowActionButtonStyle" TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}">
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+    </Style>
+  </UserControl.Resources>
+
+  <ScrollViewer Style="{StaticResource PageScrollViewerStyle}" Padding="16,14,10,16">
+    <StackPanel Margin="0,0,6,0">
+
+      <!-- ============================================================ 发送 -->
+      <Border Style="{StaticResource SolidCardStyle}" Padding="14,12">
+        <StackPanel>
+          <Grid>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <controls:SvgIcon Icon="btnicon/midrop_normal" Width="18" Height="18" Margin="0,0,8,0" />
+              <TextBlock Text="发送文件" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+            </StackPanel>
+            <Button Content="刷新" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Style="{StaticResource LinkButtonStyle}" Click="OnRefreshClick"
+                    ToolTip="重新搜索附近可互传的设备" />
+          </Grid>
+
+          <TextBlock Text="发送到" Margin="0,12,0,4" Style="{StaticResource CaptionTextStyle}" />
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <ComboBox x:Name="DeviceComboBox" VerticalAlignment="Center"
+                      ItemsSource="{Binding Devices}"
+                      SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+                      DisplayMemberPath="DisplayName"
+                      ToolTip="选择要发送到的设备" />
+
+            <Button Grid.Column="1" Margin="8,0,0,0" Content="选择文件发送"
+                    Style="{StaticResource SendButtonStyle}" Click="OnPickFilesClick"
+                    ToolTip="打开文件选择器，选中后立即发送" />
+          </Grid>
+
+          <TextBlock Margin="0,8,0,0" Text="{Binding TargetDeviceText}"
+                     Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Margin="0,2,0,0" Text="{Binding StatusMessage}"
+                     Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+
+          <!-- 没有目标设备：说清楚怎么让设备出现，而不是只留一个禁用的按钮 -->
+          <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="8" BorderThickness="1"
+                  Background="{DynamicResource IconBackgroundBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}">
+            <Border.Style>
+              <Style TargetType="Border">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding SelectedDevice}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Visible" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Border.Style>
+            <StackPanel Orientation="Horizontal">
+              <controls:SvgIcon Icon="midrop/midrop_exception_no_device" Width="16" Height="16"
+                                Margin="0,0,8,0" VerticalAlignment="Top" />
+              <TextBlock Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                         Text="在小屏设备上打开小米互传后会自动出现在这里；请确认两台设备在同一网络，且对方已允许互联。" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- ============================================================ 待确认的接收请求 -->
+      <Border Margin="0,12,0,0" Padding="14,12">
+        <Border.Style>
+          <Style TargetType="Border" BasedOn="{StaticResource SolidCardStyle}">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding HasPending}" Value="True">
+                <Setter Property="Visibility" Value="Visible" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+
+        <StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <controls:SvgIcon Icon="btnicon/MiDrop_Opened" Width="18" Height="18" Margin="0,0,8,0" />
+            <TextBlock Text="收到传输请求" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+          </StackPanel>
+
+          <TextBlock Margin="0,8,0,0" Text="{Binding IncomingText}"
+                     Style="{StaticResource BodyTextStyle}" />
+
+          <WrapPanel Margin="0,10,0,-6">
+            <Button Content="接受" Margin="0,0,8,6" Style="{StaticResource PrimaryButtonStyle}"
+                    Command="{Binding AcceptCommand}" />
+            <Button Content="拒绝" Margin="0,0,8,6" Style="{StaticResource BaseButtonStyle}"
+                    Command="{Binding RejectCommand}" />
+            <Button Content="取消接收" Margin="0,0,0,6" Style="{StaticResource GhostButtonStyle}"
+                    Command="{Binding CancelReceiveCommand}" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- ============================================================ 进行中 / 本次会话的任务 -->
+      <Border Margin="0,12,0,0" Style="{StaticResource SolidCardStyle}" Padding="14,12">
+        <StackPanel>
+          <Grid>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <controls:SvgIcon Icon="btnicon/midrop_normal" Width="18" Height="18" Margin="0,0,8,0" />
+              <TextBlock Text="传输任务" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+            </StackPanel>
+            <TextBlock Text="{Binding TransferStatusText}" HorizontalAlignment="Right"
+                       VerticalAlignment="Center" Style="{StaticResource CaptionTextStyle}" />
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding Transfers}" Margin="0,2,0,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Margin="0,8,0,0" Style="{StaticResource InnerCardStyle}" Padding="12,10">
+                  <StackPanel>
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+
+                      <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                        <TextBlock Text="{Binding TitleText}" Style="{StaticResource CardTitleTextStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                          <TextBlock Text="{Binding Direction}" Style="{StaticResource CaptionTextStyle}" />
+                          <TextBlock Text="{Binding StatusText}" Margin="6,0,0,0"
+                                     Style="{StaticResource CaptionTextStyle}" />
+                          <TextBlock Text="{Binding SizeText}" Margin="6,0,0,0"
+                                     Style="{StaticResource CaptionTextStyle}"
+                                     Visibility="{Binding SizeText, Converter={StaticResource NotEmptyToVisibility}}" />
+                        </StackPanel>
+                      </StackPanel>
+
+                      <!-- 取消的是「当前进行中的传输」（ViewModel 的 CancelCommand 语义） -->
+                      <Button Grid.Column="1" Content="取消" VerticalAlignment="Top"
+                              Style="{StaticResource RowActionButtonStyle}"
+                              Command="{Binding DataContext.CancelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                              Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}"
+                              ToolTip="取消当前进行中的传输" />
+                    </Grid>
+
+                    <ProgressBar Margin="0,8,0,0" Height="4" Maximum="100"
+                                 Value="{Binding Percent, Mode=OneWay}" />
+
+                    <TextBlock Margin="0,6,0,0" Text="{Binding ErrorText}"
+                               Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- ============================================================ 失败记录（仅当前运行期） -->
+      <Border Margin="0,12,0,0" Padding="14,12">
+        <Border.Style>
+          <Style TargetType="Border" BasedOn="{StaticResource SolidCardStyle}">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding HasHistory}" Value="True">
+                <Setter Property="Visibility" Value="Visible" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+
+        <StackPanel>
+          <Grid>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <controls:SvgIcon Icon="btnicon/warning_orange" Width="18" Height="18" Margin="0,0,8,0" />
+              <TextBlock Text="传输失败记录" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+            </StackPanel>
+            <Button Content="清除记录" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Style="{StaticResource LinkButtonStyle}"
+                    Command="{Binding ClearHistoryCommand}" />
+          </Grid>
+
+          <TextBlock Margin="0,6,0,0" Text="{Binding HistorySummaryText}"
+                     Style="{StaticResource CaptionTextStyle}" />
+
+          <ItemsControl ItemsSource="{Binding History}" Margin="0,2,0,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+
+                  <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                    <TextBlock Text="{Binding TitleText}" Style="{StaticResource CardTitleTextStyle}" />
+                    <TextBlock Text="{Binding MetaText}" Margin="0,2,0,0"
+                               Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Error}" Margin="0,2,0,0"
+                               Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                  </StackPanel>
+
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding StatusText}" HorizontalAlignment="Right"
+                               Style="{StaticResource CaptionTextStyle}" />
+                    <TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" Margin="0,2,0,0"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Visibility="{Binding HasSize, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Content="重发" Margin="0,4,0,0" HorizontalAlignment="Right"
+                            Style="{StaticResource RowActionButtonStyle}"
+                            Command="{Binding RetryCommand}" CommandParameter="{Binding}"
+                            Visibility="{Binding CanRetry, Converter={StaticResource BoolToVisibility}}" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

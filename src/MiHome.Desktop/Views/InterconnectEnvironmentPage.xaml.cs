@@ -1,72 +1,56 @@
-using MiHome.Desktop.Services;
+using System.Windows;
+using System.Windows.Controls;
 using MiHome.Desktop.ViewModels;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>「运行环境」页：小米电脑管家安装 / 宿主 / 服务监测、防火墙入向放行、检查更新与官方卸载入口。</summary>
-public sealed partial class InterconnectEnvironmentPage : Page
+/// <summary>「运行环境」页：小米电脑管家检测、宿主 / 服务状态、运行管理、防火墙放行与提权。</summary>
+/// <remarks>
+/// 与控制中心里的 <see cref="EnvironmentView"/> 共用 <see cref="InterconnectEnvironmentViewModel"/>，
+/// 差别只在宽度与卡片排布（这里两列，主窗口宽度足够）；所有启停、防火墙与提权动作都交给 ViewModel，
+/// 页面自身只负责「以管理员权限重启」的二次确认与退出。
+/// </remarks>
+public sealed partial class InterconnectEnvironmentPage : UserControl, IRefreshablePage
 {
     public InterconnectEnvironmentPage()
     {
         InitializeComponent();
         ViewModel = new InterconnectEnvironmentViewModel();
-        Loaded += (_, _) => ViewModel.Attach();
-        Unloaded += (_, _) => ViewModel.Detach();
+        DataContext = ViewModel;
+
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
+    /// <summary>页面 ViewModel。</summary>
     public InterconnectEnvironmentViewModel ViewModel { get; }
 
-    /// <summary>清理前二次确认：只启动官方卸载程序，不做文件删除。</summary>
-    private async void OnUninstallHyperConnectClick(object sender, RoutedEventArgs e)
-        => await ConfirmAndUninstallAsync(
-            "卸载小米互联服务",
-            "将调用「小米互联服务」（HyperConnect）自带的官方卸载程序，需要管理员授权。\n"
-            + "卸载会移除它自己的服务与登录自启，不影响小米电脑管家的设备互联。",
-            ViewModel.UninstallHyperConnectAsync);
+    /// <inheritdoc />
+    public string PageTag => "environment";
 
-    private async void OnUninstallAiServiceClick(object sender, RoutedEventArgs e)
-        => await ConfirmAndUninstallAsync(
-            "卸载 AIService",
-            "将调用 AIService 自带的官方卸载程序，需要管理员授权。\n"
-            + "卸载后小米电脑管家的 AI 搜索等功能不可用，不影响设备互联。",
-            ViewModel.UninstallAiServiceAsync);
+    /// <inheritdoc />
+    public void Refresh() => _ = ViewModel.RefreshEnvironmentAsync();
 
-    private async Task ConfirmAndUninstallAsync(string title, string message, Func<Task> uninstall)
+    /// <inheritdoc />
+    public void Detach() => ViewModel.Detach();
+
+    private void OnLoaded(object sender, RoutedEventArgs e) => ViewModel.Attach();
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Detach();
+
+    /// <summary>以管理员权限重启：确认后拉起提权实例并退出当前进程（提权逻辑全在 ViewModel / ElevatedRelaunch）。</summary>
+    private void OnRestartElevatedClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = title,
-            Content = message,
-            PrimaryButtonText = "继续卸载",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-        };
+        var confirm = MessageBox.Show(
+            "程序会先退出，再以管理员权限重新打开（会弹一次 UAC），窗口消失几秒属正常。"
+            + "设置、登录态与互联会话都会自动恢复。\n\n"
+            + "提示：管理员权限运行时，从资源管理器把文件拖进窗口会被系统拦掉，小米互传请用「选择文件」。",
+            "以管理员权限重启",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question,
+            MessageBoxResult.No);
 
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-        {
-            await uninstall();
-        }
-    }
-
-    /// <summary>以管理员权限重启：确认后拉起提权实例，再让当前进程正常退出（见 <see cref="ElevatedRelaunch"/>）。</summary>
-    private async void OnRestartElevatedClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = "以管理员权限重启",
-            Content = "程序会先退出，再以管理员权限重新打开（会弹一次 UAC），窗口消失几秒属正常；"
-                      + "设置、登录态与互联会话都会自动恢复。\n\n"
-                      + "提示：管理员权限运行时，从资源管理器把文件拖进窗口会被系统（UIPI）拦掉，小米互传请用「选择文件」。",
-            PrimaryButtonText = "重启",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-        };
-
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (confirm != MessageBoxResult.Yes)
         {
             return;
         }

@@ -1,141 +1,114 @@
-<?xml version="1.0" encoding="utf-8"?>
-<Page
-    x:Class="MiHome.Desktop.Views.ScenesPage"
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:vm="using:MiHome.Desktop.ViewModels"
-    xmlns:controls="using:MiHome.Desktop.Views.Controls"
-    mc:Ignorable="d">
+<UserControl x:Class="MiHome.Desktop.Views.ScenesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MiHome.Desktop.Controls"
+             xmlns:vm="clr-namespace:MiHome.Desktop.ViewModels"
+             Background="Transparent"
+             UseLayoutRounding="True">
 
-    <Grid Padding="{StaticResource PagePadding}" RowSpacing="10">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+  <UserControl.Resources>
+    <!-- 场景卡片固定 200 宽：WrapPanel 按可用宽度自动换行，卡片之间只靠外边距分隔 -->
+    <Style x:Key="SceneCardStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
+      <Setter Property="Width" Value="200" />
+      <Setter Property="MinHeight" Value="150" />
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="Background" Value="{DynamicResource CardFillSolidBrush}" />
+    </Style>
+  </UserControl.Resources>
 
-        <Grid Grid.Row="0" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+  <Grid Background="Transparent">
+    <ScrollViewer Style="{StaticResource PageScrollViewerStyle}" Padding="20,18,14,18">
+      <StackPanel Margin="0,0,6,0">
 
-            <controls:PageHeaderControl
-                VerticalAlignment="Center"
-                Title="场景" />
+        <!-- ============================================================ 页头 -->
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
 
-            <Button
-                Grid.Column="2"
-                Padding="8"
-                Click="OnRefreshClick"
-                ToolTipService.ToolTip="刷新">
-                <FontIcon FontSize="14" Glyph="{StaticResource IconActionRefresh}" />
-            </Button>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="场景" Style="{StaticResource PageTitleTextStyle}" />
+            <TextBlock Text="一键执行米家 App 里创建的手动场景"
+                       Style="{StaticResource CaptionTextStyle}" Margin="0,4,0,0" />
+          </StackPanel>
+
+          <Button x:Name="RefreshButton" Grid.Column="1" Content="刷新"
+                  Style="{StaticResource BaseButtonStyle}" VerticalAlignment="Center"
+                  Click="OnRefreshClick" ToolTip="重新读取场景列表" />
         </Grid>
 
-        <Grid Grid.Row="1" ColumnSpacing="10">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+        <TextBlock x:Name="StatusText" Text="{Binding Status}"
+                   Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap" />
 
-            <ProgressRing
-                Width="16"
-                Height="16"
-                VerticalAlignment="Center"
-                IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" />
+        <!-- ============================================================ 未登录 -->
+        <Border x:Name="SignedOutPanel" Style="{StaticResource CardStyle}" Margin="0,18,0,0"
+                Padding="28,26" Visibility="Collapsed">
+          <StackPanel HorizontalAlignment="Center">
+            <controls:SvgIcon Icon="btnicon/EmptyState_Info" Width="34" Height="34"
+                              HorizontalAlignment="Center" />
+            <TextBlock Text="扫码登录后可以执行场景" Style="{StaticResource SectionTitleTextStyle}"
+                       HorizontalAlignment="Center" Margin="0,10,0,0" />
+            <TextBlock Text="场景属于米家账号：登录后这里会列出账号下全部家庭的手动场景，点「执行」即可在云端或中枢网关上跑一次。"
+                       Style="{StaticResource SecondaryTextStyle}" HorizontalAlignment="Center"
+                       Margin="0,8,0,0" TextAlignment="Center" MaxWidth="440" />
+            <Button Content="扫码登录" Style="{StaticResource PrimaryButtonStyle}"
+                    HorizontalAlignment="Center" Margin="0,16,0,0" Click="OnSignInClick" />
+          </StackPanel>
+        </Border>
 
-            <TextBlock
-                Grid.Column="1"
-                VerticalAlignment="Center"
-                Style="{StaticResource CaptionStyle}"
-                Text="{x:Bind ViewModel.Status, Mode=OneWay}"
-                TextWrapping="Wrap" />
-        </Grid>
+        <!-- ============================================================ 场景网格 -->
+        <ItemsControl x:Name="SceneList" ItemsSource="{Binding Scenes}" Margin="0,16,0,0">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type vm:SceneTileViewModel}">
+              <Border Style="{StaticResource SceneCardStyle}" Margin="0,0,12,12">
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitleTextStyle}"
+                             TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding HomeName}" Style="{StaticResource CaptionTextStyle}"
+                             Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
 
-        <ScrollViewer Grid.Row="2" Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="10">
-                <ItemsRepeater ItemsSource="{x:Bind ViewModel.Scenes, Mode=OneWay}">
-                    <ItemsRepeater.Layout>
-                        <UniformGridLayout
-                            ItemsStretch="Fill"
-                            MinColumnSpacing="12"
-                            MinItemHeight="92"
-                            MinItemWidth="248"
-                            MinRowSpacing="12" />
-                    </ItemsRepeater.Layout>
-                    <ItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SceneTileViewModel">
-                            <Border Style="{StaticResource CardBorderStyle}">
-                                <Grid RowSpacing="6">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="*" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
+                  <TextBlock Text="{Binding SourceText}" Style="{StaticResource CaptionTextStyle}"
+                             Margin="0,8,0,0" />
 
-                                    <TextBlock
-                                        FontWeight="SemiBold"
-                                        MaxLines="2"
-                                        Text="{x:Bind Name}"
-                                        TextWrapping="Wrap" />
+                  <!-- 执行结果 / 失败原因：占一行高度，卡片不随文字抖动 -->
+                  <TextBlock Text="{Binding Status}" Style="{StaticResource CaptionTextStyle}"
+                             Margin="0,6,0,0" MinHeight="30" TextWrapping="Wrap" />
 
-                                    <StackPanel
-                                        Grid.Row="1"
-                                        VerticalAlignment="Center"
-                                        Orientation="Horizontal"
-                                        Spacing="8">
-                                        <TextBlock
-                                            Style="{StaticResource CaptionStyle}"
-                                            Text="{x:Bind SourceText}" />
-                                        <TextBlock
-                                            Style="{StaticResource CaptionStyle}"
-                                            Text="{x:Bind Status, Mode=OneWay}" />
-                                    </StackPanel>
-
-                                    <Grid Grid.Row="2">
-                                        <Button
-                                            HorizontalAlignment="Left"
-                                            Click="OnRunClick"
-                                            Visibility="{x:Bind IdleVisibility, Mode=OneWay}">
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <FontIcon FontSize="14" Glyph="{StaticResource IconActionRun}" />
-                                                <TextBlock Text="执行" />
-                                            </StackPanel>
-                                        </Button>
-                                        <ProgressRing
-                                            Width="20"
-                                            Height="20"
-                                            HorizontalAlignment="Left"
-                                            IsActive="{x:Bind Running, Mode=OneWay}"
-                                            Visibility="{x:Bind RunVisibility, Mode=OneWay}" />
-                                    </Grid>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsRepeater.ItemTemplate>
-                </ItemsRepeater>
-
-                <StackPanel
-                    Margin="0,50,0,0"
-                    HorizontalAlignment="Center"
-                    Spacing="8"
-                    Visibility="{x:Bind ViewModel.EmptyVisibility, Mode=OneWay}">
-                    <FontIcon
-                        FontSize="34"
-                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        Glyph="{StaticResource IconNavScenes}" />
-                    <TextBlock
-                        HorizontalAlignment="Center"
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{x:Bind ViewModel.Status, Mode=OneWay}"
-                        TextAlignment="Center"
-                        TextWrapping="Wrap" />
+                  <Button Content="执行" Style="{StaticResource PrimaryButtonStyle}"
+                          HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnRunClick"
+                          Visibility="{Binding IdleVisibility}" ToolTip="立即执行该场景" />
+                  <TextBlock Text="执行中…" Style="{StaticResource CaptionTextStyle}"
+                             Margin="0,14,0,0" Visibility="{Binding RunVisibility}" />
                 </StackPanel>
-            </StackPanel>
-        </ScrollViewer>
-    </Grid>
-</Page>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- ============================================================ 空态 -->
+        <Border x:Name="EmptyPanel" Style="{StaticResource CardStyle}" Margin="0,20,0,0"
+                Padding="28,26" Visibility="Collapsed">
+          <StackPanel HorizontalAlignment="Center">
+            <controls:SvgIcon Icon="btnicon/EmptyState_RadioOff" Width="34" Height="34"
+                              HorizontalAlignment="Center" />
+            <TextBlock Text="还没有手动场景" Style="{StaticResource SectionTitleTextStyle}"
+                       HorizontalAlignment="Center" Margin="0,10,0,0" />
+            <TextBlock Text="{Binding Status}" Style="{StaticResource SecondaryTextStyle}"
+                       HorizontalAlignment="Center" Margin="0,8,0,0" TextAlignment="Center" />
+            <TextBlock Text="在米家 App 的「智能 → 手动场景」里添加场景后，回到本页点右上角「刷新」即可看到。"
+                       Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center"
+                       Margin="0,6,0,0" TextAlignment="Center" MaxWidth="440" />
+            <Button Content="刷新" Style="{StaticResource BaseButtonStyle}"
+                    HorizontalAlignment="Center" Margin="0,16,0,0" Click="OnRefreshClick" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

@@ -8,42 +8,34 @@
     <AssemblyName>mihome-desktop</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\mihome.ico</ApplicationIcon>
-    <Description>米家设备的 Windows 桌面控制端（WinUI 3）：扫码登录、按房间浏览、规格驱动的设备面板、场景、定时开关、趋势曲线与自动化规则。</Description>
-
-    <!-- WinUI 3 非打包（WindowsPackageType=None）：直接 dotnet run 就能起窗口，不需要 MSIX 证书 -->
-    <UseWinUI>true</UseWinUI>
-    <WindowsPackageType>None</WindowsPackageType>
-    <EnableMsixTooling>false</EnableMsixTooling>
+    <Description>米家设备的 Windows 桌面控制端（WPF）：设备互联（小米互传 / 妙享桌面 / 设备互联 / 跨设备剪贴板）与米家设备控制（扫码登录、房间分组、场景、定时、趋势曲线、自动化规则）。</Description>
 
     <!--
-      非打包 WinUI 3（WindowsPackageType=None）：直接 dotnet run 就能起窗口，不需要 MSIX 证书。
-      框架依赖模式要求机器上装有 Windows App Runtime 2.6（WinAppSDK 2.6.4 对应的运行时）。
-      注意：把 WindowsAppSDKSelfContained 改成 true 并不能得到可用的绿色包 —— 自包含需要本应用
-      resources.pri，那要 VS 的 MRT/PRI 工具链（下面 EnableCoreMrtTooling 的探测说明了为什么装不上），
-      缺它时产物会在 Microsoft.UI.Xaml.dll 里以 0xC000027B 崩溃。绿色包请在装了 VS 的机器上打。
+      界面栈：WPF（2026-11-18 由 WinUI 3 整体替换）。
+      布局与视觉以反编译的小米电脑管家 WPF 壳为准：主窗口 1160×756 左导航壳 +
+      托盘控制中心浮层 328×568（亚克力四层叠加、MiSans、强调色 #3482FF、卡片圆角 16）。
+      不再引用 WindowsAppSDK：Windows.* 命名空间（Storage.Pickers / UI.Notifications）由 TFM 的
+      Windows SDK 投影提供，不需要 WinUI 运行时。
     -->
-    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <UseWPF>true</UseWPF>
 
-    <!-- 桌面端只发 x64：WinUI 3 需要具体 RID，ARM64 需另外加一条发布任务 -->
+    <!-- 桌面端只发 x64 -->
     <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-  </PropertyGroup>
 
-  <!--
-    MRT 的 PRI 生成/打包输出组依赖 Visual Studio 的 UWP 构建任务
-    （$(MSBuildExtensionsPath)\Microsoft\VisualStudio\vXX.0\AppxPackage\Microsoft.Build.AppxPackage.dll）。
-    只装了 dotnet SDK 的机器上没有这些任务，直接跑会报 MSB4062；此时关掉 MRT 工具链，
-    XAML 仍然编译成 .xbf 并以松散文件形式随产物输出，非打包应用照常运行。
-  -->
-  <PropertyGroup Condition="'$(EnableCoreMrtTooling)' == ''">
-    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
-    <EnableCoreMrtTooling Condition="Exists('$(MSBuildExtensionsPath)\Microsoft\VisualStudio\v17.0\AppxPackage\Microsoft.Build.AppxPackage.dll')">true</EnableCoreMrtTooling>
-    <EnableCoreMrtTooling Condition="Exists('$(MSBuildExtensionsPath)\Microsoft\VisualStudio\v18.0\AppxPackage\Microsoft.Build.AppxPackage.dll')">true</EnableCoreMrtTooling>
+    <!--
+      隐式 using 关掉、改为 GlobalUsings.cs 显式声明：WPF 的 XAML 编译会生成一份临时工程
+      （*_wpftmp.csproj），那份工程拿不到隐式 using 的生成文件，整个源集都会报「找不到 Path」。
+      显式 global using 两边都成立。
+    -->
+    <ImplicitUsings>disable</ImplicitUsings>
+
+    <!-- 生成目录默认带 TFM/RID 子目录，坑在窗口图标与 IO 路径上，这里压平（沿用原布局） -->
+    <UseArtifactsOutput>false</UseArtifactsOutput>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" />
-    <!-- 扫码登录：只用来算二维码点阵，渲染交给 WinUI 自己画 -->
+    <!-- 扫码登录：只用来算二维码点阵，渲染交给 WPF 自己画 -->
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <!-- 运行日志：控制台 + 按天滚动落盘（AppLog 门面统一接入） -->
     <PackageReference Include="Serilog" Version="4.4.0" />
@@ -51,11 +43,18 @@
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <!-- 设置落盘：EF Core + SQLite（只在桌面端引入，MiHome.Interconnect 保持零第三方依赖） -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <!-- 控制中心图标是 SVG：与小米电脑管家的渲染方式一致（SharpVectors） -->
+    <PackageReference Include="SharpVectors.Reloaded" Version="1.8.6" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- 托盘与窗口图标：随产物复制到 Assets/，托盘用 ExtractIconEx 读取 -->
     <Content Include="Assets\mihome.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 控制中心 SVG 图标：SharpVectors 按文件路径加载，随产物复制 -->
+    <Content Include="Assets\icons\**\*.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 字体与背景：打进程序集，pack://application 直接取（与 XPM 一致，避免散落一堆 ttf） -->
+    <Resource Include="Assets\font\*.ttf" />
+    <Resource Include="Assets\background\*.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -63,20 +62,5 @@
     <!-- 设备互联契约层（零第三方依赖、跨平台可构建），合并后桌面端同时承载两条产品线 -->
     <ProjectReference Include="..\MiHome.Interconnect\MiHome.Interconnect.csproj" />
   </ItemGroup>
-  <!--
-    EnableCoreMrtTooling=false 时 XAML 编译器只产出松散 .xbf，MSBuild 也只把它复制到 OutDir，
-    不会进入 publish 的 ResolvedFileToPublish —— 发布出来的程序缺 App.xbf / MainWindow.xbf，
-    双击启动即在 Microsoft.UI.Xaml.dll 里 STATUS_STOWED_EXCEPTION (0xC000027B)。
-    这里在算完发布清单后把这些松散文件补进去（相对路径保持 Views/ 层叠结构）。
-  -->
-  <Target Name="_IncludeXbfInPublish" AfterTargets="ComputeFilesToPublish">
-    <ItemGroup>
-      <_XbfForPublish Include="$(OutDir)**\*.xbf" />
-      <ResolvedFileToPublish Include="@(_XbfForPublish)">
-        <RelativePath>%(_XbfForPublish.RecursiveDir)%(_XbfForPublish.Filename)%(_XbfForPublish.Extension)</RelativePath>
-        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      </ResolvedFileToPublish>
-    </ItemGroup>
-  </Target>
 
 </Project>

@@ -1,0 +1,17 @@
+<svg width="100" height="100" viewBox="106 137 102 102" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- 蓝牙图标（融合设备中心无设备 - 蓝牙未开启） -->
+  <!-- 外圈 -->
+  <path d="M157 138C184.614 138 207 160.386 207 188C207 215.614 184.614 238 157 238C129.386 238 107 215.614 107 188C107 160.386 129.386 138 157 138ZM157 148C134.909 148 117 165.909 117 188C117 210.091 134.909 228 157 228C179.091 228 197 210.091 197 188C197 165.909 179.091 148 157 148Z"
+        fill="white" fill-opacity="0.3"/>
+  <!-- 蓝牙符号：垂直线 + 上下两个三角 -->
+  <!-- 垂直线 -->
+  <line x1="157" y1="158" x2="157" y2="218" stroke="white" stroke-opacity="0.8" stroke-width="3"/>
+  <!-- 上三角 -->
+  <polygon points="157,158 174,176 157,188" fill="white" fill-opacity="0.8"/>
+  <!-- 下三角 -->
+  <polygon points="157,198 174,188 157,218" fill="white" fill-opacity="0.8"/>
+  <!-- 连接线（上三角尖到右下） -->
+  <line x1="174" y1="176" x2="157" y2="193" stroke="white" stroke-opacity="0.8" stroke-width="2"/>
+  <!-- 连接线（下三角尖到右上） -->
+  <line x1="174" y1="188" x2="157" y2="171" stroke="white" stroke-opacity="0.8" stroke-width="2"/>
+</svg>

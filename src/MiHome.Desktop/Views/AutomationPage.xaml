@@ -1,141 +1,143 @@
-<?xml version="1.0" encoding="utf-8"?>
-<Page
-    x:Class="MiHome.Desktop.Views.AutomationPage"
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:vm="using:MiHome.Desktop.ViewModels"
-    xmlns:controls="using:MiHome.Desktop.Views.Controls">
+<UserControl x:Class="MiHome.Desktop.Views.AutomationPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MiHome.Desktop.Controls"
+             xmlns:vm="clr-namespace:MiHome.Desktop.ViewModels"
+             Background="Transparent"
+             UseLayoutRounding="True">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="{StaticResource PagePadding}" Spacing="12">
+  <UserControl.Resources>
+    <Style x:Key="RuleCardStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
+      <Setter Property="Margin" Value="0,0,0,10" />
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+  </UserControl.Resources>
 
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
+  <Grid Background="Transparent">
+    <ScrollViewer Style="{StaticResource PageScrollViewerStyle}" Padding="20,18,14,18">
+      <StackPanel Margin="0,0,6,0">
+
+        <!-- ============================================================ 页头 -->
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="自动化" Style="{StaticResource PageTitleTextStyle}" />
+            <TextBlock Text="属性满足条件或每天到点时，按顺序执行一串动作"
+                       Style="{StaticResource CaptionTextStyle}" Margin="0,4,0,0" />
+          </StackPanel>
+
+          <Button Grid.Column="1" Style="{StaticResource PrimaryButtonStyle}"
+                  VerticalAlignment="Center" Click="OnNewRuleClick" ToolTip="新建一条自动化规则">
+            <StackPanel Orientation="Horizontal">
+              <controls:SvgIcon Icon="btnicon/general-more" Width="14" Height="14" Margin="0,0,6,0" />
+              <TextBlock Text="新建规则" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Grid>
+
+        <TextBlock Text="{Binding Status}" Style="{StaticResource CaptionTextStyle}"
+                   Margin="0,8,0,0" TextWrapping="Wrap" />
+
+        <!-- ============================================================ 规则编辑器（内联） -->
+        <Border x:Name="EditorPanel" Style="{StaticResource CardStyle}" Margin="0,14,0,0"
+                Padding="18,16" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock x:Name="EditorTitle" Text="新建规则" Style="{StaticResource SectionTitleTextStyle}" />
+            <TextBlock Text="规则只在应用运行期间生效；设备与场景列表需要先登录米家账号。"
+                       Style="{StaticResource CaptionTextStyle}" Margin="0,4,0,12" />
+            <StackPanel x:Name="EditorHost" />
+          </StackPanel>
+        </Border>
+
+        <!-- ============================================================ 空态 -->
+        <Border x:Name="EmptyPanel" Style="{StaticResource CardStyle}" Margin="0,16,0,0"
+                Padding="28,26" Visibility="Collapsed">
+          <StackPanel HorizontalAlignment="Center">
+            <controls:SvgIcon Icon="btnicon/Ring" Width="34" Height="34"
+                              HorizontalAlignment="Center" />
+            <TextBlock Text="还没有自动化规则" Style="{StaticResource SectionTitleTextStyle}"
+                       HorizontalAlignment="Center" Margin="0,10,0,0" />
+            <TextBlock Text="{Binding Hint}" Style="{StaticResource SecondaryTextStyle}"
+                       HorizontalAlignment="Center" Margin="0,8,0,0" TextAlignment="Center"
+                       MaxWidth="460" />
+            <TextBlock Text="点右上角「新建规则」，选一个触发条件，再加一组动作（写属性 / 执行场景 / 等待 / 发通知）即可。"
+                       Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center"
+                       Margin="0,6,0,0" TextAlignment="Center" MaxWidth="460" />
+            <Button Content="新建规则" Style="{StaticResource PrimaryButtonStyle}"
+                    HorizontalAlignment="Center" Margin="0,16,0,0" Click="OnNewRuleClick" />
+          </StackPanel>
+        </Border>
+
+        <!-- ============================================================ 规则列表 -->
+        <ItemsControl ItemsSource="{Binding Rules}" Margin="0,14,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type vm:AutomationRuleViewModel}">
+              <Border Style="{StaticResource RuleCardStyle}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
 
-                <controls:PageHeaderControl
-                    Subtitle="{x:Bind ViewModel.Hint, Mode=OneWay}"
-                    Title="自动化" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitleTextStyle}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding TriggerText}" Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,4,0,0" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ActionText}" Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,2,0,0" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding LastText}" Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,2,0,0" TextWrapping="Wrap" />
+                  </StackPanel>
 
-                <Button
-                    Grid.Column="1"
-                    Click="OnNewRuleClick">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontSize="14" Glyph="{StaticResource IconActionAdd}" />
-                        <TextBlock Text="新建规则" />
-                    </StackPanel>
-                </Button>
-            </Grid>
+                  <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                            IsChecked="{Binding Enabled, Mode=TwoWay}" VerticalAlignment="Center"
+                            Margin="12,0,16,0" ToolTip="启用 / 停用该规则" />
 
-            <ItemsControl ItemsSource="{x:Bind ViewModel.Rules, Mode=OneWay}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:AutomationRuleViewModel">
-                        <Border
-                            Margin="0,0,0,8"
-                            Style="{StaticResource CardBorderStyle}">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="试跑" Style="{StaticResource BaseButtonStyle}"
+                            Click="OnRunRuleClick" ToolTip="不受冷却限制地立即执行一次动作链" />
+                    <Button Content="编辑" Style="{StaticResource BaseButtonStyle}"
+                            Margin="6,0,0,0" Click="OnEditRuleClick" ToolTip="在页面内编辑这条规则" />
+                    <Button Content="删除" Style="{StaticResource DangerButtonStyle}"
+                            Margin="6,0,0,0" Click="OnDeleteRuleClick" ToolTip="删除这条规则" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
-                                <StackPanel Spacing="3">
-                                    <TextBlock
-                                        FontWeight="SemiBold"
-                                        Text="{x:Bind Name, Mode=OneWay}"
-                                        TextTrimming="CharacterEllipsis" />
-                                    <TextBlock
-                                        Style="{StaticResource CaptionStyle}"
-                                        Text="{x:Bind TriggerText, Mode=OneWay}"
-                                        TextTrimming="CharacterEllipsis" />
-                                    <TextBlock
-                                        Style="{StaticResource CaptionStyle}"
-                                        Text="{x:Bind ActionText, Mode=OneWay}"
-                                        TextTrimming="CharacterEllipsis" />
-                                    <TextBlock
-                                        Style="{StaticResource CaptionStyle}"
-                                        Text="{x:Bind LastText, Mode=OneWay}"
-                                        TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
+        <!-- ============================================================ 通知（Webhook） -->
+        <TextBlock Text="通知（Webhook）" Style="{StaticResource SectionTitleTextStyle}"
+                   Margin="2,18,0,8" />
+        <Border Style="{StaticResource CardStyle}">
+          <StackPanel>
+            <CheckBox Style="{StaticResource SwitchStyle}" Content="启用通知"
+                      IsChecked="{Binding WebhookEnabled, Mode=TwoWay}" />
+            <TextBlock Text="规则里的「发送通知」动作会把命中结果发到这个地址；未启用时该动作直接跳过。"
+                       Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,12" TextWrapping="Wrap" />
 
-                                <ToggleSwitch
-                                    Grid.Column="1"
-                                    MinWidth="0"
-                                    IsOn="{x:Bind Enabled, Mode=TwoWay}"
-                                    VerticalAlignment="Center" />
+            <TextBlock Text="Webhook 地址" Style="{StaticResource CaptionTextStyle}" Margin="0,0,0,6" />
+            <TextBox Text="{Binding WebhookUrl, Mode=TwoWay}" MaxWidth="560" HorizontalAlignment="Left"
+                     Width="520" ToolTip="企业微信 / 钉钉群机器人地址，或自建接收端" />
 
-                                <StackPanel
-                                    Grid.Column="2"
-                                    Orientation="Horizontal"
-                                    Spacing="6"
-                                    VerticalAlignment="Center">
-                                    <Button Click="OnRunRuleClick">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon FontSize="12" Glyph="{StaticResource IconActionRun}" />
-                                            <TextBlock Text="试跑" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Click="OnEditRuleClick">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon FontSize="12" Glyph="{StaticResource IconActionEdit}" />
-                                            <TextBlock Text="编辑" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Click="OnDeleteRuleClick">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon FontSize="12" Glyph="{StaticResource IconActionDelete}" />
-                                            <TextBlock Text="删除" />
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <TextBlock Text="载荷格式" Style="{StaticResource CaptionTextStyle}" Margin="0,12,0,6" />
+            <ComboBox ItemsSource="{Binding WebhookFormats}" Width="240" HorizontalAlignment="Left"
+                      SelectedIndex="{Binding WebhookFormatIndex, Mode=TwoWay}" />
 
-            <TextBlock
-                Margin="0,10,0,0"
-                Style="{StaticResource SectionTitleStyle}"
-                Text="通知（Webhook）" />
-
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel Spacing="10">
-                    <ToggleSwitch
-                        Header="启用通知"
-                        IsOn="{x:Bind ViewModel.WebhookEnabled, Mode=TwoWay}" />
-
-                    <TextBox
-                        Header="Webhook 地址"
-                        PlaceholderText="企业微信 / 钉钉群机器人地址，或自建接收端"
-                        Text="{x:Bind ViewModel.WebhookUrl, Mode=TwoWay}" />
-
-                    <ComboBox
-                        Header="载荷格式"
-                        HorizontalAlignment="Stretch"
-                        ItemsSource="{x:Bind ViewModel.WebhookFormats}"
-                        SelectedIndex="{x:Bind ViewModel.WebhookFormatIndex, Mode=TwoWay}" />
-
-                    <TextBlock
-                        Style="{StaticResource CaptionStyle}"
-                        Text="{x:Bind ViewModel.WebhookHint, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-
-                    <Button
-                        HorizontalAlignment="Left"
-                        Click="OnTestWebhookClick"
-                        Content="发送测试消息" />
-                </StackPanel>
-            </Border>
-
-            <TextBlock
-                x:Name="StatusText"
-                Style="{StaticResource CaptionStyle}"
-                Text="{x:Bind ViewModel.Status, Mode=OneWay}"
-                TextWrapping="Wrap" />
-        </StackPanel>
+            <TextBlock Text="{Binding WebhookHint}" Style="{StaticResource CaptionTextStyle}"
+                       Margin="0,12,0,0" TextWrapping="Wrap" />
+            <Button Content="发送测试消息" Style="{StaticResource BaseButtonStyle}"
+                    HorizontalAlignment="Left" Margin="0,12,0,0" Click="OnTestWebhookClick" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
     </ScrollViewer>
-</Page>
+  </Grid>
+</UserControl>

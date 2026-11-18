@@ -1,37 +1,24 @@
-using Microsoft.UI;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using QRCoder;
 
 namespace MiHome.Desktop.Services;
 
-/// <summary>把二维码点阵直接画成 WinUI 图形。</summary>
+/// <summary>把二维码点阵直接画成位图，交给 WPF 的 Image 显示。</summary>
 /// <remarks>
-/// 不引入图片编码：<see cref="QRCodeData"/> 已经是黑白点阵，铺一层矩形就够了，
-/// 免掉 PNG 编解码与 <c>BitmapImage</c> 的异步加载，深浅色主题下也不会因为反色而扫不出来。
+/// 不引入图片文件：<see cref="QRCodeData"/> 已经是黑白点阵，写一张 Bgra32 位图就够，
+/// 免掉 PNG 编解码与磁盘往返。二维码永远白底黑块，深色主题下也不会因为反色而扫不出来。
 /// </remarks>
 public static class QrCodePainter
 {
-    /// <summary>在 <paramref name="host"/> 里画出 <paramref name="text"/> 对应的二维码。</summary>
-    /// <param name="host">绘制宿主，尺寸决定二维码大小。</param>
+    /// <summary>生成 <paramref name="text"/> 对应的二维码位图；内容为空时返回 <c>null</c>。</summary>
     /// <param name="text">要编码的内容。</param>
-    /// <param name="moduleSize">模块边长；传 0（默认）时按宿主尺寸自动反算。</param>
-    /// <remarks>
-    /// 点阵行列数随内容变化（版本越高越多），模块边长写死会让大矩阵溢出宿主，
-    /// 而宿主带 <c>CornerRadius</c> 会裁剪子元素 —— 溢出部分直接被切掉，二维码就扫不出来。
-    /// 所以这里按宿主尺寸取整反算模块边长，再把余量均分成四周留白。
-    /// </remarks>
-    public static void Paint(Grid host, string text, double moduleSize = 0)
+    /// <param name="pixelSize">目标边长（像素），实际边长按模块数取整。</param>
+    public static BitmapSource? Create(string? text, int pixelSize = 240)
     {
-        host.Children.Clear();
-        host.RowDefinitions.Clear();
-        host.ColumnDefinitions.Clear();
-
         if (string.IsNullOrEmpty(text))
         {
-            return;
+            return null;
         }
 
         using var generator = new QRCodeGenerator();
@@ -42,27 +29,19 @@ public static class QrCodePainter
         const int quietZone = 2;
         var total = matrix.Count + quietZone * 2;
 
-        var side = ResolveHostSide(host);
-        var module = moduleSize > 0 ? moduleSize : Math.Max(1, Math.Floor(side / total));
+        var module = Math.Max(1, pixelSize / total);
+        var side = module * total;
+        var stride = side * 4;
+        var pixels = new byte[stride * side];
 
-        // 宿主特别小时逐步退让，保证整块点阵都画得下
-        while (module > 1 && module * total > side)
+        // 先铺白底（BGRA，非预乘不透明）
+        for (var index = 0; index < pixels.Length; index += 4)
         {
-            module -= 1;
+            pixels[index] = 0xFF;
+            pixels[index + 1] = 0xFF;
+            pixels[index + 2] = 0xFF;
+            pixels[index + 3] = 0xFF;
         }
-
-        var drawn = module * total;
-        host.Padding = new Thickness(Math.Max(0, (side - drawn) / 2));
-
-        for (var i = 0; i < total; i++)
-        {
-            host.RowDefinitions.Add(new RowDefinition { Height = new GridLength(module) });
-            host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(module) });
-        }
-
-        // 二维码永远白底黑块：深色主题下也要能被手机摄像头识别
-        host.Background = new SolidColorBrush(Colors.White);
-        var dark = new SolidColorBrush(Colors.Black);
 
         for (var row = 0; row < matrix.Count; row++)
         {
@@ -74,27 +53,25 @@ public static class QrCodePainter
                     continue;
                 }
 
-                var cell = new Rectangle
-                {
-                    Fill = dark,
-                    Width = module,
-                    Height = module,
-                };
+                var y0 = (row + quietZone) * module;
+                var x0 = (column + quietZone) * module;
 
-                Grid.SetRow(cell, row + quietZone);
-                Grid.SetColumn(cell, column + quietZone);
-                host.Children.Add(cell);
+                for (var y = y0; y < y0 + module; y++)
+                {
+                    var offset = y * stride + x0 * 4;
+                    for (var x = 0; x < module; x++, offset += 4)
+                    {
+                        pixels[offset] = 0x00;
+                        pixels[offset + 1] = 0x00;
+                        pixels[offset + 2] = 0x00;
+                        pixels[offset + 3] = 0xFF;
+                    }
+                }
             }
         }
-    }
 
-    /// <summary>宿主的可用边长：优先取布局后的实际尺寸，没布局时退回声明尺寸。</summary>
-    private static double ResolveHostSide(Grid host)
-    {
-        var side = Math.Min(
-            host.ActualWidth > 0 ? host.ActualWidth : host.Width,
-            host.ActualHeight > 0 ? host.ActualHeight : host.Height);
-
-        return double.IsNaN(side) || side <= 0 ? 240 : side;
+        var bitmap = BitmapSource.Create(side, side, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        bitmap.Freeze();
+        return bitmap;
     }
 }

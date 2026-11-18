@@ -76,6 +76,24 @@ public sealed class XpmAccountStatusTests
         Assert.DoesNotContain("smartshare.devicepin.getPinnedDevices", fake.Calls);
     }
 
+    [Fact]
+    public async Task ListDevices_ReusesPinnedLookupWhileCacheIsWarm()
+    {
+        // 没有置顶设备（accounts 为空）时也要吃缓存：否则设备列表每刷新一次就多打一轮
+        // getPinnedDevices——界面上传中每秒刷新一次设备列表，等于每秒一次 RPC。
+        var fake = new FakeXpmClient(new Dictionary<string, Func<JsonNode?>>(StringComparer.Ordinal)
+        {
+            ["smartshare.deviceCenter.getDeviceList"] = () => JsonNode.Parse("""{"devices":[]}"""),
+            ["smartshare.devicepin.getPinnedDevices"] = () => JsonNode.Parse(PinnedWithoutDevices),
+        });
+
+        var caller = new XpmInterconnectCaller(fake);
+        await caller.CallAsync(InterconnectMethods.ListDevices, null, null, CancellationToken.None);
+        await caller.CallAsync(InterconnectMethods.ListDevices, null, null, CancellationToken.None);
+
+        Assert.Equal(1, fake.Calls.Count(call => call == "smartshare.devicepin.getPinnedDevices"));
+    }
+
     private static async Task<AccountStatus> GetAccountStatusAsync(IXpmSmartShareClient fake)
     {
         var caller = new XpmInterconnectCaller(fake);

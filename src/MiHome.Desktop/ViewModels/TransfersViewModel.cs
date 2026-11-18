@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using Microsoft.UI.Dispatching;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect;
@@ -803,7 +802,7 @@ public sealed class TransfersViewModel : ObservableObject
         _pollTimer = null;
     }
 
-    private void OnPollTick(DispatcherQueueTimer sender, object args)
+    private void OnPollTick(object? sender, EventArgs args)
     {
         var client = _hc.Client;
         if (client is null || !_hc.IsConnected || IsBusy || !Transfers.Any(item => item.IsActive))

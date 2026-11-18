@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Microsoft.UI.Dispatching;
 
 namespace MiHome.Desktop.Services;
 

@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using System.Collections.ObjectModel;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
@@ -240,7 +241,7 @@ public sealed class SettingsPageViewModel : ObservableObject
     }
 
     /// <summary>取色板当前颜色。</summary>
-    public Windows.UI.Color AccentColorValue
+    public System.Windows.Media.Color AccentColorValue
     {
         get
         {
@@ -250,12 +251,12 @@ public sealed class SettingsPageViewModel : ObservableObject
                 return color;
             }
 
-            return Windows.UI.Color.FromArgb(255, 0, 120, 212);
+            return System.Windows.Media.Color.FromArgb(255, 0, 120, 212);
         }
     }
 
     /// <summary>取色板选了一个颜色。</summary>
-    public void SetAccentFromColor(Windows.UI.Color color)
+    public void SetAccentFromColor(System.Windows.Media.Color color)
     {
         var hex = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
         _settings.AccentColor = hex;

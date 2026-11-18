@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
-using Microsoft.UI.Xaml;
 
 namespace MiHome.Desktop.ViewModels;
 

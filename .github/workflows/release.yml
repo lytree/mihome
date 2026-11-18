@@ -84,7 +84,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # 桌面端不进 sln：WinUI 3 的 XAML 编译器只在 Windows 上可用。
+      # 桌面端不进 sln：WPF 界面工程只在 Windows 上构建（且需要单独的桌面端作业验证）。
       # 运行包是平铺目录（exe 与 dll 同级），不做 apphost 改写。
       - name: 发布运行包（平铺目录）
         run: >
@@ -102,7 +102,8 @@ jobs:
           dir="artifacts/publish/windows/${name}"
           [[ -d "${dir}" ]] || { echo "::error::运行包目录不存在：${dir}"; exit 1; }
           [[ -f "${dir}/mihome-desktop.exe" ]] || { echo "::error::根目录缺启动器"; exit 1; }
-          [[ -f "${dir}/App.xbf" ]] || { echo "::error::根目录缺 WinUI 资源 App.xbf"; exit 1; }
+          [[ -f "${dir}/Assets/mihome.ico" ]] || { echo "::error::缺少托盘/窗口图标 Assets/mihome.ico"; exit 1; }
+          [[ -f "${dir}/Assets/icons/btnicon/general-more.svg" ]] || { echo "::error::缺少控制中心图标 Assets/icons"; exit 1; }
           [[ -f "${dir}/mihome-desktop.dll" ]] || { echo "::error::根目录缺 mihome-desktop.dll（apphost 要与它同级）"; exit 1; }
           if [[ -d "${dir}/bin" ]]; then echo "::error::出现 bin/，说明退回了旧的根启动器布局"; exit 1; fi
           if [[ -d "${dir}/native-interconnect" ]]; then echo "::error::出现 native-interconnect/，说明又随包了原生运行时"; exit 1; fi
@@ -188,7 +189,8 @@ jobs:
           required = [
               f'{name}/mihome-desktop.exe',
               f'{name}/mihome-desktop.dll',
-              f'{name}/App.xbf',
+              f'{name}/Assets/mihome.ico',
+              f'{name}/Assets/icons/btnicon/general-more.svg',
               f'{name}/README-WINDOWS.txt',
           ]
           missing = [entry for entry in required if entry not in entries]

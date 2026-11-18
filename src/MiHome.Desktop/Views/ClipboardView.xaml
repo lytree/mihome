@@ -1,0 +1,112 @@
+<UserControl x:Class="MiHome.Desktop.Views.ClipboardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MiHome.Desktop.Controls"
+             Background="Transparent"
+             UseLayoutRounding="True">
+
+  <ScrollViewer Style="{StaticResource PageScrollViewerStyle}">
+    <StackPanel Margin="20,18,16,16">
+
+      <!-- ============================================================ 页头 -->
+      <StackPanel Orientation="Horizontal">
+        <controls:SvgIcon Icon="btnicon/Clipboard_Normal" Width="22" Height="22" Margin="0,0,8,0"
+                          VerticalAlignment="Center" />
+        <TextBlock Text="跨设备剪贴板" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
+      </StackPanel>
+      <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                 Text="内容同步由小米电脑管家负责，本应用只做开关与状态回读，不监听、也不保存剪贴板内容。" />
+
+      <!-- ============================================================ 开关与回读状态 -->
+      <Border Margin="0,12,0,0" Style="{StaticResource CardStyle}" Padding="14">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource BodyTextStyle}" Text="跨设备剪贴板同步" />
+              <TextBlock x:Name="ClipboardDetailText" Margin="0,2,0,0"
+                         Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+            <CheckBox x:Name="ClipboardSwitch" Grid.Column="1" VerticalAlignment="Center"
+                      Style="{StaticResource SwitchStyle}"
+                      Checked="OnClipboardSwitchChanged" Unchecked="OnClipboardSwitchChanged"
+                      ToolTip="写入小米电脑管家的剪贴板总开关，写入后会回读确认" />
+          </Grid>
+
+          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="回读状态" VerticalAlignment="Center" />
+            <TextBlock x:Name="ClipboardStateText" Grid.Column="1" VerticalAlignment="Center"
+                       Style="{StaticResource CaptionTextStyle}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- ============================================================ 托盘入口 -->
+      <Border Margin="0,10,0,0" Style="{StaticResource CardStyle}" Padding="14">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="托盘图标" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="刷新状态" Style="{StaticResource LinkButtonStyle}"
+                    VerticalAlignment="Center" Click="OnRefreshClick"
+                    ToolTip="重新读取剪贴板与托盘入口的原生状态" />
+          </Grid>
+          <TextBlock x:Name="TrayStatusText" Margin="0,4,0,0" TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextStyle}" />
+          <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                     Text="托盘入口由小米电脑管家维护，本应用只能回读状态，没有可写入的开关。" />
+        </StackPanel>
+      </Border>
+
+      <!-- ============================================================ 全局快捷键 -->
+      <Border Margin="0,10,0,0" Style="{StaticResource CardStyle}" Padding="14">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource BodyTextStyle}" Text="同步开关快捷键" />
+              <TextBlock x:Name="HotkeyShortcutText" Margin="0,2,0,0"
+                         Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1" Content="重新注册" Style="{StaticResource BaseButtonStyle}"
+                    VerticalAlignment="Center" Click="OnReregisterHotkeyClick"
+                    ToolTip="重新向系统注册这个全局快捷键" />
+          </Grid>
+
+          <TextBlock x:Name="HotkeyStatusText" Margin="0,6,0,0" TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextStyle}" />
+
+          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="电脑管家剪贴板面板快捷键"
+                       VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding ClipboardShortcutText}" VerticalAlignment="Center"
+                       Style="{StaticResource CaptionTextStyle}" />
+          </Grid>
+          <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                     Text="面板快捷键属于小米电脑管家自身，可在「设置」页的互联分区里修改。" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

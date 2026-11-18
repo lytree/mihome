@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
 using MiHome.Interconnect.Protocol;
@@ -288,7 +287,7 @@ public sealed class FileTransferInbox : IDisposable
         }
     }
 
-    private void OnPollTick(DispatcherQueueTimer sender, object args) => _ = PollAsync();
+    private void OnPollTick(object? sender, EventArgs args) => _ = PollAsync();
 
     private async Task PollAsync()
     {

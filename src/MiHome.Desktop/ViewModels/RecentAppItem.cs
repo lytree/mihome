@@ -1,10 +1,9 @@
 using System.Windows.Input;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect.Client;
-using Windows.Storage.Streams;
 
 namespace MiHome.Desktop.ViewModels;
 
@@ -95,18 +94,13 @@ public sealed class RecentAppItem : ObservableObject
         try
         {
             var bytes = Convert.FromBase64String(raw);
-            var stream = new InMemoryRandomAccessStream();
-            using (var writer = new DataWriter(stream))
-            {
-                writer.WriteBytes(bytes);
-                await writer.StoreAsync();
-                await writer.FlushAsync();
-                writer.DetachStream();
-            }
-
-            stream.Seek(0);
+            using var stream = new MemoryStream(bytes);
             var bitmap = new BitmapImage();
-            await bitmap.SetSourceAsync(stream);
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
             Icon = bitmap;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or IOException or InvalidOperationException)

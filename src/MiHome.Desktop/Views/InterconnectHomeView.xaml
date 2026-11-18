@@ -1,0 +1,276 @@
+<UserControl x:Class="MiHome.Desktop.Views.InterconnectHomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MiHome.Desktop.Controls"
+             xmlns:mvvm="clr-namespace:MiHome.Desktop.Mvvm"
+             xmlns:views="clr-namespace:MiHome.Desktop.Views"
+             Background="Transparent">
+
+  <UserControl.Resources>
+    <mvvm:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+    <mvvm:BoolToVisibilityConverter x:Key="InverseBoolToVisibility" Invert="True" />
+    <views:DeviceTypeIconConverter x:Key="DeviceTypeIcon" />
+
+    <!-- 设备图标行的单个设备：透明底，悬停才浮出一层浅底（与电脑管家同一套观感） -->
+    <Style x:Key="DeviceTileButtonStyle" TargetType="Button">
+      <Setter Property="Width" Value="60" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" Padding="2,4,2,6">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlCenterHomeDeviceIconHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlCenterHomeDeviceIconPressedBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 四项功能宫格：64 高的玻璃小方块，状态行显示该能力的真实状态 -->
+    <Style x:Key="FuncTileButtonStyle" TargetType="Button">
+      <Setter Property="Height" Value="64" />
+      <Setter Property="Margin" Value="2,0" />
+      <Setter Property="Background" Value="{DynamicResource FuncItemBarBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FuncItemBarBorderBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="12"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FuncItemBarHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FuncItemBarPressedBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
+
+  <ScrollViewer Style="{StaticResource PageScrollViewerStyle}">
+    <StackPanel Margin="24,20,24,18">
+
+      <!-- ============================================================ 账号头 -->
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <Grid Width="42" Height="42">
+          <Ellipse Fill="{DynamicResource AvatarFillBrush}" />
+          <TextBlock x:Name="AvatarInitial" Text="米" FontSize="14"
+                     FontFamily="{StaticResource MiSansMedium}"
+                     Foreground="{DynamicResource ControlCenterHomeSecondaryTextBrush}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Ellipse x:Name="AvatarImageHost" ClipToBounds="True">
+            <Ellipse.Fill>
+              <ImageBrush x:Name="AvatarBrush" Stretch="UniformToFill" />
+            </Ellipse.Fill>
+          </Ellipse>
+        </Grid>
+
+        <StackPanel Grid.Column="1" Margin="12,0,4,0" VerticalAlignment="Center">
+          <TextBlock x:Name="NicknameText" Text="未登录" FontSize="16"
+                     FontFamily="{StaticResource MiSansMedium}"
+                     Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="AccountSubtitle" Text="登录后可以控制米家设备" Margin="0,2,0,0" FontSize="12"
+                     Foreground="{DynamicResource ControlCenterHomeSecondaryTextBrush}"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <Button x:Name="AccountEditButton" Grid.Column="2" Style="{StaticResource IconButtonStyle}"
+                VerticalAlignment="Center" ToolTip="扫码登录米家账号" Click="OnAccountEditClick">
+          <controls:SvgIcon Icon="btnicon/Equipment-Edit" Width="18" Height="18" />
+        </Button>
+      </Grid>
+
+      <!-- 未连接时才出现的状态提示条：文案就是设备 VM 的状态 / 失败原因，不写死「已连接」 -->
+      <Border x:Name="StatusTipBar" Margin="0,14,0,0" Padding="10,8" CornerRadius="10" BorderThickness="1"
+              Background="{DynamicResource ControlCenterHomeStatusTipBackgroundBrush}"
+              BorderBrush="{DynamicResource ControlCenterHomeStatusTipBorderBrush}"
+              Visibility="Collapsed">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <Ellipse Width="6" Height="6" Margin="0,0,8,0" VerticalAlignment="Center"
+                   Fill="{DynamicResource AccentBrush}" />
+          <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" FontSize="11" TextWrapping="Wrap"
+                     Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}" />
+        </Grid>
+      </Border>
+
+      <!-- ============================================================ 设备面板卡 -->
+      <Border Margin="0,12,0,0" Style="{StaticResource CardStyle}" CornerRadius="16" Padding="14,12,14,6">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+
+          <Grid>
+            <TextBlock Text="设备" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+            <TextBlock Text="{Binding DeviceCountText}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Style="{StaticResource CaptionTextStyle}"
+                       Foreground="{DynamicResource ControlCenterHomeSecondaryTextBrush}" />
+          </Grid>
+
+          <!-- 设备为空时给出下一步，而不是只留一片空白 -->
+          <StackPanel Grid.Row="1" Margin="0,12,0,6"
+                      Visibility="{Binding HasDevices, Converter={StaticResource InverseBoolToVisibility}}">
+            <TextBlock Text="未发现设备" Style="{StaticResource CardTitleTextStyle}" />
+            <TextBlock Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+                       Foreground="{DynamicResource ControlCenterHomeSecondaryTextBrush}"
+                       Text="确认手机与电脑在同一网络，并在手机的小米互联服务里开启设备互联。" />
+          </StackPanel>
+
+          <ScrollViewer Grid.Row="1" Margin="0,8,0,4" HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled"
+                        Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibility}}">
+            <ItemsControl ItemsSource="{Binding Devices}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource DeviceTileButtonStyle}" Click="OnDeviceTileClick"
+                          ToolTip="{Binding DisplayName}">
+                    <StackPanel Width="52">
+                      <Border Width="32" Height="32" CornerRadius="8" HorizontalAlignment="Center"
+                              Background="{DynamicResource ControlCenterHomeDeviceIconFillBrush}">
+                        <controls:SvgIcon Width="18" Height="18"
+                                          Icon="{Binding Type, Converter={StaticResource DeviceTypeIcon}}" />
+                      </Border>
+                      <TextBlock Text="{Binding DisplayName}" Margin="0,4,0,0" FontSize="11"
+                                 HorizontalAlignment="Center" TextAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <Button Grid.Row="2" Content="更多 ›" HorizontalAlignment="Right" Margin="0,2,0,0"
+                  Style="{StaticResource LinkButtonStyle}" Click="OnMoreDevicesClick" />
+        </Grid>
+      </Border>
+
+      <!-- ============================================================ 四项功能宫格 -->
+      <Grid Margin="0,12,0,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Button Grid.Column="0" Style="{StaticResource FuncTileButtonStyle}" Tag="transfers"
+                Click="OnFunctionClick" ToolTip="小米互传">
+          <StackPanel>
+            <controls:SvgIcon Icon="btnicon/midrop_normal" Width="22" Height="22"
+                              HorizontalAlignment="Center" />
+            <TextBlock Text="小米互传" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center"
+                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource ControlCenterHomeFunctionLabelBrush}" />
+            <TextBlock Text="{Binding Transfers.TransferStatusText}" FontSize="10"
+                       HorizontalAlignment="Center" TextAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource FuncItemBarDescBrush}" />
+          </StackPanel>
+        </Button>
+
+        <Button Grid.Column="1" Style="{StaticResource FuncTileButtonStyle}" Tag="screen"
+                Click="OnFunctionClick" ToolTip="妙享桌面">
+          <StackPanel>
+            <controls:SvgIcon Icon="btnicon/SmartShareDesktop_Normal" Width="22" Height="22"
+                              HorizontalAlignment="Center" />
+            <TextBlock Text="妙享桌面" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center"
+                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource ControlCenterHomeFunctionLabelBrush}" />
+            <TextBlock Text="{Binding Screen.DesktopStatusText}" FontSize="10"
+                       HorizontalAlignment="Center" TextAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource FuncItemBarDescBrush}" />
+          </StackPanel>
+        </Button>
+
+        <Button Grid.Column="2" Style="{StaticResource FuncTileButtonStyle}" Tag="devices"
+                Click="OnFunctionClick" ToolTip="设备互联">
+          <StackPanel>
+            <controls:SvgIcon Icon="btnicon/deviceCenterLogo" Width="22" Height="22"
+                              HorizontalAlignment="Center" />
+            <TextBlock Text="设备互联" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center"
+                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource ControlCenterHomeFunctionLabelBrush}" />
+            <TextBlock Text="{Binding DeviceCountText}" FontSize="10"
+                       HorizontalAlignment="Center" TextAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource FuncItemBarDescBrush}" />
+          </StackPanel>
+        </Button>
+
+        <!-- 剪贴板开关状态不在设备 VM 里，由 code-behind 从互联设置服务回读 -->
+        <Button Grid.Column="3" Style="{StaticResource FuncTileButtonStyle}" Tag="clipboard"
+                Click="OnFunctionClick" ToolTip="跨设备剪贴板">
+          <StackPanel>
+            <controls:SvgIcon Icon="btnicon/Clipboard_Normal" Width="22" Height="22"
+                              HorizontalAlignment="Center" />
+            <TextBlock Text="跨设备剪贴板" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center"
+                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource ControlCenterHomeFunctionLabelBrush}" />
+            <TextBlock x:Name="ClipboardStateText" Text="未确认" FontSize="10"
+                       HorizontalAlignment="Center" TextAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource FuncItemBarDescBrush}" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <!-- ============================================================ 运行环境入口 -->
+      <Button Margin="0,12,0,0" Height="34" Style="{StaticResource GhostButtonStyle}"
+              Click="OnEnvironmentClick" ToolTip="查看互联服务、宿主与防火墙状态">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <controls:SvgIcon Icon="btnicon/xiaomi_pc_host_information" Width="16" Height="16"
+                            Margin="0,0,8,0" />
+          <TextBlock Text="运行环境" FontSize="12" VerticalAlignment="Center"
+                     Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}" />
+          <TextBlock Text="›" Margin="6,0,0,0" FontSize="13" VerticalAlignment="Center"
+                     Foreground="{DynamicResource ControlCenterHomeSecondaryTextBrush}" />
+        </StackPanel>
+      </Button>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

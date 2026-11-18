@@ -1,205 +1,166 @@
-<?xml version="1.0" encoding="utf-8"?>
-<Page
-    x:Class="MiHome.Desktop.Views.InterconnectEnvironmentPage"
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:controls="using:MiHome.Desktop.Views.Controls"
-    mc:Ignorable="d">
+<UserControl x:Class="MiHome.Desktop.Views.InterconnectEnvironmentPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MiHome.Desktop.Controls"
+             Background="Transparent"
+             UseLayoutRounding="True">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <Grid Padding="{StaticResource PagePadding}">
-            <!-- 自适应宽度：跟随窗口拉伸，超宽屏再用 MaxWidth 兜住行宽 -->
-            <StackPanel
-                MaxWidth="1200"
-                HorizontalAlignment="Stretch"
-                Spacing="10">
+  <Grid Margin="24,18,20,16">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
 
-                <controls:PageHeaderControl
-                    Margin="0,0,0,4"
-                    Subtitle="检测小米电脑管家的安装、宿主进程与互联核心服务；运行管理只改服务运行状态，防火墙只增删互联程序的入向规则，检查更新与清理都走小米官方流程。需要管理员权限的动作都在「提权执行（UAC）」里一次授权完成。"
-                    Title="运行环境" />
+    <!-- ============================================================ 页头 -->
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
 
-                <!-- 安装与运行状态 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Style="{StaticResource CaptionStyle}" Text="小米电脑管家与互联服务" />
-                        <TextBlock Text="{x:Bind ViewModel.XpmInstallText, Mode=OneWay}" TextWrapping="Wrap" />
-                        <TextBlock
-                            IsTextSelectionEnabled="True"
-                            Text="{x:Bind ViewModel.XpmAccountText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind ViewModel.HostProcessText, Mode=OneWay}" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind ViewModel.ServiceStatusText, Mode=OneWay}" TextWrapping="Wrap" />
-                        <TextBlock
-                            IsTextSelectionEnabled="True"
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{x:Bind ViewModel.ServiceDetailText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{x:Bind ViewModel.MiServiceText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                        <Button Command="{x:Bind ViewModel.RefreshEnvironmentCommand}" Content="刷新环境" />
-                    </StackPanel>
-                </Border>
+      <StackPanel VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal">
+          <controls:SvgIcon Icon="btnicon/xiaomi_pc_host_information" Width="20" Height="20"
+                            Margin="0,0,8,0" VerticalAlignment="Center" />
+          <TextBlock Text="运行环境" Style="{StaticResource PageTitleTextStyle}" />
+        </StackPanel>
+        <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                   Text="只读检测小米电脑管家的安装、宿主进程与互联核心服务；运行管理只改服务运行状态，防火墙只增删互联程序的入向规则，需要管理员权限的动作各弹一次 UAC。" />
+      </StackPanel>
 
-                <!-- 运行管理：只改运行状态，不动服务注册与安装目录 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Style="{StaticResource CaptionStyle}" Text="运行管理" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="只启动 / 停止互联核心服务与管家主服务，不改服务注册、不删安装文件。这些服务是 SYSTEM 身份，需要管理员权限。"
-                            TextWrapping="Wrap" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Command="{x:Bind ViewModel.StartServicesCommand}" Content="启动核心服务" />
-                            <Button Command="{x:Bind ViewModel.StopServicesCommand}" Content="停止核心服务" />
-                            <Button Command="{x:Bind ViewModel.ReconnectHostCommand}" Content="重新拉起宿主" />
-                        </StackPanel>
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="停止被拒绝时（MAFSvr、DistributedService、handoff_service、dist_service 等），到下面「提权执行（UAC）」点「以管理员权限执行」，会弹一次 UAC，只重试刚才失败的服务启停。「重新拉起宿主」会重建互联会话并把 MiSmartShareHost 按需拉起。"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            IsTextSelectionEnabled="True"
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{x:Bind ViewModel.EnvironmentStatusText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
+      <Button Grid.Column="1" Content="刷新环境" VerticalAlignment="Center"
+              Style="{StaticResource BaseButtonStyle}"
+              Command="{Binding RefreshEnvironmentCommand}"
+              ToolTip="重新检测管家、宿主、服务与防火墙（只读，不修改系统状态）" />
+    </Grid>
 
-                <!-- 防火墙放行：入向流量按程序放行，改规则需要管理员 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Style="{StaticResource CaptionStyle}" Text="防火墙放行" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="互联的入向流量都是对端连进本机（手机 / 平板发文件走宿主的 TCP 端口，妙享桌面画面走 UDP 推给 MiScreenShare.exe），Windows 防火墙按程序放行入向。没有放行规则时包会在进入 socket 前被丢弃：互传表现为「对方一直等、本机没提示」，妙享桌面表现为「能开窗口、可操作、画面空白」。若存在指向同一程序的入向「阻止」规则，阻止优先于允许，必须先删掉它。"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            IsTextSelectionEnabled="True"
-                            Text="{x:Bind ViewModel.FirewallStatusText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            IsTextSelectionEnabled="True"
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{x:Bind ViewModel.FirewallProgramText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Command="{x:Bind ViewModel.RefreshFirewallCommand}" Content="刷新防火墙状态" />
-                            <Button
-                                Command="{x:Bind ViewModel.AllowFirewallCommand}"
-                                Content="放行入向流量"
-                                IsEnabled="{x:Bind ViewModel.CanAllowFirewall, Mode=OneWay}" />
-                            <Button
-                                Command="{x:Bind ViewModel.RemoveFirewallBlocksCommand}"
-                                Content="删除拦截规则"
-                                IsEnabled="{x:Bind ViewModel.CanRemoveFirewallBlocks, Mode=OneWay}" />
-                            <Button
-                                Command="{x:Bind ViewModel.RevokeFirewallCommand}"
-                                Content="撤销放行规则"
-                                IsEnabled="{x:Bind ViewModel.CanRevokeFirewall, Mode=OneWay}" />
-                        </StackPanel>
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="三个变更按钮各弹一次 UAC：只增删上面这几个互联程序的入向规则（放行规则带「MiHome.NET 互联放行」前缀），不改防火墙开关、不动别人的规则。"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
+    <ScrollViewer Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource PageScrollViewerStyle}">
+      <StackPanel Margin="0,0,12,0">
 
-                <!-- 提权执行：所有需要管理员权限的动作集中在这一处触发 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Style="{StaticResource CaptionStyle}" Text="提权执行（UAC）" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{x:Bind ViewModel.PrivilegeText}"
-                            TextWrapping="Wrap" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button
-                                Command="{x:Bind ViewModel.ElevateServicesCommand}"
-                                Content="以管理员权限执行"
-                                IsEnabled="{x:Bind ViewModel.CanElevateServices, Mode=OneWay}" />
-                            <Button
-                                Command="{x:Bind ViewModel.ElevateFirewallCommand}"
-                                Content="一次授权：放行并清理拦截"
-                                IsEnabled="{x:Bind ViewModel.CanElevateFirewall, Mode=OneWay}" />
-                            <Button
-                                Click="OnRestartElevatedClick"
-                                Content="以管理员权限重启"
-                                IsEnabled="{x:Bind ViewModel.CanRestartElevated, Mode=OneWay}" />
-                        </StackPanel>
-                        <CheckBox
-                            Content="以后默认以管理员权限运行（启动时弹一次 UAC，整程免提权）"
-                            IsChecked="{x:Bind ViewModel.RunElevated, Mode=TwoWay}" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{x:Bind ViewModel.RunElevatedHint, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="每点一次按钮只弹一次 UAC，确认后由第二份 MiHome 只做这批动作、把结果写回文件就退出；取消 UAC 不会改动任何系统状态。已经在管理员权限下运行时不会再弹窗。注意：管理员权限下从资源管理器把文件拖进窗口会被系统（UIPI）拦掉，互传请用「选择文件」。"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
+        <!-- 环境结论一行：刷新 / 启停 / 防火墙操作的结果都落在这里 -->
+        <TextBlock Text="{Binding EnvironmentStatusText}" TextWrapping="Wrap"
+                   Style="{StaticResource SecondaryTextStyle}" />
 
-                <!-- 小米电脑管家自身更新 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Style="{StaticResource CaptionStyle}" Text="小米电脑管家更新" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Command="{x:Bind ViewModel.CheckHostUpdateCommand}" Content="检查管家更新" />
-                            <Button
-                                Command="{x:Bind ViewModel.DownloadHostUpdateCommand}"
-                                Content="下载更新"
-                                IsEnabled="{x:Bind ViewModel.CanDownloadHostUpdate, Mode=OneWay}" />
-                        </StackPanel>
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="{x:Bind ViewModel.HostUpdateStatusText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="检查更新与下载都走小米电脑管家自身的更新服务，安装由官方流程完成"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
+        <!-- ============================================================ 管家与核心服务 -->
+        <Grid Margin="0,10,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
 
-                <!-- 官方卸载器清理 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Style="{StaticResource CaptionStyle}" Text="官方组件清理" />
-                        <TextBlock
-                            Style="{StaticResource CaptionStyle}"
-                            Text="只调用组件自带的官方卸载程序：不删除小米电脑管家文件、不改服务注册。卸载需要管理员授权。"
-                            TextWrapping="Wrap" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock VerticalAlignment="Center" Text="小米互联服务" />
-                            <TextBlock
-                                VerticalAlignment="Center"
-                                Style="{StaticResource CaptionStyle}"
-                                Text="{x:Bind ViewModel.HyperConnectText, Mode=OneWay}" />
-                            <Button
-                                Click="OnUninstallHyperConnectClick"
-                                Content="卸载"
-                                IsEnabled="{x:Bind ViewModel.CanUninstallHyperConnect, Mode=OneWay}" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock VerticalAlignment="Center" Text="AIService" />
-                            <TextBlock
-                                VerticalAlignment="Center"
-                                Style="{StaticResource CaptionStyle}"
-                                Text="{x:Bind ViewModel.AiServiceText, Mode=OneWay}" />
-                            <Button
-                                Click="OnUninstallAiServiceClick"
-                                Content="卸载"
-                                IsEnabled="{x:Bind ViewModel.CanUninstallAiService, Mode=OneWay}" />
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
+          <Border Grid.Column="0" Margin="0,0,10,0" Style="{StaticResource CardStyle}">
+            <StackPanel>
+              <TextBlock Text="小米电脑管家" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+
+              <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Style="{StaticResource BodyTextStyle}"
+                         Text="{Binding XpmInstallText}" />
+              <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                         Text="{Binding XpmAccountText}" />
+              <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                         Text="{Binding HostProcessText}" />
+
+              <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
+
+              <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                         Text="安装路径由小米电脑管家自身管理，本页只读版本与宿主状态。未检测到时先安装小米电脑管家，再点「刷新环境」；宿主 MiSmartShareHost 空闲会自行退出，连接时由 MiHome 拉起。" />
             </StackPanel>
+          </Border>
+
+          <Border Grid.Column="1" Style="{StaticResource CardStyle}">
+            <StackPanel>
+              <TextBlock Text="互联核心服务" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+
+              <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Style="{StaticResource BodyTextStyle}"
+                         Text="{Binding ServiceStatusText}" />
+              <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                         Text="{Binding ServiceDetailText}" />
+              <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                         Text="{Binding MiServiceText}" />
+            </StackPanel>
+          </Border>
         </Grid>
+
+        <!-- ============================================================ 运行管理 -->
+        <Border Margin="0,10,0,0" Style="{StaticResource CardStyle}">
+          <StackPanel>
+            <TextBlock Text="运行管理" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+
+            <WrapPanel Margin="0,10,0,0">
+              <Button Content="启动核心服务" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding StartServicesCommand}" />
+              <Button Content="停止核心服务" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding StopServicesCommand}" />
+              <Button Content="重新拉起宿主" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding ReconnectHostCommand}"
+                      ToolTip="重建互联会话，并让 MiSmartShareHost 按需拉起" />
+              <Button Content="以管理员权限执行" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding ElevateServicesCommand}"
+                      ToolTip="只重试上一轮因权限被拒的服务启停，会弹一次 UAC" />
+            </WrapPanel>
+
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                       Text="只启动 / 停止互联核心服务与管家主服务，不改服务注册、不删安装文件。这些服务是 SYSTEM 身份，普通权限下停止会被拒绝：此时点「以管理员权限执行」，按一次 UAC 后由提权实例只重试刚才失败的那几项。" />
+          </StackPanel>
+        </Border>
+
+        <!-- ============================================================ 防火墙放行 -->
+        <Border Margin="0,10,0,0" Style="{StaticResource CardStyle}">
+          <StackPanel>
+            <TextBlock Text="防火墙放行" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+
+            <WrapPanel Margin="0,10,0,0">
+              <Button Content="刷新状态" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding RefreshFirewallCommand}" />
+              <Button Content="放行入向流量" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding AllowFirewallCommand}" />
+              <Button Content="清除阻止规则" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding RemoveFirewallBlocksCommand}" />
+              <Button Content="撤销放行规则" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding RevokeFirewallCommand}" />
+              <Button Content="一次授权全部处理" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
+                      Command="{Binding ElevateFirewallCommand}"
+                      ToolTip="一次 UAC 同时补放行并清理拦截规则" />
+            </WrapPanel>
+
+            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                       Text="{Binding FirewallStatusText}" />
+            <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                       Text="{Binding FirewallProgramText}" />
+            <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                       Text="只改本应用自己的规则：给互联程序补一条带「MiHome.NET 互联放行」前缀的入向放行、删除指向它们的入向阻止规则、撤销本应用建过的放行规则；不改防火墙开关、不动别人的规则。" />
+          </StackPanel>
+        </Border>
+
+        <!-- ============================================================ 提权执行 -->
+        <Border Margin="0,10,0,0" Style="{StaticResource CardStyle}">
+          <StackPanel>
+            <TextBlock Text="提权执行（UAC）" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+
+            <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                       Text="{Binding PrivilegeText}" />
+
+            <Grid Margin="0,10,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                <TextBlock Style="{StaticResource BodyTextStyle}" Text="以后默认以管理员权限运行" />
+                <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
+                           Text="{Binding RunElevatedHint}" />
+              </StackPanel>
+              <CheckBox Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SwitchStyle}"
+                        IsChecked="{Binding RunElevated, Mode=TwoWay}" />
+            </Grid>
+
+            <Button Content="以管理员权限重启" Margin="0,10,0,0" HorizontalAlignment="Left"
+                    Style="{StaticResource BaseButtonStyle}"
+                    IsEnabled="{Binding CanRestartElevated}"
+                    Click="OnRestartElevatedClick"
+                    ToolTip="拉起一份提权实例后当前进程退出，会弹一次 UAC" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
     </ScrollViewer>
-</Page>
+  </Grid>
+</UserControl>

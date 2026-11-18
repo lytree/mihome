@@ -1,6 +1,5 @@
 using MiHome.Devices;
 using MiHome.Spec;
-using Microsoft.UI.Dispatching;
 
 namespace MiHome.Desktop.Services;
 

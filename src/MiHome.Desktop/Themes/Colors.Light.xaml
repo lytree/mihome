@@ -1,0 +1,106 @@
+<!--
+  浅色主题色板：数值取自反编译的小米电脑管家 WPF 壳（themes/lighttheme.xaml）。
+  键名统一收在这里，页面只引用键名，不再写死颜色；深色在 Colors.Dark.xaml 里给同一批键赋值。
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 窗口与外层 -->
+  <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F3F3F3" />
+  <ImageBrush x:Key="MainWindowBackgroundBrush" Stretch="Fill"
+              ImageSource="pack://application:,,,/Assets/background/mainwindowacryliclight.png" />
+  <SolidColorBrush x:Key="WindowFrameBorderBrush" Color="#28000000" />
+  <SolidColorBrush x:Key="TitleBarBrush" Color="#00FFFFFF" />
+  <SolidColorBrush x:Key="PanelBackgroundBrush" Color="#F3F3F3" />
+  <SolidColorBrush x:Key="PanelBackgroundAltBrush" Color="#FFFFFF" />
+
+  <!-- 控制中心四层亚克力叠加 -->
+  <SolidColorBrush x:Key="AcrylicLayerBaseBrush" Color="#0A000000" />
+  <SolidColorBrush x:Key="AcrylicLayerBodyBrush" Color="#CCFFFFFF" />
+  <SolidColorBrush x:Key="AcrylicLayerLiftBrush" Color="#66FFFFFF" />
+  <SolidColorBrush x:Key="AcrylicLayerTintBrush" Color="#1A6D6D6D" />
+
+  <!-- 文字 -->
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1D2129" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#888C94" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#A6ABB3" />
+  <SolidColorBrush x:Key="TextErrorBrush" Color="#FA311B" />
+  <SolidColorBrush x:Key="CardTextPrimaryBrush" Color="#1D2129" />
+  <SolidColorBrush x:Key="ControlCenterHomePrimaryTextBrush" Color="#CC000000" />
+  <SolidColorBrush x:Key="ControlCenterHomeSecondaryTextBrush" Color="#99000000" />
+  <SolidColorBrush x:Key="ControlCenterHomeFunctionLabelBrush" Color="#B3000000" />
+
+  <!-- 强调色（设置里可换成自定义色，AccentColorService 在运行时覆盖这几个键） -->
+  <SolidColorBrush x:Key="AccentBrush" Color="#3482FF" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#4C92FF" />
+  <SolidColorBrush x:Key="AccentPressedBrush" Color="#2E73E6" />
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#1A3482FF" />
+  <SolidColorBrush x:Key="LinkBrush" Color="#0D84FF" />
+  <SolidColorBrush x:Key="SuccessBrush" Color="#05C575" />
+  <SolidColorBrush x:Key="WarningBrush" Color="#FF9800" />
+  <SolidColorBrush x:Key="ErrorBrush" Color="#FA311B" />
+  <SolidColorBrush x:Key="DangerBrush" Color="#FE3333" />
+
+  <!-- 卡片与分隔 -->
+  <SolidColorBrush x:Key="CardFillBrush" Color="#B2FFFFFF" />
+  <SolidColorBrush x:Key="CardFillSolidBrush" Color="#FFFFFF" />
+  <Color x:Key="CardBorderColor">#FFFFFFFF</Color>
+  <Color x:Key="GlassCardBorderColor">#CCFFFFFF</Color>
+  <SolidColorBrush x:Key="CardBorderBrush" Color="#14000000" />
+  <SolidColorBrush x:Key="CardHoverBrush" Color="#0A000000" />
+  <SolidColorBrush x:Key="DividerBrush" Color="#14000000" />
+  <SolidColorBrush x:Key="SeparatorBrush" Color="#14000000" />
+  <SolidColorBrush x:Key="IconBackgroundBrush" Color="#0D000000" />
+  <SolidColorBrush x:Key="AvatarFillBrush" Color="#0A000000" />
+
+  <!-- 左导航 -->
+  <SolidColorBrush x:Key="NavPanelBrush" Color="#66FFFFFF" />
+  <SolidColorBrush x:Key="NavItemHoverBrush" Color="#0F000000" />
+  <SolidColorBrush x:Key="NavItemSelectedBrush" Color="#1A3482FF" />
+  <SolidColorBrush x:Key="NavItemSelectedForegroundBrush" Color="#1D2129" />
+  <SolidColorBrush x:Key="NavItemForegroundBrush" Color="#4A4F57" />
+  <SolidColorBrush x:Key="NavGroupForegroundBrush" Color="#8A8F97" />
+
+  <!-- 控件 -->
+  <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="InputBorderBrush" Color="#C9CDD4" />
+  <SolidColorBrush x:Key="InputFocusBrush" Color="#3482FF" />
+  <SolidColorBrush x:Key="ButtonDisabledBrush" Color="#CCCCCC" />
+  <SolidColorBrush x:Key="ButtonNormalBrush" Color="#F7FBFE" />
+  <SolidColorBrush x:Key="ButtonHoverBrush" Color="#F0F0F0" />
+  <SolidColorBrush x:Key="ButtonClickBrush" Color="#E8E8E8" />
+  <SolidColorBrush x:Key="SegmentTrackBrush" Color="#0D000000" />
+  <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="SegmentForeground" Color="#CC000000" />
+  <SolidColorBrush x:Key="SegmentSelectedForeground" Color="#3482FF" />
+  <SolidColorBrush x:Key="ScrollBarThumbBrush" Color="#72000000" />
+  <SolidColorBrush x:Key="ScrollBarThumbHoverBrush" Color="#8F000000" />
+  <SolidColorBrush x:Key="ScrollBarThumbPressedBrush" Color="#A6000000" />
+  <SolidColorBrush x:Key="ProgressTrackBrush" Color="#1F000000" />
+  <SolidColorBrush x:Key="ToolTipBackgroundBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#14000000" />
+  <SolidColorBrush x:Key="ToolTipForegroundBrush" Color="#CC000000" />
+
+  <!-- 控制中心（XPM 原键名） -->
+  <SolidColorBrush x:Key="ControlCenterHomeDeviceIconFillBrush" Color="#0F000000" />
+  <SolidColorBrush x:Key="ControlCenterHomeDeviceIconHoverBrush" Color="#14000000" />
+  <SolidColorBrush x:Key="ControlCenterHomeDeviceIconPressedBrush" Color="#0A000000" />
+  <SolidColorBrush x:Key="ControlCenterHomeSegmentTrackBrush" Color="#0A000000" />
+  <SolidColorBrush x:Key="ControlCenterHomeStatusTipBackgroundBrush" Color="#E6EFFF" />
+  <SolidColorBrush x:Key="ControlCenterHomeStatusTipBorderBrush" Color="#99C0FF" />
+  <Color x:Key="ControlCenterHomeCardBorderColor">#FFFFFFFF</Color>
+  <SolidColorBrush x:Key="FuncItemBarBackgroundBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="FuncItemBarHoverBrush" Color="#F5F5F5" />
+  <SolidColorBrush x:Key="FuncItemBarPressedBrush" Color="#EBEBEB" />
+  <SolidColorBrush x:Key="FuncItemBarBorderBrush" Color="#19000000" />
+  <SolidColorBrush x:Key="FuncItemBarCheckedIconBackgroundBrush" Color="#26FFFFFF" />
+  <SolidColorBrush x:Key="FuncItemBarDescBrush" Color="#99333333" />
+  <SolidColorBrush x:Key="DeviceIconFillBrush" Color="#F0F2F2" />
+  <SolidColorBrush x:Key="DeviceCenterStatusBrush" Color="#3482FF" />
+
+  <!-- 提示条 -->
+  <SolidColorBrush x:Key="ToastBackgroundBrush" Color="#F2F7FF" />
+  <SolidColorBrush x:Key="ToastTextBrush" Color="#CC1D2129" />
+  <SolidColorBrush x:Key="ToastBorderBrush" Color="#14000000" />
+  <SolidColorBrush x:Key="WhiteBrush" Color="#FFFFFF" />
+</ResourceDictionary>

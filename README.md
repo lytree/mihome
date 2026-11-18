@@ -18,7 +18,7 @@
 - **MCP Server**：15 个工具，stdio + JSON-RPC 2.0，零外部依赖；设备读写与场景执行可选择本地优先
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
-- **桌面端**（`MiHome.Desktop`）：**WinUI 3** 原生窗口，扫码登录、按房间浏览设备、卡片直接开关、
+- **桌面端**（`MiHome.Desktop`）：**WPF** 原生窗口，扫码登录、按房间浏览设备、卡片直接开关、
   详情面板按 MIoT-Spec 现画控件（开关 / 滑块 / 下拉 / 动作按钮）、趋势曲线与 CSV 导出、场景一键执行、
   本地定时开关与自动化规则（属性/定时触发 + 动作链 + Webhook 通知）、自定义设备名、
   主题 / 强调色，以及系统托盘、小爱语音、更新检测
@@ -26,7 +26,7 @@
   （XiaomiPCManager）的 SmartShare 宿主 —— Thrift 管道、按方法名映射 `interconnect.*` 契约、
   **按原生 `FileAdapter` 实测形状做文件互传编解码**（deviceId 十六进制规范化、`count/transfers` 状态、
   `accept` 确认、事件新字段与热点事件合成）、进度归一化、设备历史、事件回调，外加同一窗口内的
-  WinUI 3 互联分区；唯一原生服务是小米电脑管家（`MiSmartShareHost.exe`），**不提供进程内 Mock**
+  互联分区（WPF）；唯一原生服务是小米电脑管家（`MiSmartShareHost.exe`），**不提供进程内 Mock**
   （找不到小米电脑管家时界面保持未连接并显示原因）
 
 ```
@@ -48,7 +48,7 @@ MiHome.sln
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Mcp         MCP Server
 ├─ src/MiHome.Interconnect 互联 RPC 契约层：Thrift 编解码、命名管道传输、文件互传编解码、设备/传输/共享桌面模型（零依赖、跨平台，只对接小米电脑管家）
-├─ src/MiHome.Desktop     桌面端：WinUI 3 单窗口承载两条产品线 —— 设备控制 + 设备互联分区（不进 sln，Windows 专用，见 1.4 / 1.5）
+├─ src/MiHome.Desktop     桌面端：WPF 单窗口承载两条产品线 —— 设备控制 + 设备互联分区（不进 sln，Windows 专用，见 1.4 / 1.5）
 ├─ tests/MiHome.Tests     xUnit 测试（488 个用例）
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
 ├─ build/build.cs         本地构建脚本（Cake.Sdk 单文件，需要 .NET 10 SDK）
@@ -262,20 +262,24 @@ Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自�
   优先走中枢网关本地，设备不在网关直连列表（BLE/Zigbee 子设备）时自动落到云端
 - 中枢通道惰性建立并缓存失败原因：没证书时立刻按「未配置」返回，不会让每个工具都白等一次连接超时
 
-### 1.4 桌面端（WinUI 3）
+### 1.4 桌面端（WPF）
 
-`src/MiHome.Desktop` 是同一套核心库上的 **原生 Windows 界面**（C# + WinUI 3），
+`src/MiHome.Desktop` 是同一套核心库上的 **原生 Windows 界面**（C# + WPF），
 对标 [MiHome-Windows](https://github.com/huanyuejue/MiHome-Windows) 的 PySide6 版本，
 把「窗口 + 托盘 + 挂件」那套 Python 实现换成了 .NET：界面逻辑仍是 MIoT-Spec 驱动，不针对型号写控件。
 
+> 2026-11-18 起界面栈由 WinUI 3 整体换成 WPF（`net10.0-windows10.0.19041.0` + `UseWPF`），
+> 布局与视觉以反编译的小米电脑管家 WPF 壳为准：1160×756 左导航主窗口 + 328×568 托盘控制中心浮层，
+> MiSans 字体、SVG 图标与四层亚克力底板都来自壳的安装目录（字体打进程序集，图标随产物复制）。
+
 ```bash
-# 运行（需要 .NET 10+ 运行时与 Windows App Runtime 2.6）
+# 运行（需要 .NET 10 桌面运行时；WPF 不再需要 Windows App Runtime）
 dotnet run --project src/MiHome.Desktop
 
-# 发布（框架依赖：目标机需装 .NET 10 桌面运行时 + Windows App Runtime 2.6）
+# 发布（框架依赖：目标机需装 .NET 10 桌面运行时）
 dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 
-# 与 CI / Release 同一条命令（会校验 App.xbf / 页面 xbf 是否进了发布清单）
+# 与 CI / Release 同一条命令（会校验 exe / dll 与 Assets/icons 是否进了发布清单）
 dotnet run build/build.cs -- --target=PublishDesktop
 
 # 桌面端运行包（唯一布局，2026-11-04 起不再随包 CLI）：
@@ -289,16 +293,14 @@ dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
 > 发布产物**不随包任何原生互联运行时**：设备互联依赖目标机安装的小米电脑管家（`MiSmartShareHost.exe`）。
 > 未安装时界面保持未连接并显示原因，**不回退进程内 Mock**。
 
-> **不要**用 `-p:WindowsAppSDKSelfContained=true` 出「绿色包」：只装 dotnet SDK 的机器上
-> 缺 VS 的 MRT/PRI 工具链（`EnableCoreMrtTooling` 只能关掉），产物拿不到本应用的 `resources.pri`，
-> 启动会在 `Microsoft.UI.Xaml.dll` 里以 `0xC000027B` 崩掉。发绿色包需要装了 Visual Studio
-> （含 UWP 构建任务）的机器来打。
+> WPF 不走 WinUI 的 PRI / MRT 工具链，只装 dotnet SDK 的机器也能直接发布；
+> 产物是平铺目录（exe 与 dll 同级），SVG 图标随产物复制，字体已打进程序集。
 
 **页面与功能**
 
 | 区域 | 内容 |
 | --- | --- |
-| **登录** | 米家 App 扫码；二维码用 QRCoder 算点阵后由 WinUI 直接画（不落图片、不反色，深色主题下照样能扫）。凭据与 `mihome` 命令行共用同一份 `auth.json` |
+| **登录** | 米家 App 扫码；二维码用 QRCoder 算点阵后由 WPF 直接画（不落图片、不反色，深色主题下照样能扫）。凭据与 `mihome` 命令行共用同一份 `auth.json` |
 | **设备** | 按房间分组，卡片显示产品图标、主数值（温湿度/功率）与在线状态，卡上开关直接可控；搜索、房间标签（可拖拽排序、可设启动默认）、环境概览胶囊（温湿度 / 开启数 / 耗材不足）、按间隔自动刷新；多键面板派生出的虚拟设备按自己的通道读写 |
 | **详情** | 标题旁可改本机设备名（不影响手机端，可一键恢复）；可挑「外显值」决定卡片上显示哪两项数值；面板按规格现画：`bool → 开关`、`value-range → 滑块`（松手才写云端）、`value-list → 下拉`、只读 → 数值；动作按钮带二次确认；底部「趋势」区可切 6 小时 / 24 小时 / 7 天，看数值属性曲线并按原始采样导出 CSV |
 | **自动化** | 规则列表 + 编辑器：触发条件为「设备属性满足条件」或「每天定时」，动作链可串「写属性 / 执行场景 / 等待 / 发送通知」；带冷却时间与「执行中」互斥，避免自己触发自己；每页同一张卡里配置 Webhook（企业微信 / 钉钉 / 自建接收端）并可发测试消息 |
@@ -345,11 +347,9 @@ dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
 
 **构建上的两个坑（都写进 csproj 了）**
 
-- WinUI 3 的 PRI 生成/打包输出组依赖 **Visual Studio 的 UWP 构建任务**（`AppxPackage` 目录下的
-  `Microsoft.Build.AppxPackage.dll`）。只装了 dotnet SDK 的机器上没有这些任务，会报 `MSB4062`；
-  csproj 里会探测该 DLL 是否存在，不存在就设 `EnableCoreMrtTooling=false` —— XAML 仍编译成 `.xbf`
-  松散文件随产物输出，非打包应用照常运行
-- 桌面工程**不进 `MiHome.sln`**：`net10.0-windows` + XAML 编译器只存在于 Windows，
+- WPF 的 XAML 编译进程序集，不再有 `.xbf` 松散文件；但 `Assets/icons/**/*.svg` 是按文件路径加载的
+  Content，漏拷会让界面降级成「只剩文字」，`PublishDesktop` / CI 因此守着图标文件是否在产物里
+- 桌面工程**不进 `MiHome.sln`**：`net10.0-windows` + WPF 的 XAML 编译器只存在于 Windows，
   进了 sln 会让 Linux 那条 CI 直接红。CI 里单独有一个 `desktop` 作业在 windows-latest 上构建它
 
 **数据文件**（`%LOCALAPPDATA%\MiHome.NET`）：
@@ -363,9 +363,9 @@ dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
 > 界面相关的问题先看 `logs\desktop-*.log`：桌面程序崩在 XAML/WinRT 里时控制台什么都留不下，
 > 启动到哪一步、抛了什么异常、小米电脑管家宿主是否拉起并握手成功，只有这个文件里有。
 
-### 1.5 设备互联（WinUI 3）
+### 1.5 设备互联（WPF）
 
-桌面端左侧导航的「设备互联」分区，是把设备互联这一层用 **C# + WinUI 3** 实现的原生界面
+桌面端左侧导航的「设备互联」分区，是把设备互联这一层用 **C# + WPF** 实现的原生界面
 （与设备控制共用同一个窗口、同一份设置与同一个数据目录）。协议与业务语义在
 `src/MiHome.Interconnect`（`net10.0`、零第三方依赖、跨平台可构建）；逆向整理见
 [`docs/hyperconnect/`](docs/hyperconnect/README.md)，模块映射表见
@@ -377,7 +377,7 @@ dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
 > 自 **2026-11-03 起明确不做**，不再作为扩展范围。
 
 ```bash
-# 直接运行（非打包 + 自带 Windows App SDK 运行时）
+# 直接运行（需要 .NET 10 桌面运行时）
 dotnet run --project src/MiHome.Desktop
 
 # 发布绿色包
@@ -404,12 +404,13 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 > 平台 / 私有网络 / 定位授权三项诊断已接到设置页「高级设置」。
 
 > **无 WebView**：原 Electron 客户端是 Web 技术栈（Electron + React），
-> 本重写的界面**全部是 WinUI3 原生控件**——不引用 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥。
+> 本重写的界面**全部是 WPF 原生控件**——不引用 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥。
 
-> **界面规范是 Fluent 2（Windows 11）**：外壳为 Mica 背景 + `NavigationView`（10 个功能项 + 设置页脚 +
-> 连接状态页脚），颜色 / 字号 / 圆角全部走 `App.xaml` 的主题令牌（Light / Dark / HighContrast 三套，
-> 跟随系统实时切换），不再写死深色皮肤；令牌表、页间映射与验证方式见
-> [`docs/hyperconnect/11-fluent2-ui.md`](docs/hyperconnect/11-fluent2-ui.md)。
+> **界面形态照小米电脑管家的 WPF 壳**（2026-11-18）：主窗口 1160×756（自绘标题栏 + 左侧导航 +
+> 内容区），托盘控制中心是 328×568 的独立浮层（四层亚克力底板交给 DWM，见 `Services/WindowBackdrop.cs`）；
+> 字体 MiSans、图标 SVG 与强调色 `#3482FF` 均取自壳的安装目录，色板在 `Themes/Colors.*.xaml`
+> （Light / Dark 两套，跟随系统实时切换），控件模板在 `Themes/Controls.xaml`（全部自绘，不用系统默认边框）。
+> 历史设计文档 [`docs/hyperconnect/11-fluent2-ui.md`](docs/hyperconnect/11-fluent2-ui.md) 是 WinUI 3 时期的口径，仅作参考。
 
 **互联只走小米电脑管家**：设备互联直接连 `MiSmartShareHost.exe` 的 Thrift 管道
 （`\\.\pipe\xpm2_mi_smart_share_host_thrift_v1`，TBinaryProtocol，服务方法 `InvokeJson(method, request)`，
@@ -435,13 +436,13 @@ dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 
 | 项 | 原实现 | 本重写 |
 | --- | --- | --- |
-| UI 通信 | React + Electron IPC（647 条通道） | WinUI 3 六页 + MVVM，VM 直接调契约层（没有 IPC 桥、没有 WebView） |
+| UI 通信 | React + Electron IPC（647 条通道） | WPF 页面 + MVVM，VM 直接调契约层（没有 IPC 桥、没有 WebView） |
 | 原生编解码 | `micontinuity_sdk.dll` / `libmirror.dll` | 不重写：互联走小米电脑管家 `MiSmartShareHost.exe` 的 Thrift 管道 |
 | 文件互传形状 | JS 按契约文档做归一化 | 按 `FileAdapter` 1.2.0.34 **实测形状**编解码（`count/transfers`、`accept`、`fileType`），旧形状仅作兼容读取 |
 | Agent 平台 | `packages/engine*`（≈900 个模块） | 不做（端侧 AI Agent 与互联无关） |
 | Mock | JS 版测试替身 | 不提供：找不到小米电脑管家时界面保持未连接并显示原因 |
 
-> `MiHome.Desktop`（设备控制 + 设备互联）**不进 `MiHome.sln`**（WinUI 3 只能在 Windows 构建），
+> `MiHome.Desktop`（设备控制 + 设备互联）**不进 `MiHome.sln`**（WPF 只能在 Windows 构建），
 > CI 里单独有一个 `desktop` 作业；契约层 `MiHome.Interconnect` 在 sln 里，Linux 也能构建与跑测试。
 
 ---
@@ -683,7 +684,7 @@ dotnet test
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
-| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验 WinUI 松散资源、跑 `PublishWindows` 校验平铺布局（exe/dll 同级 / 根目录不许有脚本 / 不许残留 `bin/` 或 `native-interconnect/` / 脚本不该再产 zip），最后把带版本号的运行包**目录**作为附件上传 |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验发布清单（exe / dll / `Assets/icons`）、跑 `PublishWindows` 校验平铺布局（exe/dll 同级 / 根目录不许有脚本 / 不许残留 `bin/` 或 `native-interconnect/` / 脚本不该再产 zip），最后把带版本号的运行包**目录**作为附件上传 |
 | `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ Windows 运行包（`PublishWindows`，平铺目录）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release（2026-11-17 起不再附带 CLI） |
 
 **只发 Windows 产物，也不再发 nupkg**（2026-11-08 收敛）：非 Windows 的 CLI
@@ -705,7 +706,7 @@ git push origin v0.3.0
 - Windows 运行包**与本地跑的是同一种布局**（`PublishWindows`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**）：
   `artifacts/publish/windows/mihome-windows-<版本>-x64/`，`mihome-desktop.exe` 与
   `mihome-desktop.dll` 以及其余 dll 同级（**2026-11-12 起从「根启动器 + bin/」回到平铺**），
-  WinUI 资源（`*.xbf`、`Views/`、`Controls/`、`Themes/`、`Assets/`）也在根目录，
+  界面资源（`Assets/`：SVG 图标与 ico；字体已打进程序集）也在根目录，
   另带 `LICENSE` 与 `README-WINDOWS.txt`；apphost 内嵌路径保持原样，**不再做任何改写**
   （原 `PatchAppHost` / `build/AppHostPatcher.cs` 已删）。构建时会校验 exe 与 dll 同级、
   拒绝根目录出现 `.cmd` / `.ps1` 中转脚本、拒绝残留 `bin/` 与 `native-interconnect/`；

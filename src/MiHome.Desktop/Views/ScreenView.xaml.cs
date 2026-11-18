@@ -1,0 +1,39 @@
+using System.Windows;
+using System.Windows.Controls;
+using MiHome.Desktop.ViewModels;
+
+namespace MiHome.Desktop.Views;
+
+/// <summary>妙享桌面子页：目标设备与状态、打开 / 断开 / 激活、控制栏设置与最近应用。</summary>
+/// <remarks>
+/// 设备、状态、控制栏设置与最近应用全部来自 <see cref="ScreenViewModel"/>；
+/// 本类只做首次刷新、最近应用图标的按需解码与卸载时的摘订。
+/// </remarks>
+public sealed partial class ScreenView : UserControl
+{
+    /// <summary>创建妙享桌面页。</summary>
+    public ScreenView()
+    {
+        InitializeComponent();
+        ViewModel = new ScreenViewModel();
+        DataContext = ViewModel;
+
+        Unloaded += OnUnloaded;
+
+        _ = ViewModel.RefreshAsync();
+    }
+
+    /// <summary>妙享桌面 ViewModel。</summary>
+    public ScreenViewModel ViewModel { get; }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Detach();
+
+    /// <summary>列表项进树时补一次图标解码（<c>iconUrl</c> 是裸 base64，只解一次）。</summary>
+    private void OnRecentAppLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: RecentAppItem item })
+        {
+            _ = item.EnsureIconAsync();
+        }
+    }
+}

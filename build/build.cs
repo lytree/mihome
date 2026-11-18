@@ -52,20 +52,18 @@ string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new
     $"MiHome.NET Windows 运行包（平铺布局）{version}",
     "",
     "目录说明：",
-    "- mihome-desktop.exe      桌面端启动器（WinUI 3），双击即可运行。",
+    "- mihome-desktop.exe      桌面端启动器（WPF），双击即可运行。",
     "- *.dll / deps.json / runtimeconfig.json",
     "                          运行时。exe 与 dll 同级，apphost 内嵌路径保持原样，",
     "                          不需要任何改写（2026-11-12 起不再用「根启动器 + bin/」布局）。",
-    "- App.xbf / MainWindow.xbf / Views / Controls / Themes / Assets",
-    "                          界面资源。WinUI 的 ms-appx:/// 以 exe 所在目录为基准解析，",
-    "                          与启动器同级即可。",
+    "- Assets/icons            控制中心 SVG 图标（按当前主题选 Light / Dark 变体）。",
+    "- Assets/mihome.ico       窗口与托盘图标；字体与背景已打进程序集（Themes/*.xaml 里按 pack:// 引用）。",
     "",
     "根目录不提供 .cmd / .ps1 之类的中转启动脚本：双击 mihome-desktop.exe 即可运行。",
     "",
     "运行要求：",
     "- Windows 10 1809 或更高版本（x64）",
-    "- .NET 10 桌面运行时",
-    "- Windows App Runtime 2.6",
+    "- .NET 10 桌面运行时（WPF 不再需要 Windows App Runtime）",
     "",
     "设备互联 / 妙享桌面：",
     "- 依赖本机安装的小米电脑管家（MiSmartShareHost.exe）；应用启动后自动连接它的 SmartShare 宿主，",
@@ -131,8 +129,8 @@ Task("Build")
 foreach (var (taskName, project) in windowsOnlyProjects)
 {
     Task(taskName)
-        .Description($"构建 {project}（WinUI 3，仅 Windows）")
-        .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 WinUI 3 构建")
+        .Description($"构建 {project}（WPF，仅 Windows）")
+        .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 WPF 构建")
         .IsDependentOn("Restore")
         .Does(() =>
         {
@@ -145,7 +143,7 @@ foreach (var (taskName, project) in windowsOnlyProjects)
 }
 
 Task("BuildWindowsOnly")
-    .Description("编译 WinUI 3 桌面端（设备控制 + 设备互联，仅 Windows）")
+    .Description("编译 WPF 桌面端（设备控制 + 设备互联，仅 Windows）")
     .IsDependentOn("BuildDesktop");
 
 Task("Test")
@@ -164,8 +162,8 @@ Task("Test")
     });
 
 Task("PublishDesktop")
-    .Description("发布桌面端（WinUI 3，win-x64，框架依赖）")
-    .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 WinUI 3 发布")
+    .Description("发布桌面端（WPF，win-x64，框架依赖）")
+    .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过桌面端发布")
     .Does(() =>
     {
         var output = $"{artifacts}/publish/desktop";
@@ -185,14 +183,15 @@ Task("PublishDesktop")
             ArgumentCustomization = args => WithVersion(args),
         });
 
-        // 发布清单必须带 WinUI 松散资源：缺 App.xbf / 页面 xbf 时启动会在 Microsoft.UI.Xaml.dll 里 0xC000027B
+        // 发布清单必须带启动器、应用 dll 与图标资源：
+        // WPF 的 XAML 已编译进程序集（不再有 xbf 松散文件），但 SVG 图标是按文件路径加载的，
+        // 少了 Assets/icons 界面会降级成「只剩文字」，所以这里守住它们。
         var required = new[]
         {
             "mihome-desktop.exe",
-            "App.xbf",
-            "MainWindow.xbf",
-            "Themes/ControlBorders.xbf",
-            "Views/SettingsPage.xbf",
+            "mihome-desktop.dll",
+            "Assets/mihome.ico",
+            "Assets/icons/btnicon/general-more.svg",
             "MiHome.Core.dll",
             "MiHome.Interconnect.dll",
         };
@@ -216,7 +215,7 @@ Task("PublishDesktop")
 // 那套布局的唯一动机是把上百 MB 的随包 native-interconnect 挪进 bin/，
 // 现在不再随包原生运行时（互联只连系统安装的小米电脑管家），这份复杂度没有存在理由。
 
-// 删除产物里的空目录（根目录本身保留）：发布产物可能带空子目录（xbf 目录、运行时留下的空目录等），
+// 删除产物里的空目录（根目录本身保留）：发布产物可能带空子目录（运行时留下的空目录等），
 // 重复发布时这些目录会一层层残留。自底向上删，父目录下一次递归就能判断为空。
 int PruneEmptyDirectories(string directory)
 {
@@ -235,7 +234,7 @@ int PruneEmptyDirectories(string directory)
 }
 
 Task("PublishWindows")
-    .Description("发布 Windows 桌面端运行包（平铺目录：exe、dll 与 WinUI 资源同级；只出目录，不产 zip）")
+    .Description("发布 Windows 桌面端运行包（平铺目录：exe、dll 与图标资源同级；只出目录，不产 zip）")
     .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
     .IsDependentOn("PublishDesktop")
     .Does(() =>
@@ -253,10 +252,10 @@ Task("PublishWindows")
         CleanDirectory(parent);
         CreateDirectory(output);
 
-        // 1) 桌面端整份产物拷到包根目录：exe / dll / xbf 全平铺，apphost 内嵌路径保持原样
+        // 1) 桌面端整份产物拷到包根目录：exe / dll / Assets 全平铺，apphost 内嵌路径保持原样
         CopyDirectory($"{artifacts}/publish/desktop", output);
 
-        // 2) 启动器与应用 dll 必须同级（PublishDesktop 已校验 exe 与 xbf，这里守布局本身）
+        // 2) 启动器与应用 dll 必须同级（PublishDesktop 已校验 exe / dll 与图标，这里守布局本身）
         const string launcher = "mihome-desktop.exe";
         const string appDll = "mihome-desktop.dll";
         if (!FileExists(System.IO.Path.Combine(output, launcher)))
@@ -314,7 +313,7 @@ Task("PublishWindows")
         Information($"Windows 运行包目录：{output}");
     });
 
-// CI 的「构建与测试」作业：跨平台，不含 WinUI 3（那两个项目在各自作业里编）
+// CI 的「构建与测试」作业：跨平台，不含 WPF 桌面端（它在独立的 Windows 作业里编）
 Task("Ci")
     .Description("CI 构建测试作业：构建 → 测试")
     .IsDependentOn("Build")

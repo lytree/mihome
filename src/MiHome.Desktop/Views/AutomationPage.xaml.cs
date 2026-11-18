@@ -1,110 +1,153 @@
+using System.Collections.Specialized;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
 using MiHome.Desktop.Services;
 using MiHome.Desktop.ViewModels;
+using MiHome.Scenes;
 using MiHome.Spec;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>自动化页：规则列表 + 规则编辑器 + Webhook 配置。</summary>
-public sealed partial class AutomationPage : Page
+/// <summary>「自动化」页：规则列表 + 内联规则编辑器 + Webhook 配置。</summary>
+/// <remarks>
+/// 编辑器里的动作行由代码构建：动作类型决定要露哪几个下拉 / 输入框，XAML 里写死四套面板反而更难维护。
+/// 编辑只碰 <see cref="AutomationRule"/> 里真实存在的字段，保存走 <see cref="AutomationPageViewModel.SaveRule"/>。
+/// </remarks>
+public sealed partial class AutomationPage : UserControl, IRefreshablePage
 {
-    private readonly List<ActionRowEditor> _rows = new();
-    private StackPanel? _actionsHost;
+    private static readonly (string Label, string Value)[] Operators =
+    {
+        ("大于 >", ">"),
+        ("不小于 ≥", ">="),
+        ("小于 <", "<"),
+        ("不大于 ≤", "<="),
+        ("等于 =", "=="),
+        ("不等于 ≠", "!="),
+    };
 
-    /// <summary>创建页面。</summary>
+    private readonly List<ActionRow> _actionRows = [];
+
+    private bool _loaded;
+    private AutomationRule? _editing;
+    private StackPanel? _actionHost;
+    private TextBox? _nameBox;
+    private ComboBox? _triggerBox;
+    private ComboBox? _deviceBox;
+    private ComboBox? _propertyBox;
+    private ComboBox? _operatorBox;
+    private TextBox? _timeBox;
+    private TextBox? _cooldownBox;
+    private Func<string?>? _readTriggerValue;
+
+    /// <summary>创建自动化页。</summary>
     public AutomationPage()
     {
         InitializeComponent();
+
         ViewModel = new AutomationPageViewModel(App.Current.Hub, App.Current.Automation);
+        DataContext = ViewModel;
+
+        ViewModel.Rules.CollectionChanged += OnRulesCollectionChanged;
+        App.Current.Automation.RulesChanged += OnServiceRulesChanged;
         Loaded += OnLoaded;
-        Unloaded += OnUnloaded;
+        Unloaded += (_, _) => Detach();
+
+        UpdateRuleState();
     }
 
-    /// <summary>视图模型。</summary>
+    /// <summary>页面 ViewModel。</summary>
     public AutomationPageViewModel ViewModel { get; }
+
+    /// <inheritdoc />
+    public string PageTag => "automation";
+
+    /// <inheritdoc />
+    public void Refresh() => _ = ViewModel.LoadAsync();
+
+    /// <inheritdoc />
+    public void Detach()
+    {
+        ViewModel.Rules.CollectionChanged -= OnRulesCollectionChanged;
+        App.Current.Automation.RulesChanged -= OnServiceRulesChanged;
+    }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        App.Current.Automation.RulesChanged += OnRulesChanged;
+        if (_loaded)
+        {
+            return;
+        }
+
+        _loaded = true;
         await ViewModel.LoadAsync();
-        StatusText.Text = ViewModel.Status;
+        UpdateRuleState();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) => App.Current.Automation.RulesChanged -= OnRulesChanged;
+    private void OnRulesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateRuleState();
 
-    private void OnRulesChanged(object? sender, EventArgs e)
+    /// <summary>规则引擎跑完一轮后只刷新已有行的文案，不重建列表（否则会从开关脚下抽掉事件源）。</summary>
+    private void OnServiceRulesChanged(object? sender, EventArgs e)
     {
-        // 只刷新已有行的文案，不重建列表：开关自己那一条时重建 ItemsSource 会把事件源从脚下抽掉
         foreach (var rule in ViewModel.Rules)
         {
             rule.Refresh();
         }
 
-        StatusText.Text = ViewModel.Status;
+        UpdateRuleState();
     }
+
+    private void UpdateRuleState()
+        => EmptyPanel.Visibility = ViewModel.Rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
     // ---------------------------------------------------------------- 列表操作
 
     private void OnNewRuleClick(object sender, RoutedEventArgs e) => _ = ShowEditorAsync(null);
 
-    private void OnEditRuleClick(object sender, RoutedEventArgs e)
+    private async void OnEditRuleClick(object sender, RoutedEventArgs e)
     {
-        if (FindEntry(sender) is { } entry)
+        if ((sender as FrameworkElement)?.DataContext is AutomationRuleViewModel entry)
         {
-            _ = ShowEditorAsync(entry.Rule);
+            await ShowEditorAsync(entry.Rule);
         }
     }
 
     private async void OnDeleteRuleClick(object sender, RoutedEventArgs e)
     {
-        if (FindEntry(sender) is not { } entry)
+        if ((sender as FrameworkElement)?.DataContext is not AutomationRuleViewModel entry)
         {
             return;
         }
 
-        var dialog = new ContentDialog
+        var confirmed = await DialogService.ConfirmAsync(
+            "删除规则",
+            $"确定删除「{entry.Rule.Name}」吗？",
+            "删除",
+            "取消");
+        if (!confirmed)
         {
-            XamlRoot = XamlRoot,
-            Title = "删除规则",
-            Content = $"确定删除「{entry.Rule.Name}」吗？",
-            PrimaryButtonText = "删除",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-        };
-
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-        {
-            ViewModel.RemoveRule(entry);
-            StatusText.Text = ViewModel.Status;
+            return;
         }
+
+        ViewModel.RemoveRule(entry);
+        UpdateRuleState();
     }
 
     private async void OnRunRuleClick(object sender, RoutedEventArgs e)
     {
-        if (FindEntry(sender) is not { } entry)
+        if ((sender as FrameworkElement)?.DataContext is AutomationRuleViewModel entry)
         {
-            return;
+            await ViewModel.RunNowAsync(entry);
         }
-
-        await ViewModel.RunNowAsync(entry);
-        StatusText.Text = ViewModel.Status;
     }
 
-    private async void OnTestWebhookClick(object sender, RoutedEventArgs e)
-    {
-        await ViewModel.TestWebhookAsync();
-        StatusText.Text = ViewModel.Status;
-    }
-
-    private static AutomationRuleViewModel? FindEntry(object sender)
-        => (sender as FrameworkElement)?.DataContext as AutomationRuleViewModel;
+    private async void OnTestWebhookClick(object sender, RoutedEventArgs e) => await ViewModel.TestWebhookAsync();
 
     // ---------------------------------------------------------------- 编辑器
 
     private async Task ShowEditorAsync(AutomationRule? existing)
     {
+        // 设备 / 场景清单是下拉的数据源，第一次打开编辑器时补一次
         if (ViewModel.Devices.Count == 0)
         {
             await ViewModel.LoadAsync();
@@ -114,111 +157,105 @@ public sealed partial class AutomationPage : Page
             ? new AutomationRule { Name = $"规则 {ViewModel.Rules.Count + 1}" }
             : Clone(existing);
 
-        var nameBox = new TextBox { Header = "规则名", Text = rule.Name };
+        _editing = rule;
+        EditorTitle.Text = existing is null ? "新建规则" : "编辑规则";
+        BuildEditor(rule);
 
-        var triggerBox = new ComboBox { Header = "触发方式", HorizontalAlignment = HorizontalAlignment.Stretch };
-        triggerBox.Items.Add("设备属性满足条件");
-        triggerBox.Items.Add("每天定时");
-        triggerBox.SelectedIndex = rule.TriggerType == AutomationTrigger.Time ? 1 : 0;
+        EditorPanel.Visibility = Visibility.Visible;
+        EditorPanel.BringIntoView();
+    }
 
-        // 属性触发
-        var deviceBox = new ComboBox
+    private void BuildEditor(AutomationRule rule)
+    {
+        EditorHost.Children.Clear();
+        _actionRows.Clear();
+        _actionHost = null;
+        _readTriggerValue = null;
+
+        _nameBox = new TextBox { Text = rule.Name, Width = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        EditorHost.Children.Add(Field("规则名", _nameBox));
+
+        _triggerBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
+        _triggerBox.Items.Add("设备属性满足条件");
+        _triggerBox.Items.Add("每天定时");
+        _triggerBox.SelectedIndex = rule.TriggerType == AutomationTrigger.Time ? 1 : 0;
+        EditorHost.Children.Add(Field("触发方式", _triggerBox));
+
+        _deviceBox = new ComboBox
         {
-            Header = "设备",
-            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Width = 260,
+            HorizontalAlignment = HorizontalAlignment.Left,
             DisplayMemberPath = "Name",
             ItemsSource = ViewModel.Devices,
         };
 
-        var propertyBox = new ComboBox { Header = "属性", HorizontalAlignment = HorizontalAlignment.Stretch };
+        _propertyBox = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
 
-        var operatorBox = new ComboBox { Header = "运算符", HorizontalAlignment = HorizontalAlignment.Stretch };
+        _operatorBox = new ComboBox { Width = 160, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var (label, _) in Operators)
         {
-            operatorBox.Items.Add(label);
+            _operatorBox.Items.Add(label);
         }
 
-        operatorBox.SelectedIndex = Math.Max(0, Array.FindIndex(Operators, item => item.Value == rule.Operator));
+        _operatorBox.SelectedIndex = Math.Max(0, Array.FindIndex(Operators, item => item.Value == rule.Operator));
 
-        var valueHost = new ContentControl();
-        Func<string?> readTriggerValue = () => null;
+        var valueHost = new ContentControl { HorizontalAlignment = HorizontalAlignment.Left };
+        var valuePanel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        valuePanel.Children.Add(Caption("取值"));
+        valueHost.Margin = new Thickness(0, 4, 0, 0);
+        valuePanel.Children.Add(valueHost);
 
-        var propertyPanel = new StackPanel { Spacing = 10 };
-        propertyPanel.Children.Add(deviceBox);
-        propertyPanel.Children.Add(propertyBox);
-        propertyPanel.Children.Add(operatorBox);
-        propertyPanel.Children.Add(valueHost);
+        var propertyPanel = new StackPanel();
+        propertyPanel.Children.Add(Field("设备", _deviceBox));
+        propertyPanel.Children.Add(Field("属性", _propertyBox));
+        propertyPanel.Children.Add(Field("运算符", _operatorBox));
+        propertyPanel.Children.Add(valuePanel);
 
-        // 定时触发
-        var timePicker = new TimePicker
+        _timeBox = new TextBox { Text = rule.Time, Width = 120, HorizontalAlignment = HorizontalAlignment.Left };
+        var timePanel = Field("触发时刻（HH:mm）", _timeBox);
+
+        // 属性变化：重读该设备的属性下拉，再按选中的属性重建取值编辑器
+        _deviceBox.SelectionChanged += async (_, _) =>
+            await LoadPropertiesAsync((_deviceBox.SelectedItem as DeviceOption)?.Did, _propertyBox, rule.PropertyKey);
+
+        _propertyBox.SelectionChanged += (_, _) =>
         {
-            Header = "触发时刻",
-            ClockIdentifier = "24HourClock",
-            MinuteIncrement = 1,
-            SelectedTime = rule.TimeOfDay is { } time ? time.ToTimeSpan() : new TimeSpan(7, 0, 0),
-        };
-
-        var cooldownBox = new NumberBox
-        {
-            Header = "冷却时间（秒）",
-            Minimum = 0,
-            Maximum = 86_400,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
-            Value = Math.Clamp(rule.CooldownSeconds, 0, 86_400),
-        };
-
-        _rows.Clear();
-        _actionsHost = new StackPanel { Spacing = 8 };
-
-        var addAction = new Button { Content = "添加动作" };
-        addAction.Click += (_, _) =>
-        {
-            AddActionRow(new AutomationAction());
-            RelayoutActions();
-        };
-
-        // 设备切换后重载属性
-        deviceBox.SelectionChanged += async (_, _) =>
-        {
-            var did = (deviceBox.SelectedItem as DeviceOption)?.Did;
-            IReadOnlyList<MiotProperty> properties = did is null ? Array.Empty<MiotProperty>() : await ViewModel.GetPropertiesAsync(did);
-
-            propertyBox.ItemsSource = properties;
-            propertyBox.DisplayMemberPath = nameof(MiotProperty.Description);
-
-            var index = properties.ToList().FindIndex(property => DeviceHub.PropertyKey(property.Service.Iid, property.Iid) == rule.PropertyKey);
-            propertyBox.SelectedIndex = index >= 0 ? index : properties.Count > 0 ? 0 : -1;
-        };
-
-        propertyBox.SelectionChanged += (_, _) =>
-        {
-            var property = propertyBox.SelectedItem as MiotProperty;
+            var property = (_propertyBox.SelectedItem as PropertyChoice)?.Property;
             var (editor, read) = BuildValueEditor(property, rule.Value);
-            readTriggerValue = read;
+            _readTriggerValue = read;
             valueHost.Content = editor;
         };
 
-        // 初始选中
-        var deviceIndex = ViewModel.Devices.ToList().FindIndex(device => device.Did == rule.Did);
-        deviceBox.SelectedIndex = deviceIndex >= 0 ? deviceIndex : ViewModel.Devices.Count > 0 ? 0 : -1;
+        EditorHost.Children.Add(propertyPanel);
+        EditorHost.Children.Add(timePanel);
 
-        var cooldownPanel = new StackPanel { Spacing = 10 };
-        cooldownPanel.Children.Add(cooldownBox);
-
-        var typeSelector = new StackPanel { Spacing = 10 };
-        typeSelector.Children.Add(triggerBox);
-        typeSelector.Children.Add(propertyPanel);
-        typeSelector.Children.Add(timePicker);
+        _cooldownBox = new TextBox
+        {
+            Text = Math.Clamp(rule.CooldownSeconds, 0, 86_400).ToString(CultureInfo.InvariantCulture),
+            Width = 120,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        EditorHost.Children.Add(Field("冷却时间（秒）", _cooldownBox));
 
         void SyncTrigger()
         {
-            var isTime = triggerBox.SelectedIndex == 1;
+            var isTime = _triggerBox.SelectedIndex == 1;
             propertyPanel.Visibility = isTime ? Visibility.Collapsed : Visibility.Visible;
-            timePicker.Visibility = isTime ? Visibility.Visible : Visibility.Collapsed;
+            timePanel.Visibility = isTime ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        triggerBox.SelectionChanged += (_, _) => SyncTrigger();
+        _triggerBox.SelectionChanged += (_, _) => SyncTrigger();
         SyncTrigger();
+
+        EditorHost.Children.Add(new TextBlock
+        {
+            Text = "动作链（按顺序执行）",
+            Style = (Style)FindResource("SectionTitleTextStyle"),
+            Margin = new Thickness(0, 6, 0, 8),
+        });
+
+        _actionHost = new StackPanel();
+        EditorHost.Children.Add(_actionHost);
 
         foreach (var action in rule.Actions)
         {
@@ -227,94 +264,150 @@ public sealed partial class AutomationPage : Page
 
         RelayoutActions();
 
-        var body = new StackPanel { Spacing = 12, Width = 520 };
-        body.Children.Add(nameBox);
-        body.Children.Add(typeSelector);
-        body.Children.Add(cooldownPanel);
-        body.Children.Add(new TextBlock { Text = "动作链（按顺序执行）", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        body.Children.Add(_actionsHost);
-        body.Children.Add(addAction);
-
-        var dialog = new ContentDialog
+        var addAction = new Button
         {
-            XamlRoot = XamlRoot,
-            Title = existing is null ? "新建规则" : "编辑规则",
-            Content = new ScrollViewer
+            Content = "添加动作",
+            Style = (Style)FindResource("BaseButtonStyle"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 4, 0, 14),
+        };
+        addAction.Click += (_, _) =>
+        {
+            if (_actionRows.Count >= 6)
             {
-                MaxHeight = 560,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Content = body,
-            },
-            PrimaryButtonText = "保存",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Primary,
+                ViewModel.Status = "一条规则最多 6 个动作";
+                return;
+            }
+
+            AddActionRow(new AutomationAction());
+            RelayoutActions();
+        };
+        EditorHost.Children.Add(addAction);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
         };
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        var cancel = new Button
+        {
+            Content = "取消",
+            Style = (Style)FindResource("GhostButtonStyle"),
+            MinWidth = 76,
+        };
+        cancel.Click += OnEditorCancelClick;
+
+        var save = new Button
+        {
+            Content = "保存",
+            Style = (Style)FindResource("PrimaryButtonStyle"),
+            MinWidth = 76,
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        save.Click += OnEditorSaveClick;
+
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(save);
+        EditorHost.Children.Add(buttons);
+
+        // 选中的设备 / 属性：设置 SelectedIndex 会触发上面的 SelectionChanged，属性与取值自动补齐
+        var deviceIndex = ViewModel.Devices.ToList().FindIndex(device => device.Did == rule.Did);
+        _deviceBox.SelectedIndex = deviceIndex;
+
+        // 规则里的设备不在当前清单里（未登录 / 设备已移除）时，用存下来的属性键补一次属性下拉
+        if (deviceIndex < 0 && rule.Did is { Length: > 0 } did)
+        {
+            _ = LoadPropertiesAsync(did, _propertyBox, rule.PropertyKey);
+        }
+    }
+
+    private void OnEditorCancelClick(object sender, RoutedEventArgs e) => CloseEditor();
+
+    private void CloseEditor()
+    {
+        EditorPanel.Visibility = Visibility.Collapsed;
+        EditorHost.Children.Clear();
+        _actionRows.Clear();
+        _actionHost = null;
+        _editing = null;
+    }
+
+    private void OnEditorSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (_editing is not { } rule
+            || _nameBox is null
+            || _triggerBox is null
+            || _cooldownBox is null)
         {
             return;
         }
 
-        rule.Name = string.IsNullOrWhiteSpace(nameBox.Text) ? "未命名规则" : nameBox.Text.Trim();
-        rule.TriggerType = triggerBox.SelectedIndex == 1 ? AutomationTrigger.Time : AutomationTrigger.Property;
-        rule.CooldownSeconds = double.IsNaN(cooldownBox.Value) ? 0 : (int)cooldownBox.Value;
+        rule.Name = string.IsNullOrWhiteSpace(_nameBox.Text) ? "未命名规则" : _nameBox.Text.Trim();
+        rule.CooldownSeconds = ParseInt(_cooldownBox.Text, rule.CooldownSeconds, 0, 86_400);
 
-        if (rule.TriggerType == AutomationTrigger.Time)
+        var isTime = _triggerBox.SelectedIndex == 1;
+        rule.TriggerType = isTime ? AutomationTrigger.Time : AutomationTrigger.Property;
+
+        if (isTime)
         {
-            rule.Time = (timePicker.SelectedTime ?? new TimeSpan(7, 0, 0)).ToString(@"hh\:mm");
+            var time = _timeBox is not null && TimeOnly.TryParse(_timeBox.Text.Trim(), out var parsed)
+                ? parsed
+                : new TimeOnly(7, 0);
+            rule.Time = time.ToString("HH:mm", CultureInfo.InvariantCulture);
         }
         else
         {
-            var device = deviceBox.SelectedItem as DeviceOption;
-            var property = propertyBox.SelectedItem as MiotProperty;
+            var device = _deviceBox?.SelectedItem as DeviceOption;
+            var property = (_propertyBox?.SelectedItem as PropertyChoice)?.Property;
 
             rule.Did = device?.Did;
             rule.DeviceName = device?.Name;
             rule.PropertyKey = property is null ? null : DeviceHub.PropertyKey(property.Service.Iid, property.Iid);
             rule.PropertyName = property is null ? null : ControlFormatter.Label(property);
-            rule.Operator = operatorBox.SelectedIndex >= 0 ? Operators[operatorBox.SelectedIndex].Value : ">";
-            rule.Value = readTriggerValue();
+            rule.Operator = _operatorBox is { SelectedIndex: >= 0 } ? Operators[_operatorBox.SelectedIndex].Value : ">";
+            rule.Value = _readTriggerValue?.Invoke();
         }
 
         rule.Actions = CollectActions();
-
         ViewModel.SaveRule(rule);
-        StatusText.Text = ViewModel.Status;
+        CloseEditor();
     }
 
-    /// <summary>把动作行重建到容器里（行数变化后调用）。</summary>
-    private void RelayoutActions()
+    private async Task LoadPropertiesAsync(string? did, ComboBox propertyBox, string? selectedKey)
     {
-        if (_actionsHost is null)
+        try
         {
-            return;
-        }
+            IReadOnlyList<MiotProperty> properties = did is null
+                ? Array.Empty<MiotProperty>()
+                : await ViewModel.GetPropertiesAsync(did);
 
-        _actionsHost.Children.Clear();
-        foreach (var row in _rows)
-        {
-            _actionsHost.Children.Add(row.Root);
-        }
+            var choices = properties
+                .Select(property => new PropertyChoice(property, ControlFormatter.Label(property)))
+                .ToList();
 
-        if (_rows.Count == 0)
+            propertyBox.ItemsSource = choices;
+            var index = choices.FindIndex(choice =>
+                DeviceHub.PropertyKey(choice.Property.Service.Iid, choice.Property.Iid) == selectedKey);
+            propertyBox.SelectedIndex = index >= 0 ? index : (choices.Count > 0 ? 0 : -1);
+        }
+        catch (Exception ex)
         {
-            _actionsHost.Children.Add(new TextBlock
-            {
-                Text = "还没有动作。规则触发后什么都不做，加一个吧。",
-                Style = (Style)Application.Current.Resources["CaptionStyle"],
-                TextWrapping = TextWrapping.Wrap,
-            });
+            propertyBox.ItemsSource = null;
+            ViewModel.Status = $"读取属性失败：{ex.Message}";
         }
     }
+
+    // ---------------------------------------------------------------- 动作行
 
     private void AddActionRow(AutomationAction action)
     {
-        if (_rows.Count >= 6 || _actionsHost is null)
+        if (_actionHost is null || _actionRows.Count >= 6)
         {
             return;
         }
 
-        var typeBox = new ComboBox { MinWidth = 120 };
+        var typeBox = new ComboBox { Width = 130 };
         foreach (var label in new[] { "写属性", "执行场景", "等待", "发送通知" })
         {
             typeBox.Items.Add(label);
@@ -328,87 +421,88 @@ public sealed partial class AutomationPage : Page
             _ => 0,
         };
 
+        var remove = new Button
+        {
+            Content = "移除",
+            Style = (Style)FindResource("LinkButtonStyle"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var top = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.Children.Add(typeBox);
+        Grid.SetColumn(remove, 2);
+        top.Children.Add(remove);
+
         var deviceBox = new ComboBox
         {
-            MinWidth = 140,
+            Width = 180,
             DisplayMemberPath = "Name",
             ItemsSource = ViewModel.Devices,
         };
-        deviceBox.SelectedIndex = ViewModel.Devices.ToList().FindIndex(device => device.Did == action.Did);
 
-        var propertyBox = new ComboBox { MinWidth = 140 };
+        var propertyBox = new ComboBox { Width = 180 };
         var valueHost = new ContentControl();
-        var readValue = new Func<string?>(() => action.Value);
-
         var sceneBox = new ComboBox
         {
-            MinWidth = 180,
+            Width = 200,
             DisplayMemberPath = "Name",
             ItemsSource = ViewModel.Scenes,
         };
-        sceneBox.SelectedIndex = ViewModel.Scenes.ToList().FindIndex(scene => scene.Id == action.SceneId);
-
-        var delayBox = new NumberBox
+        var delayBox = new TextBox
         {
-            Minimum = 0,
-            Maximum = 300,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
-            Value = Math.Clamp(action.DelaySeconds, 0, 300),
-            MinWidth = 120,
+            Width = 100,
+            Text = Math.Clamp(action.DelaySeconds, 0, 300).ToString(CultureInfo.InvariantCulture),
+        };
+        var messageBox = new TextBox { Width = 280, Text = action.Message ?? string.Empty };
+
+        var propertyPanel = new StackPanel { Orientation = Orientation.Horizontal };
+        propertyPanel.Children.Add(InlineField("设备", deviceBox));
+        propertyPanel.Children.Add(InlineField("属性", propertyBox));
+        propertyPanel.Children.Add(InlineField("取值", valueHost));
+
+        var scenePanel = new StackPanel { Orientation = Orientation.Horizontal };
+        scenePanel.Children.Add(InlineField("场景", sceneBox));
+
+        var delayPanel = new StackPanel { Orientation = Orientation.Horizontal };
+        delayPanel.Children.Add(InlineField("秒数（0–300）", delayBox));
+
+        var notifyPanel = new StackPanel { Orientation = Orientation.Horizontal };
+        notifyPanel.Children.Add(InlineField("通知正文（{rule} / {message} / {reason}）", messageBox));
+
+        var body = new StackPanel();
+        body.Children.Add(propertyPanel);
+        body.Children.Add(scenePanel);
+        body.Children.Add(delayPanel);
+        body.Children.Add(notifyPanel);
+
+        var root = new Border
+        {
+            Style = (Style)FindResource("InnerCardStyle"),
+            Margin = new Thickness(0, 0, 0, 8),
         };
 
-        var messageBox = new TextBox
+        var stack = new StackPanel();
+        stack.Children.Add(top);
+        stack.Children.Add(body);
+        root.Child = stack;
+
+        Func<string?> readValue = () => action.Value;
+        var row = new ActionRow
         {
-            PlaceholderText = "通知正文，可用 {rule} / {message} / {reason}",
-            MinWidth = 240,
-        };
-
-        var remove = new Button { Content = "移除" };
-
-        var top = new Grid { ColumnSpacing = 8 };
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        top.Children.Add(typeBox);
-        Grid.SetColumn(deviceBox, 1);
-        top.Children.Add(deviceBox);
-        Grid.SetColumn(propertyBox, 2);
-        top.Children.Add(propertyBox);
-        Grid.SetColumn(remove, 3);
-        top.Children.Add(remove);
-
-        var bottom = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        bottom.Children.Add(valueHost);
-        bottom.Children.Add(sceneBox);
-        bottom.Children.Add(delayBox);
-        bottom.Children.Add(messageBox);
-
-        var root = new StackPanel { Spacing = 8 };
-        root.Children.Add(top);
-        root.Children.Add(bottom);
-
-        var row = new ActionRowEditor
-        {
-            Action = action,
             TypeBox = typeBox,
             DeviceBox = deviceBox,
             PropertyBox = propertyBox,
-            ValueHost = valueHost,
             SceneBox = sceneBox,
             DelayBox = delayBox,
             MessageBox = messageBox,
             ReadValue = () => readValue(),
-            Root = new Border
-            {
-                Style = (Style)Application.Current.Resources["ShellInsetCardStyle"],
-                Padding = new Thickness(10),
-                Child = root,
-            },
+            Root = root,
         };
 
-        void Sync()
+        void SyncFields()
         {
             var type = typeBox.SelectedIndex switch
             {
@@ -418,32 +512,20 @@ public sealed partial class AutomationPage : Page
                 _ => AutomationActionKind.Property,
             };
 
-            deviceBox.Visibility = type == AutomationActionKind.Property ? Visibility.Visible : Visibility.Collapsed;
-            propertyBox.Visibility = type == AutomationActionKind.Property ? Visibility.Visible : Visibility.Collapsed;
-            valueHost.Visibility = type == AutomationActionKind.Property ? Visibility.Visible : Visibility.Collapsed;
-            sceneBox.Visibility = type == AutomationActionKind.Scene ? Visibility.Visible : Visibility.Collapsed;
-            delayBox.Visibility = type == AutomationActionKind.Delay ? Visibility.Visible : Visibility.Collapsed;
-            messageBox.Visibility = type == AutomationActionKind.Notify ? Visibility.Visible : Visibility.Collapsed;
+            propertyPanel.Visibility = type == AutomationActionKind.Property ? Visibility.Visible : Visibility.Collapsed;
+            scenePanel.Visibility = type == AutomationActionKind.Scene ? Visibility.Visible : Visibility.Collapsed;
+            delayPanel.Visibility = type == AutomationActionKind.Delay ? Visibility.Visible : Visibility.Collapsed;
+            notifyPanel.Visibility = type == AutomationActionKind.Notify ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        typeBox.SelectionChanged += (_, _) => Sync();
+        typeBox.SelectionChanged += (_, _) => SyncFields();
 
         deviceBox.SelectionChanged += async (_, _) =>
-        {
-            var did = (deviceBox.SelectedItem as DeviceOption)?.Did;
-            IReadOnlyList<MiotProperty> properties = did is null ? Array.Empty<MiotProperty>() : await ViewModel.GetPropertiesAsync(did);
-
-            propertyBox.ItemsSource = properties;
-            propertyBox.DisplayMemberPath = nameof(MiotProperty.Description);
-
-            var index = properties.ToList().FindIndex(property =>
-                DeviceHub.PropertyKey(property.Service.Iid, property.Iid) == action.PropertyKey);
-            propertyBox.SelectedIndex = index >= 0 ? index : properties.Count > 0 ? 0 : -1;
-        };
+            await LoadPropertiesAsync((deviceBox.SelectedItem as DeviceOption)?.Did, propertyBox, action.PropertyKey);
 
         propertyBox.SelectionChanged += (_, _) =>
         {
-            var property = propertyBox.SelectedItem as MiotProperty;
+            var property = (propertyBox.SelectedItem as PropertyChoice)?.Property;
             var (editor, read) = BuildValueEditor(property, action.Value);
             readValue = read;
             valueHost.Content = editor;
@@ -451,38 +533,55 @@ public sealed partial class AutomationPage : Page
 
         remove.Click += (_, _) =>
         {
-            _rows.Remove(row);
+            _actionRows.Remove(row);
             RelayoutActions();
         };
 
-        _rows.Add(row);
+        sceneBox.SelectedIndex = ViewModel.Scenes.ToList().FindIndex(scene => scene.Id == action.SceneId);
 
-        // 首次进入：按当前设备把属性下拉填上
+        _actionRows.Add(row);
+        SyncFields();
+
+        // 已有动作带上设备时，先把属性下拉填出来；否则等用户选设备
         if (action.Did is { Length: > 0 } did)
         {
-            _ = LoadPropertiesAsync(did, propertyBox, action.PropertyKey);
+            deviceBox.SelectedIndex = ViewModel.Devices.ToList().FindIndex(device => device.Did == did);
+            if (deviceBox.SelectedIndex < 0)
+            {
+                _ = LoadPropertiesAsync(did, propertyBox, action.PropertyKey);
+            }
+        }
+    }
+
+    private void RelayoutActions()
+    {
+        if (_actionHost is null)
+        {
+            return;
         }
 
-        Sync();
+        _actionHost.Children.Clear();
+        foreach (var row in _actionRows)
+        {
+            _actionHost.Children.Add(row.Root);
+        }
+
+        if (_actionRows.Count == 0)
+        {
+            _actionHost.Children.Add(new TextBlock
+            {
+                Text = "还没有动作。规则触发后什么都不做，先添加一个吧。",
+                Style = (Style)FindResource("CaptionTextStyle"),
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
     }
 
-    private async Task LoadPropertiesAsync(string did, ComboBox propertyBox, string? selectedKey)
-    {
-        var properties = await ViewModel.GetPropertiesAsync(did);
-        propertyBox.ItemsSource = properties;
-        propertyBox.DisplayMemberPath = nameof(MiotProperty.Description);
-
-        var index = properties.ToList().FindIndex(property =>
-            DeviceHub.PropertyKey(property.Service.Iid, property.Iid) == selectedKey);
-        propertyBox.SelectedIndex = index >= 0 ? index : properties.Count > 0 ? 0 : -1;
-    }
-
-    /// <summary>把编辑器里的动作行读回模型。</summary>
     private List<AutomationAction> CollectActions()
     {
         var actions = new List<AutomationAction>();
 
-        foreach (var row in _rows)
+        foreach (var row in _actionRows)
         {
             var type = row.TypeBox.SelectedIndex switch
             {
@@ -493,8 +592,8 @@ public sealed partial class AutomationPage : Page
             };
 
             var device = row.DeviceBox.SelectedItem as DeviceOption;
-            var property = row.PropertyBox.SelectedItem as MiotProperty;
-            var scene = row.SceneBox.SelectedItem as MiHome.Scenes.MijiaScene;
+            var property = (row.PropertyBox.SelectedItem as PropertyChoice)?.Property;
+            var scene = row.SceneBox.SelectedItem as MijiaScene;
 
             actions.Add(new AutomationAction
             {
@@ -510,8 +609,8 @@ public sealed partial class AutomationPage : Page
                 Value = type == AutomationActionKind.Property ? row.ReadValue() : null,
                 SceneId = type == AutomationActionKind.Scene ? scene?.Id : null,
                 SceneName = type == AutomationActionKind.Scene ? scene?.Name : null,
-                DelaySeconds = type == AutomationActionKind.Delay && !double.IsNaN(row.DelayBox.Value)
-                    ? (int)row.DelayBox.Value
+                DelaySeconds = type == AutomationActionKind.Delay
+                    ? ParseInt(row.DelayBox.Text, 5, 0, 300)
                     : 0,
                 Message = type == AutomationActionKind.Notify ? row.MessageBox.Text.Trim() : null,
             });
@@ -522,30 +621,21 @@ public sealed partial class AutomationPage : Page
 
     // ---------------------------------------------------------------- 值编辑器
 
-    private static readonly (string Label, string Value)[] Operators =
-    {
-        ("大于 >", ">"),
-        ("不小于 ≥", ">="),
-        ("小于 <", "<"),
-        ("不大于 ≤", "<="),
-        ("等于 =", "=="),
-        ("不等于 ≠", "!="),
-    };
-
-    /// <summary>按属性类型给一个取值编辑器：布尔/枚举用下拉，数值用数字框，其余用文本框。</summary>
+    /// <summary>按属性类型给一个取值编辑器：布尔 / 枚举用下拉，数值与字符串用文本框。</summary>
     private static (FrameworkElement Element, Func<string?> Read) BuildValueEditor(MiotProperty? property, string? current)
     {
         if (property is null)
         {
-            var box = new TextBox { PlaceholderText = "取值", Text = current ?? string.Empty, MinWidth = 120 };
-            return (box, () => box.Text.Trim());
+            var fallback = new TextBox { Width = 160, Text = current ?? string.Empty };
+            return (fallback, () => fallback.Text.Trim());
         }
 
         if (property.Format == MiotFormat.Bool)
         {
-            var combo = new ComboBox { MinWidth = 100, SelectedIndex = IsOn(current) ? 0 : 1 };
+            var combo = new ComboBox { Width = 120 };
             combo.Items.Add("开");
             combo.Items.Add("关");
+            combo.SelectedIndex = IsOn(current) ? 0 : 1;
             return (combo, () => combo.SelectedIndex == 0 ? "开" : "关");
         }
 
@@ -553,34 +643,57 @@ public sealed partial class AutomationPage : Page
         {
             var combo = new ComboBox
             {
-                MinWidth = 140,
+                Width = 160,
                 ItemsSource = property.ValueList.Select(item => item.Display).ToList(),
             };
+
             var index = property.ValueList.ToList().FindIndex(item => item.Display == current);
             combo.SelectedIndex = index >= 0 ? index : 0;
-            return (combo, () => combo.SelectedItem as string);
+            return (combo, () => combo.SelectedItem as string ?? string.Empty);
         }
 
+        var text = new TextBox { Width = 160, Text = current ?? string.Empty };
         if (property.Format is MiotFormat.Int or MiotFormat.UInt or MiotFormat.Float)
         {
             var (min, max, _) = ControlFormatter.Range(property);
-            var number = new NumberBox
-            {
-                Minimum = min,
-                Maximum = max,
-                SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
-                Value = double.TryParse(current, out var parsed) ? parsed : min,
-                MinWidth = 120,
-            };
-
-            return (number, () => double.IsNaN(number.Value) ? string.Empty : number.Value.ToString("0.###"));
+            text.ToolTip = $"取值范围 {ControlFormatter.Number(min)}–{ControlFormatter.Number(max)}";
         }
 
-        var text = new TextBox { PlaceholderText = "取值", Text = current ?? string.Empty, MinWidth = 120 };
         return (text, () => text.Text.Trim());
     }
 
     private static bool IsOn(string? text) => text?.Trim() is "开" or "1" or "true" or "on";
+
+    // ---------------------------------------------------------------- 小工具
+
+    private static int ParseInt(string? text, int fallback, int min, int max)
+        => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? Math.Clamp(value, min, max)
+            : Math.Clamp(fallback, min, max);
+
+    private TextBlock Caption(string text) => new()
+    {
+        Text = text,
+        Style = (Style)FindResource("CaptionTextStyle"),
+    };
+
+    private FrameworkElement Field(string label, FrameworkElement input)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        panel.Children.Add(Caption(label));
+        input.Margin = new Thickness(0, 4, 0, 0);
+        panel.Children.Add(input);
+        return panel;
+    }
+
+    private FrameworkElement InlineField(string label, FrameworkElement input)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 4) };
+        panel.Children.Add(Caption(label));
+        input.Margin = new Thickness(0, 4, 0, 0);
+        panel.Children.Add(input);
+        return panel;
+    }
 
     private static AutomationRule Clone(AutomationRule source) => new()
     {
@@ -615,26 +728,28 @@ public sealed partial class AutomationPage : Page
     };
 
     /// <summary>编辑器里的一行动作。</summary>
-    private sealed class ActionRowEditor
+    private sealed class ActionRow
     {
-        public required AutomationAction Action { get; init; }
-
         public required ComboBox TypeBox { get; init; }
 
         public required ComboBox DeviceBox { get; init; }
 
         public required ComboBox PropertyBox { get; init; }
 
-        public required ContentControl ValueHost { get; init; }
-
         public required ComboBox SceneBox { get; init; }
 
-        public required NumberBox DelayBox { get; init; }
+        public required TextBox DelayBox { get; init; }
 
         public required TextBox MessageBox { get; init; }
 
         public required Func<string?> ReadValue { get; set; }
 
-        public required UIElement Root { get; init; }
+        public required Border Root { get; init; }
+    }
+
+    /// <summary>属性下拉的一项：符号用 <see cref="MiotProperty"/>，显示用中文描述。</summary>
+    private sealed record PropertyChoice(MiotProperty Property, string Label)
+    {
+        public override string ToString() => Label;
     }
 }

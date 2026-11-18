@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using MiHome.Desktop.Controls;
@@ -25,7 +26,7 @@ public sealed class TrendSeriesViewModel
     public required IReadOnlyList<HistoryPoint> Points { get; init; }
 
     /// <summary>线条颜色。</summary>
-    public required Windows.UI.Color Color { get; init; }
+    public required System.Windows.Media.Color Color { get; init; }
 
     /// <summary>最新值文案。</summary>
     public required string LastText { get; init; }

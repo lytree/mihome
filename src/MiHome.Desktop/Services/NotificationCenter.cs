@@ -2,8 +2,6 @@ using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MiHome.Desktop.Mvvm;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
 
 namespace MiHome.Desktop.Services;
 
