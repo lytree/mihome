@@ -409,7 +409,11 @@ public sealed class TransfersViewModel : ObservableObject
             : Devices.FirstOrDefault(d => string.Equals(d.Id, device.Id, StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task RefreshAsync()
+    /// <param name="refreshDiscovery">
+    /// 是否顺带刷新互传发现。发送成功后与有进行中的任务时必须传 false：宿主在切换发现状态时
+    /// 会把正在等对端接手的任务按取消收尾（state 8 kCancelled），界面表现为刚发就「已取消」。
+    /// </param>
+    public async Task RefreshAsync(bool refreshDiscovery = true)
     {
         await _hc.InitializeAsync().ConfigureAwait(true);
 
@@ -424,13 +428,17 @@ public sealed class TransfersViewModel : ObservableObject
         try
         {
             // 与官方客户端一致：互传界面激活时刷新一次发现，避免手机 / 平板看不到本机广播。
-            try
+            // 但只要有任务在进行中就不能切，否则该任务会被宿主立刻取消。
+            if (refreshDiscovery && !Transfers.Any(item => item.IsActive))
             {
-                await client.RefreshFileTransferDiscoveryAsync().ConfigureAwait(true);
-            }
-            catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-            {
-                AppLog.Write($"互传发现刷新失败（继续展示现有设备）：{ex.Message}");
+                try
+                {
+                    await client.RefreshFileTransferDiscoveryAsync().ConfigureAwait(true);
+                }
+                catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+                {
+                    AppLog.Write($"互传发现刷新失败（继续展示现有设备）：{ex.Message}");
+                }
             }
 
             var devices = await client.ListFileTransferDevicesAsync().ConfigureAwait(true);
@@ -510,7 +518,8 @@ public sealed class TransfersViewModel : ObservableObject
                 target,
                 plan.Paths.Count);
             StatusMessage = $"已开始发送 {plan.Paths.Count} 个文件";
-            await RefreshAsync().ConfigureAwait(true);
+            // 刚创建的任务还在等对端接手，这里不能切互传发现（会把任务直接取消）。
+            await RefreshAsync(refreshDiscovery: false).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
         {

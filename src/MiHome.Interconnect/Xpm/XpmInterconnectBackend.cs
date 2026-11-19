@@ -786,8 +786,19 @@ public sealed class XpmInterconnectCaller(IXpmSmartShareClient client, Action<st
             .ConfigureAwait(false);
         if (Int(status?["status"]) == 0)
         {
-            await client.InvokeAsync(SwitchDiscoveryStatus, null, null, cancellationToken)
-                .ConfigureAwait(false);
+            // switch 的两个参数是宿主 UI 的「可被发现」开关（bool）；**空参数等于全关**：
+            // 宿主会按 CanBeFoundStatus=0 收尾，把本机从附近设备里摘掉，并把正在等对端接手的
+            // 任务按取消处理（taskmgr RemoveReceivingTask → state 8 kCancelled）。
+            // 所以这里必须显式置为开启，不能沿用空载荷。
+            await client.InvokeAsync(
+                SwitchDiscoveryStatus,
+                new JsonObject
+                {
+                    ["controlCenterStatus"] = true,
+                    ["settingPageStatus"] = true,
+                },
+                null,
+                cancellationToken).ConfigureAwait(false);
         }
 
         return new JsonObject { ["accepted"] = true, ["operationId"] = null, ["reason"] = null };

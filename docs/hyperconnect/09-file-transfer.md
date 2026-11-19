@@ -416,6 +416,41 @@ IRtmChannelListenerImpl::OnChannelCreateFailed … code:3
   「仅同账号设备」接收限制、设备端 mishare 服务状态；以及反向（手机 → PC）是否成功——
   若反向成功而正向持续 302，则是设备端对接收会话的拒绝策略，同样超出 RPC 层可控范围。
 
+### 4.13 `switchDeviceDiscoveryStatus` 空参数 = 关闭可被发现，会当场取消进行中的任务（2026-11-19 实测）
+
+**现象**：点发送后任务瞬间变 `state 8 / kCancelled`，进度恒空、无错误码，界面显示「已取消」；
+手机 → PC 也发不过来（手机上表现为取消发送）。
+
+**根因**：`smartshare.midrop.switchDeviceDiscoveryStatus` 的参数是宿主 UI 的两处「可被发现」布尔开关，
+不是无参方法：
+
+```jsonc
+// 开启（CanBeFoundStatus=2，status 查询变 2）
+{"controlCenterStatus": true, "settingPageStatus": true}
+// 只开设置页开关（CanBeFoundStatus=1，status 查询变 1）
+{"settingPageStatus": true}
+// 空参数 = 两个开关都关（CanBeFoundStatus=0）——旧实现就是这么调的
+{}
+```
+
+空参数调用后宿主依次执行 `HandleSwitchDeviceDiscoveryStatus control_center_status=0 setting_page_status=0`
+→ `DealWithCanBeFoundStatus CanBeFoundStatus=0` → `taskmgr RemoveReceivingTask cancel current receiving task`
+→ 刚创建、还在 `kWaitReceive` 的任务立刻 `state 8, kCancelled`。原生日志顺序固定：
+
+```
+10:13:14,549 task_id 61509 set state 2, kWaitReceive
+10:13:14,552 HandleSwitchDeviceDiscoveryStatus control_center_status=0 setting_page_status=0
+10:13:14,552 RemoveReceivingTask cancel current receiving task
+10:13:14,552 task_id 61509 set state 8, kCancelled
+```
+
+**触发路径**：Web/UI 侧只要「刷新互传页」或「发送成功后刷新」就会调到它。旧实现 `RefreshDiscoveryAsync`
+在 status=0 时发空载荷，等于每次刷新都把本机摘出附近设备并把进行中的任务取消。
+
+**落点**：`XpmInterconnectCaller.RefreshDiscoveryAsync` 改为显式 `{controlCenterStatus:true, settingPageStatus:true}`；
+`TransfersViewModel.RefreshAsync(refreshDiscovery:false)` 用于发送成功后与有进行中任务时——
+这两处都不再切换发现状态。反向验证（不经 switch 直接 `createSendTask`）任务 1 秒内 `2 → 3 → 5 → 12 kDone`。
+
 ## 5. C# 落点
 
 | 文件 | 职责 |
