@@ -89,6 +89,9 @@ public sealed class TrayIconService : IDisposable
     /// <summary>SM_CXSMICON：托盘图标按它取尺寸，高 DPI 下才不会糊。</summary>
     private const int SmCxSmIcon = 49;
 
+    /// <summary>VK_LBUTTON：鼠标左键虚拟键码。</summary>
+    private const int VkLButton = 0x01;
+
     /// <summary>等托盘线程把图标挂上（或明确失败）的上限。</summary>
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(5);
 
@@ -103,11 +106,27 @@ public sealed class TrayIconService : IDisposable
     private static readonly TimeSpan TeardownWait = TimeSpan.FromMilliseconds(300);
 
     private readonly Func<IReadOnlyList<TrayMenuEntry>> _menuBuilder;
+    private readonly Action _openControlCenter;
     private readonly Action _openMain;
     private readonly Action<IReadOnlyList<TrayMenuEntry>, int, int> _showMenu;
     private readonly DispatcherQueue? _uiQueue;
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new(false);
+
+    /// <summary>双击判定间隔（系统设置，默认 500 毫秒）：单击动作就等这么久再执行。</summary>
+    private readonly int _doubleClickDelay = (int)GetDoubleClickTime();
+
+    /// <summary>
+    /// 单击延时器：托盘左键单击与双击共用同一颗键，系统只在第二次按下时才发 <c>WM_LBUTTONDBLCLK</c>，
+    /// 想同时支持两者就只能推迟一个双击间隔再执行单击动作。
+    /// </summary>
+    private readonly Timer _singleClickTimer;
+
+    /// <summary>1 = 有一个还没到点的单击（双击进来时清掉）。</summary>
+    private int _singleClickPending;
+
+    /// <summary>双击之后的一小段时间里不再认单击（见 <see cref="OpenMainFromDoubleClick"/>）。</summary>
+    private long _suppressSingleClickUntil;
 
     /// <summary>托盘线程把窗口 / 图标 / 窗口类都收干净后置位（线程本体的退出可能还要一会儿）。</summary>
     private readonly ManualResetEventSlim _teardown = new(false);
@@ -128,20 +147,24 @@ public sealed class TrayIconService : IDisposable
 
     /// <summary>创建托盘图标；失败时 <see cref="IsAvailable"/> 为 <c>false</c>，不影响主窗口。</summary>
     /// <param name="menuBuilder">右键菜单项提供者（弹出前调用，可读实时状态）。</param>
-    /// <param name="openMain">左键单击 / 双击的动作。</param>
+    /// <param name="openControlCenter">左键单击（键盘选中）的动作：弹出 / 收起控制中心浮层。</param>
+    /// <param name="openMain">左键双击的动作：打开主界面。</param>
     /// <param name="showMenu">右键菜单的显示动作（UI 线程执行，参数是菜单项与屏幕光标坐标）。</param>
     /// <param name="uiDispatcher">主窗口的 UI 线程队列：菜单项计算与动作执行都在它上面跑。</param>
     public TrayIconService(
         Func<IReadOnlyList<TrayMenuEntry>> menuBuilder,
+        Action openControlCenter,
         Action openMain,
         Action<IReadOnlyList<TrayMenuEntry>, int, int> showMenu,
         DispatcherQueue? uiDispatcher = null)
     {
         _menuBuilder = menuBuilder;
+        _openControlCenter = openControlCenter;
         _openMain = openMain;
         _showMenu = showMenu;
         _uiQueue = uiDispatcher;
         _wndProc = OnWndProc;
+        _singleClickTimer = new Timer(_ => OnSingleClickElapsed(), null, Timeout.Infinite, Timeout.Infinite);
 
         _thread = new Thread(Run)
         {
@@ -193,6 +216,17 @@ public sealed class TrayIconService : IDisposable
         // 先摘图标：托盘线程可能正卡在菜单 / 构建菜单上，等它自己收尾的话图标会一直留着
         RemoveIconDirect();
         _available = false;
+
+        // 待执行的单击作废：退出过程中不该再弹控制中心
+        Interlocked.Exchange(ref _singleClickPending, 0);
+        try
+        {
+            _singleClickTimer.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 已经清过了
+        }
 
         var window = _window;
         if (window != IntPtr.Zero)
@@ -388,13 +422,7 @@ public sealed class TrayIconService : IDisposable
     /// </summary>
     private void LogIconRect()
     {
-        var identifier = new NotifyIconIdentifier
-        {
-            cbSize = (uint)Marshal.SizeOf<NotifyIconIdentifier>(),
-            hWnd = _window,
-            uID = 1,
-            guidItem = IconGuid,
-        };
+        var identifier = CreateIdentifier();
 
         var result = Shell_NotifyIconGetRect(ref identifier, out var rect);
         if (result == 0)
@@ -475,6 +503,14 @@ public sealed class TrayIconService : IDisposable
         guidItem = IconGuid,
     };
 
+    private NotifyIconIdentifier CreateIdentifier() => new()
+    {
+        cbSize = (uint)Marshal.SizeOf<NotifyIconIdentifier>(),
+        hWnd = _window,
+        uID = 1,
+        guidItem = IconGuid,
+    };
+
     private IntPtr OnWndProc(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam)
     {
         if (message == WmTrayCallback)
@@ -484,11 +520,21 @@ public sealed class TrayIconService : IDisposable
             var notification = (uint)(lParam.ToInt64() & 0xFFFF);
             switch (notification)
             {
+                // 单击：推迟一个双击间隔再弹控制中心——双击的第一下也是单击，
+                // 立刻响应会让浮层闪一下、再被主界面盖住
                 case NinSelect:
-                case NinKeySelect:
                 case WmLButtonUp:
+                    ScheduleControlCenter();
+                    return IntPtr.Zero;
+
+                // 键盘选中（焦点在图标上按 Enter / 空格）没有双击语义，直接响应
+                case NinKeySelect:
+                    InvokeOnUi(_openControlCenter);
+                    return IntPtr.Zero;
+
+                // 双击：撤掉还没到点的单击，打开主界面
                 case WmLButtonDblClk:
-                    InvokeOnUi(_openMain);
+                    OpenMainFromDoubleClick();
                     return IntPtr.Zero;
 
                 case WmContextMenu:
@@ -543,6 +589,94 @@ public sealed class TrayIconService : IDisposable
             AppLog.Error("托盘气泡提示失败", ex);
         }
     }
+
+    /// <summary>
+    /// 单击：挂一个延时器，到点才把控制中心的动作投到 UI 线程。
+    /// 期间来了双击由 <see cref="OpenMainFromDoubleClick"/> 取消。
+    /// </summary>
+    private void ScheduleControlCenter()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // 双击的最后还会跟一个 WM_LBUTTONUP（→ NIN_SELECT）：把它当单击，
+        // 会让控制中心在主界面之后又冒出来
+        if (Environment.TickCount64 < Volatile.Read(ref _suppressSingleClickUntil))
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _singleClickPending, 1);
+        try
+        {
+            _singleClickTimer.Change(_doubleClickDelay, Timeout.Infinite);
+        }
+        catch (ObjectDisposedException)
+        {
+            // 正在退出，没人需要这个动作了
+        }
+    }
+
+    private void OnSingleClickElapsed()
+    {
+        if (_disposed || Interlocked.Exchange(ref _singleClickPending, 0) == 0)
+        {
+            return;
+        }
+
+        InvokeOnUi(_openControlCenter);
+    }
+
+    /// <summary>双击：取消待执行的单击、吞掉紧随其后的那一下抬起，然后打开主界面。</summary>
+    private void OpenMainFromDoubleClick()
+    {
+        Interlocked.Exchange(ref _singleClickPending, 0);
+        Volatile.Write(ref _suppressSingleClickUntil, Environment.TickCount64 + _doubleClickDelay);
+        InvokeOnUi(_openMain);
+    }
+
+    /// <summary>
+    /// 光标是否正落在托盘图标上。
+    /// </summary>
+    /// <remarks>
+    /// 控制中心浮层靠它区分「点窗口外收起」和「点托盘」：点托盘那一下同样会让浮层失活，
+    /// 若按「点窗口外」先隐藏，延迟到点的单击动作就会看到「已隐藏」，把浮层又弹回来（等于点不掉）。
+    /// 任何线程都能调（<c>Shell_NotifyIconGetRect</c> 只读 Shell 状态）。
+    /// </remarks>
+    public bool IsCursorOverIcon()
+    {
+        if (!_available || _window == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var identifier = CreateIdentifier();
+        if (Shell_NotifyIconGetRect(ref identifier, out var rect) != 0)
+        {
+            return false;
+        }
+
+        if (!GetCursorPos(out var cursor))
+        {
+            return false;
+        }
+
+        return cursor.X >= rect.Left && cursor.X < rect.Right
+            && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
+    }
+
+    /// <summary>
+    /// 这一次失活是不是「在托盘图标上按下左键」造成的。
+    /// </summary>
+    /// <remarks>
+    /// 窗口失活发生在按下的那一刻，比 <c>WM_LBUTTONUP</c>（我们真正收到单击的地方）早，
+    /// 所以只能按「光标在图标上 + 左键还按着」判断。右键不在此列：右键时浮层该照常收起，
+    /// 让位给右键菜单。
+    /// </remarks>
+    public bool IsTrayLeftClickInProgress()
+        => (GetAsyncKeyState(VkLButton) & 0x8000) != 0 && IsCursorOverIcon();
 
     /// <summary>
     /// 右键菜单：菜单项在 UI 线程现算（读的是窗口可见性等界面状态），
@@ -760,6 +894,14 @@ public sealed class TrayIconService : IDisposable
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
+
+    /// <summary>系统设置里的双击间隔（毫秒）。</summary>
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
+    /// <summary>异步键状态：最高位 = 此刻正按着。</summary>
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int virtualKey);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int GetMessageW(out Msg message, IntPtr hWnd, uint min, uint max);

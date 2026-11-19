@@ -142,6 +142,13 @@ public sealed partial class ControlCenterWindow : Window
             return;
         }
 
+        // 点托盘图标不算「点窗口外」：那一下要用来切换浮层显隐。
+        // 若这里先隐藏，延迟一个双击间隔才到达的单击动作会看到「已隐藏」，于是又把浮层弹回来。
+        if (App.Current.Tray?.IsTrayLeftClickInProgress() == true)
+        {
+            return;
+        }
+
         Dispatcher.BeginInvoke(() =>
         {
             if (IsActive)

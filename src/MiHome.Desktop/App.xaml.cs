@@ -141,8 +141,14 @@ public partial class App : Application
         _window.Activate();
         AppLog.Write("主窗口已激活");
 
-        // 托盘跑在自己的 STA 线程上；菜单项与动作都回投到 UI 线程
-        _tray = new TrayIconService(BuildTrayMenu, ShowMainWindow, ShowTrayMenu, Ui);
+        // 托盘跑在自己的 STA 线程上；菜单项与动作都回投到 UI 线程。
+        // 左键单击弹 / 收控制中心浮层，双击打开主界面，右键仍是菜单
+        _tray = new TrayIconService(
+            menuBuilder: BuildTrayMenu,
+            openControlCenter: ShowControlCenter,
+            openMain: ShowMainWindow,
+            showMenu: ShowTrayMenu,
+            uiDispatcher: Ui);
         AppLog.Write($"托盘可用={_tray.IsAvailable}");
         AppServices.Notifications.Fallback = (title, body, isError) => _tray?.ShowBalloon(title, body, isError);
 
@@ -186,8 +192,16 @@ public partial class App : Application
     /// <summary>应用强调色。</summary>
     public void ApplyVisualSettings() => AccentColorService.Apply(Settings.AccentColor);
 
-    /// <summary>从托盘回到主窗口。</summary>
-    public void ShowMainWindow() => _window?.RestoreFromTray();
+    /// <summary>
+    /// 从托盘回到主窗口：双击托盘图标或菜单里的「打开主界面」。
+    /// 控制中心浮层若还开着先收起——双击的第二次按下会因「点的是托盘」跳过失焦收起，
+    /// 不主动收的话浮层会一直留在主界面上面。
+    /// </summary>
+    public void ShowMainWindow()
+    {
+        _controlCenter?.Hide();
+        _window?.RestoreFromTray();
+    }
 
     /// <summary>
     /// 主窗口页内导航（概览卡片、设备行等页内入口共用）：直接切主窗口左侧导航，
@@ -224,10 +238,10 @@ public partial class App : Application
         SettingsStore.Save(Settings);
         _tray?.ShowBalloon(
             "MiHome 仍在运行",
-            "右键托盘图标可以打开主界面、设置或退出。");
+            "单击托盘图标打开控制中心，双击回到主界面，右键可以设置或退出。");
     }
 
-    /// <summary>打开托盘控制中心（328×568 浮层，分屏贴托盘图标）。</summary>
+    /// <summary>托盘单击 / 标题栏按钮：弹出或收起 328×568 的控制中心浮层（分屏贴托盘图标）。</summary>
     public void ShowControlCenter()
     {
         if (!Dispatcher.CheckAccess())
