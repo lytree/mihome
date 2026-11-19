@@ -316,6 +316,17 @@ public sealed class InterconnectSession : IAsyncDisposable
         => await _pcAccount.RequestLoginAsync(cancellationToken).ConfigureAwait(false);
 
     /// <summary>
+    /// 退出当前小米账号（<c>request_logout</c>，与官方 <c>AccountService.RequestLogoutAsync</c> 同一条链路）。
+    /// <para>
+    /// 宿主不可用、回包非法或仍处于登录态时返回 <c>false</c>；成功后
+    /// <see cref="GetPcAccountAsync"/> 会回到未登录态。
+    /// </para>
+    /// </summary>
+    public async Task<bool> RequestPcLogoutAsync(CancellationToken cancellationToken = default)
+        => await _pcAccount.RequestLogoutAsync(cancellationToken).ConfigureAwait(false)
+            is { IsLoggedIn: false };
+
+    /// <summary>
     /// 主动拉一次设备列表并广播 <see cref="DevicesChanged"/>。
     /// <para>
     /// 账号刚登录成功时宿主不会立刻推列表事件，这里补一次：已经打开的

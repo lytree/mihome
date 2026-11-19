@@ -34,6 +34,7 @@
 | [10-comm-and-ui-spec.md](10-comm-and-ui-spec.md) | **通讯 × 界面功能格式规范**：在用通道（IPC 原版对照 / interconnect JSON-RPC）的帧与超时、逐页逐控件的方法与载荷矩阵、MiService 登录通知与 Mi Service GATT 两条同名通道、字段与降级约定 |
 | [11-fluent2-ui.md](11-fluent2-ui.md) | **Fluent 2 界面适配**：主题令牌（Light/Dark/HighContrast）、Mica + `NavigationView` 外壳、字体层级与卡片规范、页间映射、构建与运行验证、后续可选项 |
 | [13-micloud-gallery-note.md](13-micloud-gallery-note.md) | **云相册 / 云笔记逆向分析**（2.0.4.577）：micloud REST 调用链、本地 SQLite 镜像、E2EE 与访问状态机、与设备互联的边界（不实现；已列入 AGENTS.md 不做清单） |
+| [16-xpm-desktop-shell.md](16-xpm-desktop-shell.md) | **小米电脑管家 6.0.0.39 壳的反编译与主窗口复刻**：ilspycmd 重跑命令、哪一层才是 WPF（控制中心/托盘/弹窗）、主窗口 48 顶栏 + 96 图标栏的实测数值（rem=20px）、控制中心组件尺寸、与我们 WPF 实现的映射与刻意不复刻项 |
 | [generated/ipc-channels.md](generated/ipc-channels.md) | 647 条 IPC 通道全量清单（脚本生成） |
 
 ## 结论速览

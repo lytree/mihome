@@ -8,6 +8,7 @@
         <!-- 索引 0 固定是色板：ThemeService 整套替换它来切浅色 / 深色 -->
         <ResourceDictionary Source="Themes/Colors.Light.xaml" />
         <ResourceDictionary Source="Themes/Typography.xaml" />
+        <ResourceDictionary Source="Themes/Icons.xaml" />
         <ResourceDictionary Source="Themes/Controls.xaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>

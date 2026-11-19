@@ -102,6 +102,16 @@ public sealed class DevicesViewModel : ObservableObject
 
     public string DeviceCountText => Devices.Count == 0 ? "暂无设备" : $"{Devices.Count} 台设备";
 
+    /// <summary>概览「小米互传」卡片的一句概况：有几台设备能收文件。</summary>
+    public string TransferableCountText
+    {
+        get
+        {
+            var count = Devices.Count(device => device.Capabilities.FileTransfer);
+            return count == 0 ? "未发现可互传设备" : $"已发现 {count} 台可互传设备";
+        }
+    }
+
     public bool HasDevices => Devices.Count > 0;
 
     public string CurrentDeviceName => SelectedDevice?.DisplayName ?? "未连接设备";
@@ -799,6 +809,7 @@ public sealed class DevicesViewModel : ObservableObject
         if (ReconcileDevices(desired))
         {
             OnPropertyChanged(nameof(DeviceCountText));
+            OnPropertyChanged(nameof(TransferableCountText));
             OnPropertyChanged(nameof(HasDevices));
 
             // 选中那台可能刚换了实例：ViewModel 里的引用跟上，界面绑定的还是同一台

@@ -743,36 +743,153 @@
     </Setter>
   </Style>
 
-  <!-- 左导航项：选中时强调色的浅底 + 左侧 3px 竖条 -->
-  <Style x:Key="NavItemButtonStyle" TargetType="RadioButton">
-    <Setter Property="FontFamily" Value="{StaticResource MiSansMedium}" />
-    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-    <Setter Property="Foreground" Value="{DynamicResource NavItemForegroundBrush}" />
-    <Setter Property="Height" Value="38" />
-    <Setter Property="Margin" Value="0,1" />
+  <!-- 图标导航项：官方 side-bar 的 nav-btn（96 栏里 64×60，圆角 8，图标上、标签下），
+       选中 = 链接色文字 + 40% 白底，悬停 = 4% 黑底 -->
+  <Style x:Key="NavRailItemStyle" TargetType="RadioButton">
+    <Setter Property="Width" Value="64" />
+    <Setter Property="Height" Value="60" />
+    <Setter Property="Margin" Value="0,0,0,12" />
+    <Setter Property="Padding" Value="6" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="FontFamily" Value="{StaticResource MiSans}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource NavRailForegroundBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
           <Grid>
             <Border x:Name="Bd" CornerRadius="8" Background="Transparent" />
-            <Border x:Name="Mark" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left"
-                    Background="{DynamicResource AccentBrush}" Visibility="Collapsed" />
-            <ContentPresenter Margin="12,0,10,0" VerticalAlignment="Center" HorizontalAlignment="Left" />
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavItemHoverBrush}" />
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavRailHoverBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource TitleBarTextBrush}" />
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavItemSelectedBrush}" />
-              <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
-              <Setter Property="Foreground" Value="{DynamicResource NavItemSelectedForegroundBrush}" />
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavRailActiveBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource NavRailActiveForegroundBrush}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.45" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ============================================================ 顶栏 -->
+
+  <!-- 顶栏账号：官方是 1.4rem 宽的头像按钮，我们多带一个昵称（未登录时是「未登录」），
+       整块可点，高度仍是 32、圆角 6 -->
+  <Style x:Key="TopBarAccountButtonStyle" TargetType="Button">
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="4,0,10,0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Foreground" Value="{DynamicResource TitleBarTextBrush}" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" CornerRadius="6" Background="{TemplateBinding Background}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionPressedBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 窗口按钮：官方 window-control 是 64 宽（左右各 22 内边距 + 20 图标）、整条 48 高，
+       悬停铺满按钮底色（不是圆角块） -->
+  <Style x:Key="CaptionButtonStyle" TargetType="Button">
+    <Setter Property="Width" Value="64" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionPressedBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="CloseCaptionButtonStyle" BasedOn="{StaticResource CaptionButtonStyle}" TargetType="Button">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}">
+            <ContentPresenter x:Name="Content" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="#E81123" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="#C50F1F" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 账号详情弹层里的操作行：36 高、圆角 6、左图标 + 文字 + 右侧箭头，悬停浅底 -->
+  <Style x:Key="FlyoutRowButtonStyle" TargetType="Button">
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" CornerRadius="6" Background="{TemplateBinding Background}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionPressedBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.5" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

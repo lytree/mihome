@@ -37,6 +37,12 @@ public sealed class SettingsPageViewModel : ObservableObject
     /// </summary>
     public CapabilitiesViewModel Clipboard { get; } = new();
 
+    /// <summary>「小米互传」分组：接收范围与接收目录。</summary>
+    public TransferSettingsViewModel Transfers { get; } = new();
+
+    /// <summary>「妙享桌面」分组：控制栏位置、标题栏 / 任务栏入口与快捷键。</summary>
+    public SharedDesktopSettingsViewModel SharedDesktop { get; } = new();
+
     /// <summary>强调色预设索引（0 跟随系统，1–4 预设，5 自定义）。</summary>
     public int AccentPresetIndex
     {

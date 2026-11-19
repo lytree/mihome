@@ -189,8 +189,10 @@ Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自�
 米家设备控制不再进桌面端（`MiHome.Core` / `MiHome.Ble` 保留为 SDK，见 §1.1）。
 
 > 2026-11-18 起界面栈由 WinUI 3 整体换成 WPF（`net10.0-windows10.0.19041.0` + `UseWPF`），
-> 布局与视觉以反编译的小米电脑管家 WPF 壳为准：1160×756 左导航主窗口 + 328×568 托盘控制中心浮层，
+> 布局与视觉以反编译的小米电脑管家壳为准：1160×756 主窗口（48 顶栏 + 96 图标导航栏，按官方
+> `dist` 网页的骨架用 WPF 重画，不引 WebView）+ 328×568 托盘控制中心浮层，
 > MiSans 字体、SVG 图标与四层亚克力底板都来自壳的安装目录（字体打进程序集，图标随产物复制）。
+> 壳的实测数值与映射见 [docs/hyperconnect/16-xpm-desktop-shell.md](docs/hyperconnect/16-xpm-desktop-shell.md)。
 
 ```bash
 # 运行（需要 .NET 10 桌面运行时；WPF 不再需要 Windows App Runtime）

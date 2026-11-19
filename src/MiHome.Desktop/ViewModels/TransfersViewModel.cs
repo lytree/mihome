@@ -291,47 +291,30 @@ public sealed class TransfersViewModel : ObservableObject
     /// <summary>接收范围：0 仅同账号设备 / 1 附近所有设备（本地偏好）。</summary>
     public int ReceiveScopeIndex
     {
-        get => AppServices.Settings.TransferReceiveScope == "allDevices" ? 1 : 0;
+        get => AppServices.Transfers.ReceiveScopeIndex;
         set
         {
-            var scope = value == 1 ? "allDevices" : "sameAccount";
-            if (scope == AppServices.Settings.TransferReceiveScope)
+            if (value == AppServices.Transfers.ReceiveScopeIndex)
             {
                 return;
             }
 
-            AppServices.Settings.TransferReceiveScope = scope;
+            AppServices.Transfers.ReceiveScopeIndex = value;
             OnPropertyChanged();
         }
     }
 
-    public string SaveDirectoryText => AppServices.Settings.EffectiveTransferSaveDirectory;
+    public string SaveDirectoryText => AppServices.Transfers.SaveDirectoryText;
 
     /// <summary>保存接收目录：本地设置 + <c>setFeatureSetting{fileTransferSaveDirectory}</c>。</summary>
     public async Task SetSaveDirectoryAsync(string path)
     {
-        AppServices.Settings.TransferSaveDirectory = path;
+        var (saved, message) = await AppServices.Transfers.SetSaveDirectoryAsync(path).ConfigureAwait(true);
         OnPropertyChanged(nameof(SaveDirectoryText));
-
-        var client = _hc.Client;
-        if (client is null)
+        StatusMessage = message;
+        if (!saved && AppServices.Interconnect.Client is null)
         {
-            StatusMessage = _hc.LastError ?? "尚未连接互联服务，接收目录只保存在本机设置";
-            return;
-        }
-
-        try
-        {
-            var receipt = await client.SetFeatureSettingAsync(
-                "fileTransferSaveDirectory",
-                path).ConfigureAwait(true);
-            StatusMessage = receipt.Accepted
-                ? $"接收目录已保存：{path}"
-                : $"接收目录未保存：{receipt.Reason ?? "原生未受理"}";
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
-        {
-            StatusMessage = ex.Message;
+            AppLog.Warn("接收目录只保存在本机：原生宿主未连接");
         }
     }
 

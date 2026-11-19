@@ -10,6 +10,15 @@
               ImageSource="pack://application:,,,/Assets/background/mainwindowacrylicdark.png" />
   <SolidColorBrush x:Key="WindowFrameBorderBrush" Color="#28FFFFFF" />
   <SolidColorBrush x:Key="TitleBarBrush" Color="#00FFFFFF" />
+  <SolidColorBrush x:Key="TitleBarTextBrush" Color="#E6FFFFFF" />
+  <SolidColorBrush x:Key="CaptionHoverBrush" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="CaptionPressedBrush" Color="#26FFFFFF" />
+
+  <!-- 深色：text-primary 89.8% 白、text-app 69.8% 白、bg-tab 20% 白、bg-tab-hover 26.7% 白 -->
+  <SolidColorBrush x:Key="NavRailForegroundBrush" Color="#B3FFFFFF" />
+  <SolidColorBrush x:Key="NavRailHoverBrush" Color="#44FFFFFF" />
+  <SolidColorBrush x:Key="NavRailActiveBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="NavRailActiveForegroundBrush" Color="#478FFF" />
   <SolidColorBrush x:Key="PanelBackgroundBrush" Color="#2C313B" />
   <SolidColorBrush x:Key="PanelBackgroundAltBrush" Color="#252A32" />
 

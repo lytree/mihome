@@ -11,6 +11,16 @@
               ImageSource="pack://application:,,,/Assets/background/mainwindowacryliclight.png" />
   <SolidColorBrush x:Key="WindowFrameBorderBrush" Color="#28000000" />
   <SolidColorBrush x:Key="TitleBarBrush" Color="#00FFFFFF" />
+  <SolidColorBrush x:Key="TitleBarTextBrush" Color="#CC000000" />
+  <SolidColorBrush x:Key="CaptionHoverBrush" Color="#0A000000" />
+  <SolidColorBrush x:Key="CaptionPressedBrush" Color="#14000000" />
+
+  <!-- 顶栏 + 图标导航栏（官方 web 壳：text-primary rgba(0,0,0,.8)、text-app rgba(0,0,0,.6)、
+       bg-tab 40% 白、bg-tab-hover 4% 黑） -->
+  <SolidColorBrush x:Key="NavRailForegroundBrush" Color="#99000000" />
+  <SolidColorBrush x:Key="NavRailHoverBrush" Color="#0A000000" />
+  <SolidColorBrush x:Key="NavRailActiveBrush" Color="#66FFFFFF" />
+  <SolidColorBrush x:Key="NavRailActiveForegroundBrush" Color="#3482FF" />
   <SolidColorBrush x:Key="PanelBackgroundBrush" Color="#F3F3F3" />
   <SolidColorBrush x:Key="PanelBackgroundAltBrush" Color="#FFFFFF" />
 

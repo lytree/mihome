@@ -5,18 +5,40 @@
              Background="Transparent"
              FontFamily="{StaticResource MiSans}">
 
+  <UserControl.Resources>
+    <!-- 分组标题：软件自身的设置在前，互联四项的设置集中在后 -->
+    <Style x:Key="GroupLabelTextStyle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource MiSansMedium}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Resources>
+
   <!--
     设置页：纵向单列卡片（主窗口内容区约 900 宽，双列会把说明文字挤成两行半）。
+    分两组：软件设置（外观 / 通知 / 托盘与启动）+ 互联功能（小米互传 / 妙享桌面 / 跨设备剪贴板），
+    互联三项的开关与偏好只在这里维护，能力页不再各放一份。
     卡片、行分隔、开关与按钮全部复用 Themes/*.xaml 的样式，颜色只引 DynamicResource 键。
-    桌面端只承载设备互联，设置项只剩外观、通知、托盘与启动、跨设备剪贴板与关于。
   -->
   <ScrollViewer Style="{StaticResource PageScrollViewerStyle}" Padding="24,18,24,24">
     <StackPanel>
 
       <TextBlock Style="{StaticResource PageTitleTextStyle}" Text="设置" Margin="0,0,0,4" />
 
+      <!-- ============================================================ 分组：软件设置 -->
+      <Grid Margin="2,16,2,2">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="软件设置" Style="{StaticResource GroupLabelTextStyle}" />
+        <Border Grid.Column="1" Height="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                Background="{DynamicResource SeparatorBrush}" />
+      </Grid>
+
       <!-- ============================================================ 外观 -->
-      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="外观" Margin="0,16,0,8" />
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="外观" Margin="0,10,0,8" />
       <Border Style="{StaticResource CardStyle}">
         <StackPanel>
           <Grid>
@@ -87,24 +109,7 @@
 
           <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
 
-          <!-- 互传两个开关属于互联设置，走 AppServices.Settings 立即落盘 -->
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource BodyTextStyle}" Text="小米互传到达与完成" />
-              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
-                         Text="手机 / 平板发起传输、以及本机收发完成时提醒。" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
-                      IsChecked="{Binding NotifyOnTransfer, Mode=TwoWay,
-                                  RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
-          </Grid>
-
-          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
-
+          <!-- 互联设备上下线属于互联设置，走 AppServices.Settings 立即落盘 -->
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
@@ -205,6 +210,143 @@
                       IsChecked="{Binding RunElevated, Mode=TwoWay,
                                   RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
           </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- ============================================================ 分组：互联功能 -->
+      <Grid Margin="2,22,2,2">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="互联功能" Style="{StaticResource GroupLabelTextStyle}" />
+        <Border Grid.Column="1" Height="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                Background="{DynamicResource SeparatorBrush}" />
+      </Grid>
+
+      <!-- ============================================================ 小米互传 -->
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="小米互传" Margin="0,10,0,8" />
+      <Border Style="{StaticResource CardStyle}">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{StaticResource BodyTextStyle}" Text="到达与完成提醒" />
+              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"
+                         Text="手机 / 平板发起传输、以及本机收发完成时弹系统通知。" />
+            </StackPanel>
+            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
+                      IsChecked="{Binding NotifyOnTransfer, Mode=TwoWay,
+                                  RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
+          </Grid>
+
+          <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+              <TextBlock Style="{StaticResource BodyTextStyle}" Text="接收文件的保存目录" />
+              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"
+                         Text="{Binding Transfers.SaveDirectoryText}" />
+            </StackPanel>
+            <Button Grid.Column="1" Style="{StaticResource BaseButtonStyle}" VerticalAlignment="Center"
+                    Content="选择目录" Click="OnChooseSaveDirectoryClick"
+                    ToolTip="选择接收文件的保存位置，会同时写进小米电脑管家" />
+          </Grid>
+
+          <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap"
+                     Text="{Binding Transfers.Status}" />
+        </StackPanel>
+      </Border>
+
+      <!-- ============================================================ 妙享桌面 -->
+      <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="妙享桌面" Margin="0,20,0,8" />
+      <Border Style="{StaticResource CardStyle}">
+        <StackPanel>
+          <TextBlock Style="{StaticResource BodyTextStyle}" Text="控制栏位置" />
+          <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,6"
+                     Text="共享桌面时手机画面上那排按键停在哪一侧。" />
+          <WrapPanel>
+            <RadioButton Content="隐藏" GroupName="SettingsControlBarPosition" Margin="0,0,6,0"
+                         Style="{StaticResource SegmentRadioStyle}" Padding="12,0"
+                         IsChecked="{Binding SharedDesktop.ControlBarHidden, Mode=TwoWay}" />
+            <RadioButton Content="左侧" GroupName="SettingsControlBarPosition" Margin="0,0,6,0"
+                         Style="{StaticResource SegmentRadioStyle}" Padding="12,0"
+                         IsChecked="{Binding SharedDesktop.ControlBarLeft, Mode=TwoWay}" />
+            <RadioButton Content="右侧" GroupName="SettingsControlBarPosition"
+                         Style="{StaticResource SegmentRadioStyle}" Padding="12,0"
+                         IsChecked="{Binding SharedDesktop.ControlBarRight, Mode=TwoWay}" />
+          </WrapPanel>
+
+          <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="自动隐藏标题栏" VerticalAlignment="Center" />
+            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
+                      IsChecked="{Binding SharedDesktop.AutoHideTitleBar, Mode=TwoWay}" />
+          </Grid>
+
+          <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="在任务栏显示入口" VerticalAlignment="Center" />
+            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
+                      IsChecked="{Binding SharedDesktop.TaskbarEntry, Mode=TwoWay}" />
+          </Grid>
+
+          <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
+
+          <Grid>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="快捷键" VerticalAlignment="Center" />
+            <Button Content="恢复默认" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Style="{StaticResource LinkButtonStyle}"
+                    Command="{Binding SharedDesktop.ResetShortcutsCommand}" />
+          </Grid>
+
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="返回键" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Width="110"
+                     Text="{Binding SharedDesktop.ShortcutBack, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+          </Grid>
+
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="回到桌面" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Width="110"
+                     Text="{Binding SharedDesktop.ShortcutDesktop, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+          </Grid>
+
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="最近任务" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Width="110"
+                     Text="{Binding SharedDesktop.ShortcutRecentTask, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+          </Grid>
+
+          <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap"
+                     Text="{Binding SharedDesktop.Status}" />
         </StackPanel>
       </Border>
 

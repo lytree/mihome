@@ -18,6 +18,7 @@ public static class AppServices
     private static ClipboardSyncService? _clipboard;
     private static ClipboardHotkeyService? _clipboardHotkeys;
     private static FileTransferInbox? _transferInbox;
+    private static TransferSettingsService? _transferSettings;
 
     /// <summary>互联设置门面。</summary>
     public static SettingsService Settings => _settings
@@ -49,6 +50,10 @@ public static class AppServices
     public static FileTransferInbox TransferInbox => _transferInbox
         ?? throw new InvalidOperationException("AppServices 尚未初始化");
 
+    /// <summary>小米互传的设置项（接收范围、接收目录），设置页与互传页共用。</summary>
+    public static TransferSettingsService Transfers => _transferSettings
+        ?? throw new InvalidOperationException("AppServices 尚未初始化");
+
     /// <summary>UI 线程调度器（在 App.OnLaunched 绑定）。</summary>
     public static DispatcherQueue? Dispatcher { get; private set; }
 
@@ -68,6 +73,7 @@ public static class AppServices
         _clipboard = new ClipboardSyncService(_interconnect, _settings);
         _clipboardHotkeys = new ClipboardHotkeyService();
         _transferInbox = new FileTransferInbox(_interconnect, _notifications, dispatcher);
+        _transferSettings = new TransferSettingsService(_interconnect, _settings);
     }
 
     /// <summary>把回调切到 UI 线程。</summary>

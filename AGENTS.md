@@ -130,10 +130,13 @@
 
 - **界面栈是 WPF，不是 WinUI 3**（2026-11-18 整体替换）：`MiHome.Desktop` 用 `net10.0-windows10.0.19041.0`
   + `UseWPF=true`，不再引用 WindowsAppSDK；`Windows.*`（Toast、Storage.Pickers）由 TFM 的 Windows SDK 投影提供。
-  布局与视觉以反编译的小米电脑管家 WPF 壳为准：**主窗口 1160×756 左导航壳 + 托盘控制中心浮层 328×568**
+  布局与视觉以反编译的小米电脑管家壳为准：**主窗口 1160×756（48 顶栏 + 96 图标导航栏）+ 托盘控制中心浮层 328×568**
   （四层亚克力叠加、MiSans、强调色 `#3482FF`、卡片圆角 16）。壳里与互联无关的功能项不实现。
-  反编译资料原先放在 `artifacts/decompile/xpm-project` 与旧视图副本 `artifacts/port-reference`，
-  两者都在 `artifacts/` 下（会被 `Clean` 清掉）；需要时按 `_re/` 的流程重新反编译，不要依赖它们长期存在。
+  **主窗口本体是 WebView2 + 网页 UI**：官方 C# 侧只有窗口外壳，左栏是 96 宽图标导航（`dist/static/css` 里
+  `side-bar` 4.8rem / `nav-btn` 3.2×3rem，rem = 20px）；我们按功能适配这套骨架、用 WPF 原生控件重画，
+  不做逐像素复刻。数值与映射见 [docs/hyperconnect/16-xpm-desktop-shell.md](docs/hyperconnect/16-xpm-desktop-shell.md)。
+  反编译资料放在 `artifacts/decompile/xpm-project`（`artifacts/` 会被 `Clean` 清掉），
+  重跑命令见该文档 §1。
 - **无 WebView**：界面只用 WPF 原生控件，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
   上游 Electron 侧只接协议层，不搬它的网页界面。
 - **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，

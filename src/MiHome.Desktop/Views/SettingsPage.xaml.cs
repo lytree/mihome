@@ -7,10 +7,11 @@ using MiHome.Desktop.ViewModels;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>「设置」页：外观、通知、托盘与启动、跨设备剪贴板、关于。</summary>
+/// <summary>「设置」页：软件设置（外观 / 通知 / 托盘与启动）+ 互联功能（小米互传 / 妙享桌面 / 跨设备剪贴板）。</summary>
 /// <remarks>
 /// 只绑定 <see cref="SettingsPageViewModel"/> 里真实存在的属性；互传两个通知开关与「默认提权」
 /// 在 ViewModel 里没有对应属性，页面直接读写 AppSettings / SettingsService，避免为了三个开关改 ViewModel。
+/// 互联三项的设置只在本页维护：能力页（互传 / 妙享桌面 / 剪贴板）不再各放一份。
 /// 强调色色块按 <see cref="AccentColorService.Presets"/> 在代码里生成，XAML 不写死颜色。
 /// </remarks>
 public sealed partial class SettingsPage : UserControl, IRefreshablePage
@@ -105,6 +106,34 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
 
     /// <inheritdoc />
     public void Detach() => ViewModel.Clipboard.Detach();
+
+    // ---------------------------------------------------------------- 小米互传
+
+    /// <summary>接收目录：文件夹选择器 → 本地设置 + <c>setFeatureSetting</c>（未连接时只落本机）。</summary>
+    private async void OnChooseSaveDirectoryClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "选择接收文件的保存目录",
+            Multiselect = false,
+        };
+
+        var owner = Window.GetWindow(this);
+        var accepted = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+        if (accepted != true || string.IsNullOrWhiteSpace(dialog.FolderName))
+        {
+            return;
+        }
+
+        try
+        {
+            await ViewModel.Transfers.SetSaveDirectoryAsync(dialog.FolderName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            App.Current.Notify($"保存接收目录失败：{ex.Message}", error: true);
+        }
+    }
 
     // ---------------------------------------------------------------- 强调色
 

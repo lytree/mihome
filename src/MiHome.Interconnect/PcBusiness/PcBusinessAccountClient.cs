@@ -36,6 +36,7 @@ public sealed class PcBusinessAccountClient : IAsyncDisposable
     private const string InvokeMethod = "InvokeJson";
     private const string GetLoginInfoMethod = "get_login_info";
     private const string RequestLoginMethod = "request_login";
+    private const string RequestLogoutMethod = "request_logout";
     private const string EmptyRequest = "{}";
 
     /// <summary>
@@ -136,6 +137,30 @@ public sealed class PcBusinessAccountClient : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 退出当前小米账号（<c>request_logout</c>），返回退出后的账号态。
+    /// <para>
+    /// 与官方 <c>AccountService.RequestLogoutAsync</c> 同一条链路：回包里没有 <c>is_login</c> 时，
+    /// 只要 <c>code == 0</c> 就按「已退出」处理。宿主不可用 / 回包非法时返回 <c>null</c>。
+    /// </para>
+    /// </summary>
+    public async Task<PcAccountInfo?> RequestLogoutAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        try
+        {
+            var reply = await InvokeJsonAsync(RequestLogoutMethod, EmptyRequest, cancellationToken)
+                .ConfigureAwait(false);
+            return PcAccountParser.ParseLogout(reply);
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or OperationCanceledException
+            or TimeoutException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>调一条 <c>InvokeJson</c>；每次调用新建连接（账号读取频率低，省掉长连接维护）。</summary>
     public Task<string> InvokeJsonAsync(
         string method,
@@ -198,8 +223,16 @@ public sealed class PcBusinessAccountClient : IAsyncDisposable
 /// </summary>
 public static class PcAccountParser
 {
-    /// <summary>解析回包；格式不认识时返回 <c>null</c>（调用方据此降级）。</summary>
-    public static PcAccountInfo? Parse(string? responseJson)
+    /// <summary>解析 <c>get_login_info</c> / <c>request_login</c> 回包；格式不认识时返回 <c>null</c>（调用方据此降级）。</summary>
+    public static PcAccountInfo? Parse(string? responseJson) => ParseCore(responseJson, allowMissingState: false);
+
+    /// <summary>
+    /// 解析 <c>request_logout</c> 回包：与登录回包同构，但官方允许「没有 <c>is_login</c>、只有
+    /// <c>code == 0</c>」表示已退出，这里照抄这个宽容规则。
+    /// </summary>
+    public static PcAccountInfo? ParseLogout(string? responseJson) => ParseCore(responseJson, allowMissingState: true);
+
+    private static PcAccountInfo? ParseCore(string? responseJson, bool allowMissingState)
     {
         if (string.IsNullOrWhiteSpace(responseJson))
         {
@@ -214,7 +247,8 @@ public static class PcAccountParser
             }
 
             // code 缺失不判失败，只有明确非 0 才算失败（与原版一致）
-            if (TryGetInt32(root["code"], out var code) && code != 0)
+            var hasCode = TryGetInt32(root["code"], out var code);
+            if (hasCode && code != 0)
             {
                 return null;
             }
@@ -222,7 +256,7 @@ public static class PcAccountParser
             var data = root["data"] as JsonObject ?? root;
             if (!TryGetLoginState(data["is_login"], out var isLoggedIn))
             {
-                return null;
+                return allowMissingState && hasCode ? PcAccountInfo.LoggedOut : null;
             }
 
             var nickName = Text(data["user_name"]);
