@@ -138,6 +138,9 @@ public sealed class DevicesViewModel : ObservableObject
 
     public bool ShowEmptyState => !HasSelectedDevice;
 
+    /// <summary>手机 / 平板之外（电脑、电视、未知）没有产品图，用彩色徽标兜底。</summary>
+    public bool ShowGenericHero => HasSelectedDevice && !IsPhoneDevice && !IsPadDevice;
+
     public string FileTransferHint => SelectedDevice is null
         ? "先选择一台设备，再发送文件"
         : SelectedDevice.Capabilities.FileTransfer
@@ -311,6 +314,7 @@ public sealed class DevicesViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowPhoneHero));
         OnPropertyChanged(nameof(ShowPadHero));
         OnPropertyChanged(nameof(ShowEmptyState));
+        OnPropertyChanged(nameof(ShowGenericHero));
         OnPropertyChanged(nameof(CanSendFiles));
         OnPropertyChanged(nameof(CanRing));
         OnPropertyChanged(nameof(BatteryStatusText));

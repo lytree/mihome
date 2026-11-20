@@ -49,4 +49,10 @@
   <!-- 行末右箭头 -->
   <StreamGeometry x:Key="IconChevron">M9,5 L16,12 L9,19</StreamGeometry>
 
+  <!-- 下拉展开箭头 -->
+  <StreamGeometry x:Key="IconChevronDown">M5,9 L12,16 L19,9</StreamGeometry>
+
+  <!-- 设为常用：定位针 -->
+  <StreamGeometry x:Key="IconPin">M9,3 H15 L14,9 H17 L12,14 L7,9 H10 Z M12,14 V21</StreamGeometry>
+
 </ResourceDictionary>

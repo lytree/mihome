@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using MiHome.Desktop.Services;
 using MiHome.Desktop.ViewModels;
@@ -32,6 +33,9 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
         InitializeComponent();
         ViewModel = new DevicesViewModel();
         DataContext = ViewModel;
+
+        // Popup 不在可视树里，XAML 的 ElementName 绑定拿不到按钮，只能在这里直接指定位目标
+        DeviceMenuPopup.PlacementTarget = DeviceMenuButton;
 
         _contentTimer = AppServices.Dispatcher!.CreateTimer();
         _contentTimer.Interval = TimeSpan.FromSeconds(2);
@@ -258,15 +262,22 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
     /// <summary>剪贴板卡的「设置」：开关与快捷键都在设置页维护。</summary>
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e) => App.NavigateMain("settings");
 
-    /// <summary>妙享桌面：已打开时点「断开」，否则打开（与设备详情同一个入口语义）。</summary>
-    private void OnDesktopClick(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 点设备名：展开 / 收起设备切换浮层。
+    /// </summary>
+    /// <remarks>
+    /// 直接置 <c>IsOpen</c> 会被同一次点击的 MouseUp 顶掉（<c>StaysOpen=False</c> 把按钮也算作外部点击），
+    /// 所以推迟到 Input 优先级再开（与顶栏账号浮层同一写法）。
+    /// </remarks>
+    private void OnDeviceMenuClick(object sender, RoutedEventArgs e)
     {
-        var screen = ViewModel.Screen;
-        var command = screen.DesktopStatus == "open" ? screen.DisconnectCommand : screen.OpenCommand;
-        if (command.CanExecute(null))
+        if (DeviceMenuPopup.IsOpen)
         {
-            command.Execute(null);
+            DeviceMenuPopup.IsOpen = false;
+            return;
         }
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => DeviceMenuPopup.IsOpen = true));
     }
 
     /// <summary>点设备大图：记下这台设备再进设备详情（与电脑管家一致，不是进设备列表）。</summary>
@@ -277,8 +288,13 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
         if (sender is FrameworkElement { DataContext: InterconnectDevice device })
         {
             ViewModel.SelectedDevice = device;
+            DeviceMenuPopup.IsOpen = false;
         }
     }
+
+    /// <summary>设置为常用 = <c>switchDevice</c>；已置顶的那台按钮在样式里禁用。</summary>
+    private async void OnPinDeviceClick(object sender, RoutedEventArgs e)
+        => await ViewModel.PinDeviceAsync(ViewModel.SelectedDevice);
 
     private static void OpenDetail(InterconnectDevice? device)
     {

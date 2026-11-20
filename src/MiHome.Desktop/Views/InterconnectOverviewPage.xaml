@@ -13,72 +13,6 @@
     <views:DeviceProductIconConverter x:Key="DeviceProductIcon" />
     <views:DesktopStatusIconConverter x:Key="DesktopStatusIcon" />
 
-    <!-- 设备切换圆点（官方 DevicePanel 的 46×46） -->
-    <Style x:Key="DeviceSwitchButtonStyle" TargetType="Button">
-      <Setter Property="Width" Value="42" />
-      <Setter Property="Height" Value="42" />
-      <Setter Property="Margin" Value="0,0,10,0" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Grid Width="42" Height="42">
-              <Ellipse x:Name="Bg" Width="42" Height="42"
-                       Fill="{DynamicResource ControlCenterHomeDeviceIconFillBrush}" />
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bg" Property="Fill"
-                        Value="{DynamicResource ControlCenterHomeDeviceIconHoverBrush}" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Bg" Property="Fill"
-                        Value="{DynamicResource ControlCenterHomeDeviceIconPressedBrush}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- 左侧「协同功能」入口：图标 + 标题 + 状态，整块可点 -->
-    <Style x:Key="HeroActionButtonStyle" TargetType="Button">
-      <Setter Property="Height" Value="64" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Background" Value="{DynamicResource FuncItemBarBackgroundBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource FuncItemBarBorderBrush}" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" CornerRadius="14" Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0.5"
-                    SnapsToDevicePixels="True">
-              <ContentPresenter Margin="14,0" VerticalAlignment="Center"
-                                HorizontalAlignment="Stretch" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background"
-                        Value="{DynamicResource FuncItemBarHoverBrush}" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Bd" Property="Background"
-                        Value="{DynamicResource FuncItemBarPressedBrush}" />
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Cursor" Value="Arrow" />
-                <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
     <!-- 设备大图：无边框按钮，点一下进设备详情 -->
     <Style x:Key="HeroImageButtonStyle" TargetType="Button">
       <Setter Property="Background" Value="Transparent" />
@@ -91,6 +25,99 @@
             <Border Background="Transparent">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 设备名 + 下拉箭头：整块可点，展开设备切换浮层 -->
+    <Style x:Key="HeroDeviceNameButtonStyle" TargetType="Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="8" Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}">
+              <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background"
+                        Value="{DynamicResource ControlCenterHomeDeviceIconFillBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 设备切换浮层里的一行：图标 + 名称 + 「常用」 -->
+    <Style x:Key="DeviceMenuItemStyle" TargetType="Button">
+      <Setter Property="Height" Value="42" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="10" Padding="{TemplateBinding Padding}"
+                    Background="Transparent">
+              <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background"
+                        Value="{DynamicResource ControlCenterHomeDeviceIconHoverBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 底部胶囊按钮（官方概览的「设置为常用 / 响铃查找」）：36 高、全圆角、深色半透明底 -->
+    <Style x:Key="HeroPillButtonStyle" TargetType="Button">
+      <Setter Property="Height" Value="36" />
+      <Setter Property="Padding" Value="16,0" />
+      <Setter Property="FontFamily" Value="{StaticResource MiSansMedium}" />
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource CardTextPrimaryBrush}" />
+      <Setter Property="Background" Value="{DynamicResource FuncItemBarBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FuncItemBarBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="18" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter Margin="{TemplateBinding Padding}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background"
+                        Value="{DynamicResource FuncItemBarHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background"
+                        Value="{DynamicResource FuncItemBarPressedBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4" />
+                <Setter Property="Cursor" Value="Arrow" />
+              </Trigger>
+            </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
@@ -140,8 +167,8 @@
         <ColumnDefinition Width="380" />
       </Grid.ColumnDefinitions>
 
-      <!-- 左：设备大图 + 协同功能入口（点大图进设备详情） -->
-      <Border Grid.Column="0" Margin="0,0,16,0" Style="{StaticResource CardStyle}">
+      <!-- 左：设备卡（官方概览形态）：左上设备名下拉 + 中间大图 + 底部胶囊操作 -->
+      <Border Grid.Column="0" Margin="0,0,16,0" Style="{StaticResource CardStyle}" Padding="14,12,14,14">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -149,27 +176,68 @@
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
 
-          <!-- 设备切换圆点 -->
-          <ItemsControl ItemsSource="{Binding Devices}" HorizontalAlignment="Center"
-                        Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibility}}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Button Style="{StaticResource DeviceSwitchButtonStyle}" Click="OnSwitchDeviceClick"
-                        ToolTip="{Binding DisplayName}"
-                        AutomationProperties.Name="{Binding DisplayName}">
-                  <controls:SvgIcon Width="24" Height="24"
-                                    Icon="{Binding Type, Converter={StaticResource DeviceTypeIcon}}" />
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <!-- 设备名 + 下拉：点开就地切换设备 -->
+          <Grid HorizontalAlignment="Left">
+            <Button x:Name="DeviceMenuButton" Style="{StaticResource HeroDeviceNameButtonStyle}"
+                    Click="OnDeviceMenuClick" ToolTip="切换设备">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="{Binding CurrentDeviceName}" MaxWidth="240"
+                           TextTrimming="CharacterEllipsis"
+                           FontSize="{StaticResource FontSizeSubtitle}"
+                           FontFamily="{StaticResource MiSansMedium}"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <Path Width="12" Height="12" Margin="6,2,0,0" Stretch="Uniform"
+                      Data="{StaticResource IconChevronDown}"
+                      Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+              </StackPanel>
+            </Button>
 
-          <!-- 大图 + 名称 + 电量 / 在线 -->
+            <Popup x:Name="DeviceMenuPopup" Placement="Bottom" VerticalOffset="2"
+                   StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+              <Border Margin="12" Width="248" Padding="6" CornerRadius="14" BorderThickness="1"
+                      Background="{DynamicResource MiDropCancelDialogBackgroundBrush}"
+                      BorderBrush="{DynamicResource CardBorderBrush}">
+                <Border.Effect>
+                  <DropShadowEffect BlurRadius="24" Opacity="0.3" ShadowDepth="4" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                  <ItemsControl ItemsSource="{Binding Devices}"
+                                Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Style="{StaticResource DeviceMenuItemStyle}" Click="OnSwitchDeviceClick"
+                                ToolTip="{Binding DisplayName}">
+                          <Grid>
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="24" />
+                              <ColumnDefinition Width="10" />
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <controls:SvgIcon Width="24" Height="24" VerticalAlignment="Center"
+                                              Icon="{Binding Type, Converter={StaticResource DeviceTypeIcon}}" />
+                            <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       FontSize="{StaticResource FontSizeSmall}"
+                                       Foreground="{DynamicResource CardTextPrimaryBrush}" />
+                            <TextBlock Grid.Column="3" Text="常用" Margin="8,0,2,0" VerticalAlignment="Center"
+                                       FontSize="{StaticResource FontSizeCaption}"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       Visibility="{Binding Selected, Converter={StaticResource BoolToVisibility}}" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="未发现设备" Margin="12,12" Style="{StaticResource CaptionTextStyle}"
+                             Visibility="{Binding HasDevices, Converter={StaticResource InverseBoolToVisibility}}" />
+                </StackPanel>
+              </Border>
+            </Popup>
+          </Grid>
+
+          <!-- 大图 + 电量 / 在线（点大图进设备详情） -->
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -177,16 +245,22 @@
                       IsEnabled="{Binding HasSelectedDevice}"
                       ToolTip="查看设备详情"
                       Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}">
-                <controls:SvgIcon Width="132" Height="132"
-                                  Icon="{Binding SelectedDevice.Type, Converter={StaticResource DeviceProductIcon}}" />
+                <!-- 手机 / 平板用产品图（与电脑管家一致：平板横放、手机竖放），其余类型用彩色徽标 -->
+                <Grid Height="300">
+                  <Image Source="pack://application:,,,/Assets/device/device_connect_pad.png"
+                         Stretch="Uniform"
+                         Visibility="{Binding ShowPadHero, Converter={StaticResource BoolToVisibility}}" />
+                  <Image Source="pack://application:,,,/Assets/device/device_connect_iphone.png"
+                         Stretch="Uniform"
+                         Visibility="{Binding ShowPhoneHero, Converter={StaticResource BoolToVisibility}}" />
+                  <controls:SvgIcon Width="150" Height="150"
+                                    Icon="{Binding SelectedDevice.Type, Converter={StaticResource DeviceProductIcon}}"
+                                    Visibility="{Binding ShowGenericHero, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
               </Button>
 
-              <TextBlock Text="{Binding SelectedDevice.DisplayName}" Margin="0,12,0,0" MaxWidth="320"
-                         HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                         FontSize="{StaticResource FontSizeTitle}" FontFamily="{StaticResource MiSansMedium}"
-                         Foreground="{DynamicResource TextPrimaryBrush}" />
-
-              <StackPanel Margin="0,6,0,0" HorizontalAlignment="Center" Orientation="Horizontal">
+              <StackPanel Margin="0,10,0,0" HorizontalAlignment="Center" Orientation="Horizontal"
+                          Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}">
                 <Path Width="17" Height="10" Margin="0,0,5,0" VerticalAlignment="Center"
                       Stretch="Uniform" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1"
                       Data="M1,3 L14,3 L14,9 L1,9 Z M15,5 L17,5 L17,7 L15,7 Z"
@@ -206,10 +280,6 @@
                            Style="{StaticResource CaptionTextStyle}" />
               </StackPanel>
 
-              <TextBlock Text="{Binding SelectedDevice.CapabilitiesText}" Margin="0,6,0,0" MaxWidth="320"
-                         HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                         Style="{StaticResource CaptionTextStyle}" />
-
               <!-- 没有设备时的说明与原地刷新 -->
               <StackPanel Margin="0,8,0,0"
                           Visibility="{Binding HasSelectedDevice, Converter={StaticResource InverseBoolToVisibility}}">
@@ -224,55 +294,55 @@
             </StackPanel>
           </ScrollViewer>
 
-          <!-- 协同功能：妙享桌面 / 小米互传 -->
-          <StackPanel Grid.Row="2" Margin="0,14,0,0"
+          <!-- 底部胶囊操作：设置为常用 / 响铃查找（与官方概览同位） -->
+          <StackPanel Grid.Row="2" Margin="0,16,0,0" HorizontalAlignment="Center" Orientation="Horizontal"
                       Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock Text="协同功能" Margin="2,0,0,8" Style="{StaticResource CaptionTextStyle}" />
-            <UniformGrid Columns="2">
-              <Button Style="{StaticResource HeroActionButtonStyle}" Margin="0,0,5,0"
-                      Click="OnDesktopClick" IsEnabled="{Binding Screen.CanToggleDesktop}"
-                      ToolTip="{Binding Screen.StatusMessage}">
-                <Grid>
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="28" />
-                    <ColumnDefinition Width="10" />
-                    <ColumnDefinition Width="*" />
-                  </Grid.ColumnDefinitions>
-                  <controls:SvgIcon Width="28" Height="28" VerticalAlignment="Center"
-                                    Icon="{Binding Screen.DesktopStatus, Converter={StaticResource DesktopStatusIcon}}" />
-                  <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                    <TextBlock Text="妙享桌面" FontSize="{StaticResource FontSizeBody}"
-                               FontFamily="{StaticResource MiSansMedium}"
-                               Foreground="{DynamicResource CardTextPrimaryBrush}" />
-                    <TextBlock Text="{Binding Screen.DesktopStatusText}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
-                               FontSize="{StaticResource FontSizeSmall}"
-                               Foreground="{DynamicResource FuncItemBarDescBrush}" />
-                  </StackPanel>
-                </Grid>
-              </Button>
+            <Button Click="OnPinDeviceClick" ToolTip="置顶为常用设备（电脑管家不提供取消置顶）">
+              <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource HeroPillButtonStyle}">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding SelectedDevice.Selected}" Value="True">
+                      <Setter Property="IsEnabled" Value="False" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Width="15" Height="15" Margin="0,0,7,0" Stretch="Uniform"
+                      Data="{StaticResource IconPin}"
+                      Stroke="{DynamicResource CardTextPrimaryBrush}" StrokeThickness="1.5"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                <TextBlock VerticalAlignment="Center" FontFamily="{StaticResource MiSansMedium}"
+                           FontSize="{StaticResource FontSizeSmall}">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Text" Value="设置为常用" />
+                      <Setter Property="Foreground" Value="{DynamicResource CardTextPrimaryBrush}" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding SelectedDevice.Selected}" Value="True">
+                          <Setter Property="Text" Value="已设为常用" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </StackPanel>
+            </Button>
 
-              <Button Style="{StaticResource HeroActionButtonStyle}" Margin="5,0,0,0"
-                      Click="OnPickFilesClick" IsEnabled="{Binding CanSendFiles}"
-                      ToolTip="选择文件发送到这台设备">
-                <Grid>
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="28" />
-                    <ColumnDefinition Width="10" />
-                    <ColumnDefinition Width="*" />
-                  </Grid.ColumnDefinitions>
-                  <controls:SvgIcon Width="28" Height="28" VerticalAlignment="Center"
-                                    Icon="btnicon/midrop_normal" />
-                  <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                    <TextBlock Text="小米互传" FontSize="{StaticResource FontSizeBody}"
-                               FontFamily="{StaticResource MiSansMedium}"
-                               Foreground="{DynamicResource CardTextPrimaryBrush}" />
-                    <TextBlock Text="发送文件 / 图片到这台设备" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
-                               FontSize="{StaticResource FontSizeSmall}"
-                               Foreground="{DynamicResource FuncItemBarDescBrush}" />
-                  </StackPanel>
-                </Grid>
-              </Button>
-            </UniformGrid>
+            <Button Style="{StaticResource HeroPillButtonStyle}" Margin="10,0,0,0"
+                    Command="{Binding RingCommand}" IsEnabled="{Binding CanRing}"
+                    ToolTip="需要设备在线、对方开放响铃，且后端提供响铃方法">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Width="15" Height="15" Margin="0,0,7,0" Stretch="Uniform"
+                      Data="{StaticResource IconBell}"
+                      Stroke="{DynamicResource CardTextPrimaryBrush}" StrokeThickness="1.5"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                <TextBlock Text="{Binding RingActionText}" VerticalAlignment="Center"
+                           FontFamily="{StaticResource MiSansMedium}"
+                           FontSize="{StaticResource FontSizeSmall}"
+                           Foreground="{DynamicResource CardTextPrimaryBrush}" />
+              </StackPanel>
+            </Button>
           </StackPanel>
         </Grid>
       </Border>

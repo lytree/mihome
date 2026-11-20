@@ -55,6 +55,8 @@
     <!-- 字体与背景：打进程序集，pack://application 直接取（与 XPM 一致，避免散落一堆 ttf） -->
     <Resource Include="Assets\font\*.ttf" />
     <Resource Include="Assets\background\*.png" />
+    <!-- 设备产品图（手机 / 平板）：取自电脑管家 dist 里的 device_connect_*，按设备类型切换 -->
+    <Resource Include="Assets\device\*.png" />
   </ItemGroup>
 
   <ItemGroup>
