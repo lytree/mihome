@@ -9,14 +9,28 @@
 //   dotnet run build/build.cs                       # Default = Clean → Build → Test
 //   dotnet run build/build.cs -- --target=Ci        # CI 构建测试作业：构建 + 测试
 //   dotnet run build/build.cs -- --target=BuildDesktop
-//   dotnet run build/build.cs -- --target=PublishDesktop --app-version=1.2.3
-//   dotnet run build/build.cs -- --target=PublishWindows --app-version=1.2.3  # Windows 运行包：平铺目录（exe 与 dll 同级），不产 zip
+//   dotnet run build/build.cs -- --target=PublishDesktop --app-version=1.2.3  # 桌面端运行包：应用 + host/ + shared/ 共享运行时（不产 zip）
 //   dotnet run build/build.cs -- --description      # 列出全部 target
+//
+// 运行包布局（2026-11-21 起，仿 OpenList.Net/build）：
+//   应用本体按「框架依赖 + RID」发布 —— 目录里只有本应用自己的程序集与资源，**没有**运行时；
+//   .NET 运行时单独摊在包根的 host/ + shared/ 两个文件夹里（= 一台机器上 dotnet-install 装出来的
+//   目录形状，不是自包含发布那种扁平形状），由 apphost 内嵌的 AppHostRelativeDotNet="." 指过去。
+//
+//     mihome-desktop.exe ─┐
+//     mihome-desktop.dll  ├─→ host/fxr/<ver>/hostfxr.dll
+//     Assets/             │   shared/Microsoft.NETCore.App/<ver>/
+//     MiHome.*.dll        └   shared/Microsoft.WindowsDesktop.App/<ver>/
+//
+//   于是目标机不再需要预装 .NET 10 桌面运行时；运行时也不再以「上百个 dll 平铺在根目录」的
+//   形式出现，根目录只剩应用自己的东西。
 //
 // 只发 Windows 产物，且发版链路上只出桌面端（2026-11-17 起不再发 CLI）：
 // CLI 项目保留、可本地自行 dotnet publish，但不进脚本 target，也不进 Release 附件。
 //
 // 注意：file-based app 是 .NET 10 的特性，跑这个脚本需要 SDK 10（CI 各作业装的都是 10.0.x）。
+
+using System.Text.Json;
 
 if (!FileExists("MiHome.sln"))
 {
@@ -34,11 +48,17 @@ var appVersion = Argument("app-version", string.Empty);
 var artifacts = Argument("artifacts", "./artifacts");
 
 var solution = "./MiHome.sln";
+const string DesktopProject = "src/MiHome.Desktop/MiHome.Desktop.csproj";
+
+// 共享 .NET 运行时布局的两个子目录，直接摊在发布目录（= 运行包根）下，没有外层包裹目录。
+// 这正是 apphost 在 AppHostRelativeDotNet 指向的位置要找的东西：先 host/fxr/<ver>/hostfxr.dll，
+// 再由它按 shared/<框架>/<ver> 解析框架。
+static string[] RuntimeRootEntries() => new[] { "host", "shared" };
 
 // net10.0-windows + XAML 编译器只在 Windows 上有，桌面端（含设备互联分区）也不在 sln 里
 var windowsOnlyProjects = new Dictionary<string, string>
 {
-    ["BuildDesktop"] = "src/MiHome.Desktop/MiHome.Desktop.csproj",
+    ["BuildDesktop"] = DesktopProject,
 };
 
 // 版本号只在显式传了 --app-version 时注入，否则沿用 Directory.Build.props 的 0.3.0
@@ -49,21 +69,23 @@ ProcessArgumentBuilder WithVersion(ProcessArgumentBuilder args)
 
 string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new[]
 {
-    $"MiHome.NET Windows 运行包（平铺布局）{version}",
+    $"MiHome.NET Windows 运行包 {version}",
     "",
     "目录说明：",
     "- mihome-desktop.exe      桌面端启动器（WPF），双击即可运行。",
-    "- *.dll / deps.json / runtimeconfig.json",
-    "                          运行时。exe 与 dll 同级，apphost 内嵌路径保持原样，",
-    "                          不需要任何改写（2026-11-12 起不再用「根启动器 + bin/」布局）。",
+    "- mihome-desktop.dll 等  本应用自己的程序集（框架依赖发布，这里面没有 .NET 运行时）。",
+    "- host/ shared/          .NET 运行时本体（hostfxr + 框架），单独放在这两个目录里；",
+    "                          apphost 已内嵌「运行时在本目录下」的路径，不需要 PATH / DOTNET_ROOT，",
+    "                          也**不需要**预装 .NET（2026-11-21 起随包，形状与 dotnet-install 装出来的一致）。",
     "- Assets/icons            控制中心 SVG 图标（按当前主题选 Light / Dark 变体）。",
     "- Assets/mihome.ico       窗口与托盘图标；字体与背景已打进程序集（Themes/*.xaml 里按 pack:// 引用）。",
     "",
+    "exe / dll / Assets / host / shared 必须保持相对位置：只把 mihome-desktop.exe 单独拷出去是跑不起来的。",
     "根目录不提供 .cmd / .ps1 之类的中转启动脚本：双击 mihome-desktop.exe 即可运行。",
     "",
     "运行要求：",
     "- Windows 10 1809 或更高版本（x64）",
-    "- .NET 10 桌面运行时（WPF 不再需要 Windows App Runtime）",
+    "- 不需要安装 .NET（运行时在 host/ + shared/，WPF 也不再需要 Windows App Runtime）",
     "",
     "设备互联 / 妙享桌面：",
     "- 依赖本机安装的小米电脑管家（MiSmartShareHost.exe）；应用启动后自动连接它的 SmartShare 宿主，",
@@ -161,58 +183,206 @@ Task("Test")
         });
     });
 
-Task("PublishDesktop")
-    .Description("发布桌面端（WPF，win-x64，框架依赖）")
-    .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过桌面端发布")
-    .Does(() =>
+// ------------------------------------------------------------ 共享 .NET 运行时（host/ + shared/）
+//
+// 仿 OpenList.Net/build: 应用按「框架依赖 + RID」发布（exe 里只有本应用程序集），.NET 运行时
+// 单独摊成一份安装布局放在运行包根下，由每个 apphost 内嵌的 AppHostRelativeDotNet 指过去。
+//
+//   <root>/host/fxr/<ver>/hostfxr.dll
+//   <root>/shared/Microsoft.NETCore.App/<ver>/
+//   <root>/shared/Microsoft.WindowsDesktop.App/<ver>/     ← WPF 必须有这一份
+//
+// 内容直接取自 NuGet 的 runtime pack（`runtimes/<rid>/native` + `runtimes/<rid>/lib/<tfm>`）：
+// native 里除 hostfxr 之外的 dll + lib 下的托管程序集，与机器上 `shared/<框架>/<ver>/` 的文件对应
+// （安装版多出来的只是各语言的 .resources.dll 卫星程序集，运行时不装也不影响启动）。
+// 版本不猜：先用一次自包含还原把 pack 拉进缓存（CI 干净机器上本来就没有），再从
+// project.assets.json 的 downloadDependencies 读出 SDK 实际选定的版本号。
+
+// project.assets.json 的 packageFolders 才是这次还原真正用的包目录（NUGET_PACKAGES、nuget.config
+// 都可能把它挪走，猜 ~/.nuget/packages 会落空）。
+string PackageRootFromAssets(JsonDocument doc)
+{
+    if (doc.RootElement.TryGetProperty("packageFolders", out var folders))
     {
-        var output = $"{artifacts}/publish/desktop";
-
-        // 必须先清空：DotNetPublish 对输出目录是增量覆盖，旧产物（尤其是以前随包的 native-interconnect/）
-        // 会一直留在这里，再被运行包整份拷走。2026-11-12 的平铺回归断言就是被这类残留触发的。
-        if (DirectoryExists(output))
+        foreach (var folder in folders.EnumerateObject())
         {
-            CleanDirectory(output);
+            var path = folder.Name.TrimEnd('/', '\\');
+            if (!string.IsNullOrEmpty(path)) return path;
         }
+    }
 
-        DotNetPublish("src/MiHome.Desktop/MiHome.Desktop.csproj", new DotNetPublishSettings
-        {
-            Configuration = configuration,
-            Runtime = "win-x64",
-            OutputDirectory = output,
-            ArgumentCustomization = args => WithVersion(args),
-        });
+    var fromEnv = System.Environment.GetEnvironmentVariable("NUGET_PACKAGES");
+    if (!string.IsNullOrEmpty(fromEnv)) return fromEnv;
 
-        // 发布清单必须带启动器、应用 dll 与图标资源：
-        // WPF 的 XAML 已编译进程序集（不再有 xbf 松散文件），但 SVG 图标是按文件路径加载的，
-        // 少了 Assets/icons 界面会降级成「只剩文字」，所以这里守住它们。
-        var required = new[]
+    return System.IO.Path.Combine(
+        System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile),
+        ".nuget", "packages");
+}
+
+// `[10.0.15, 10.0.15]` → `10.0.15`（SDK 钉的是精确区间，两端相等）
+static string TrimVersionRange(string version)
+    => version.Trim('[', ']').Split(',')[0].Trim();
+
+// 只读需要的两个框架：WPF 的 runtimeconfig 里是 Microsoft.NETCore.App + Microsoft.WindowsDesktop.App。
+// （自包含还原还会顺手带上 AspNetCore 的 pack，本项目不引用这个框架，不往包里放。）
+(string Core, string WindowsDesktop) ReadRuntimePackVersions(string assetsPath, JsonDocument doc)
+{
+    if (!doc.RootElement.TryGetProperty("project", out var project) ||
+        !project.TryGetProperty("frameworks", out var frameworks))
+    {
+        throw new CakeException($"{assetsPath} 里没有 project.frameworks 段");
+    }
+
+    string core = string.Empty, desktop = string.Empty;
+    foreach (var framework in frameworks.EnumerateObject())
+    {
+        if (!framework.Value.TryGetProperty("downloadDependencies", out var deps)) continue;
+        foreach (var dep in deps.EnumerateArray())
         {
-            "mihome-desktop.exe",
-            "mihome-desktop.dll",
-            "Assets/mihome.ico",
-            "Assets/icons/btnicon/general-more.svg",
-            "MiHome.Interconnect.dll",
-        };
-        var missing = required
-            .Where(file => !FileExists(System.IO.Path.Combine(output, file.Replace('/', System.IO.Path.DirectorySeparatorChar))))
-            .ToArray();
-        if (missing.Length > 0)
-        {
-            throw new CakeException(
-                $"桌面端发布产物不完整，缺少：{string.Join(", ", missing)}（目录 {output}）");
+            var name = dep.TryGetProperty("name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
+            var version = dep.TryGetProperty("version", out var v) ? TrimVersionRange(v.GetString() ?? string.Empty) : string.Empty;
+            if (string.IsNullOrEmpty(version)) continue;
+            if (name == $"Microsoft.NETCore.App.Runtime.{runtime}") core = version;
+            if (name == $"Microsoft.WindowsDesktop.App.Runtime.{runtime}") desktop = version;
         }
+    }
 
-        Information($"桌面端产物：{output}");
+    if (string.IsNullOrEmpty(core) || string.IsNullOrEmpty(desktop))
+    {
+        throw new CakeException(
+            $"没从 {assetsPath} 解析出 {runtime} 的运行时版本（core='{core}'，windowsdesktop='{desktop}'）——" +
+            "自包含还原没跑或 RID 写错了");
+    }
+
+    return (core, desktop);
+}
+
+// 把一个 runtime pack 的 runtimes/<rid> 摊成安装布局：
+//   *hostfxr* 进 host/fxr/<ver>/，其余（native + 托管）进 shared/<框架>/<ver>/。
+// 框架自己的 <框架>.deps.json / .runtimeconfig.json 就在 lib 目录里，一起拷过去——
+// hostpolicy 靠它们解析框架内的程序集，缺了会出现「找不到 System.Private.CoreLib」。
+void CopyRuntimePack(string packRoot, string frameworkName, string version, string destDir)
+{
+    var sharedDir = System.IO.Path.Combine(destDir, "shared", frameworkName, version);
+    var fxrDir = System.IO.Path.Combine(destDir, "host", "fxr", version);
+    System.IO.Directory.CreateDirectory(sharedDir);
+
+    var nativeDir = System.IO.Path.Combine(packRoot, "runtimes", runtime, "native");
+    if (System.IO.Directory.Exists(nativeDir))
+    {
+        foreach (var file in System.IO.Directory.GetFiles(nativeDir))
+        {
+            var name = System.IO.Path.GetFileName(file);
+            if (name.StartsWith("hostfxr.", StringComparison.OrdinalIgnoreCase))
+            {
+                // 加载器本身，不是框架程序集：hostpolicy.dll / coreclr.dll 留在 shared/ 里
+                System.IO.Directory.CreateDirectory(fxrDir);
+                System.IO.File.Copy(file, System.IO.Path.Combine(fxrDir, name), overwrite: true);
+            }
+            else
+            {
+                System.IO.File.Copy(file, System.IO.Path.Combine(sharedDir, name), overwrite: true);
+            }
+        }
+    }
+
+    var libRoot = System.IO.Path.Combine(packRoot, "runtimes", runtime, "lib");
+    if (System.IO.Directory.Exists(libRoot))
+    {
+        foreach (var libDir in System.IO.Directory.GetDirectories(libRoot))
+        {
+            foreach (var file in System.IO.Directory.GetFiles(libDir))
+            {
+                System.IO.File.Copy(file, System.IO.Path.Combine(sharedDir, System.IO.Path.GetFileName(file)), overwrite: true);
+            }
+        }
+    }
+}
+
+// 在 destDir 下摊出 host/ + shared/（destDir 本身就是运行包根，不套 framework/ 之类的外层目录）。
+void BuildRuntimeRoot(string destDir)
+{
+    Information($"布置共享 .NET 运行时（{runtime}）→ {destDir}");
+
+    // 自包含还原：只有它会把 Microsoft.NETCore.App.Runtime.<rid> / Microsoft.WindowsDesktop.App.Runtime.<rid>
+    // 拉进包缓存，并把 SDK 选定的版本写进 assets 的 downloadDependencies。
+    DotNetRestore(DesktopProject, new DotNetRestoreSettings
+    {
+        MSBuildSettings = new DotNetMSBuildSettings()
+            .WithProperty("RuntimeIdentifier", runtime)
+            .WithProperty("SelfContained", "true"),
     });
 
-// ------------------------------------------------------------ 运行包布局
-//
-// 2026-11-12 起只出「平铺目录」：mihome-desktop.exe 与 mihome-desktop.dll 同级，
-// apphost 内嵌的就是同目录文件名，不需要任何字节级改写。
-// 原「根启动器 + bin/」布局与 PatchAppHost / AssertAppHostPatched 一并删除：
-// 那套布局的唯一动机是把上百 MB 的随包 native-interconnect 挪进 bin/，
-// 现在不再随包原生运行时（互联只连系统安装的小米电脑管家），这份复杂度没有存在理由。
+    var assetsPath = $"{System.IO.Path.GetDirectoryName(DesktopProject)?.Replace('\\', '/')}/obj/project.assets.json";
+    using var assets = JsonDocument.Parse(System.IO.File.ReadAllText(assetsPath));
+    var (coreVer, desktopVer) = ReadRuntimePackVersions(assetsPath, assets);
+    var nuget = PackageRootFromAssets(assets);
+    Information($"运行时包：Microsoft.NETCore.App {coreVer}、Microsoft.WindowsDesktop.App {desktopVer}（{nuget}）");
+
+    // 只清 host/ 与 shared/ 两个子目录——destDir 里还躺着刚发布的应用本体。
+    System.IO.Directory.CreateDirectory(destDir);
+    foreach (var entry in RuntimeRootEntries())
+    {
+        var sub = System.IO.Path.Combine(destDir, entry);
+        if (System.IO.Directory.Exists(sub)) CleanDirectory(sub);
+    }
+
+    var packs = new[]
+    {
+        (Name: "Microsoft.NETCore.App", Version: coreVer),
+        (Name: "Microsoft.WindowsDesktop.App", Version: desktopVer),
+    };
+    foreach (var (name, version) in packs)
+    {
+        var pack = System.IO.Path.Combine(nuget, $"{name.ToLowerInvariant()}.runtime.{runtime}", version);
+        if (!System.IO.Directory.Exists(pack))
+        {
+            throw new CakeException($"找不到 {name}/{runtime} 的运行时包：{pack}（还原没把它拉下来？）");
+        }
+
+        CopyRuntimePack(pack, name, version, destDir);
+    }
+
+    var hostFiles = System.IO.Directory.GetFiles(System.IO.Path.Combine(destDir, "host"), "*", System.IO.SearchOption.AllDirectories).Length;
+    var sharedFiles = System.IO.Directory.GetFiles(System.IO.Path.Combine(destDir, "shared"), "*", System.IO.SearchOption.AllDirectories).Length;
+    Information($"运行时布局就绪：host/ {hostFiles} 个文件、shared/ {sharedFiles} 个文件");
+}
+
+// 运行包（或发布目录）里真正的运行时校验：hostfxr 到位、两个框架目录存在，
+// 且运行时不许又漏回根目录（自包含发布的残留就是那种形状：coreclr.dll 躺在 exe 旁边）。
+void AssertRuntimeRoot(string root)
+{
+    var fxrRoot = System.IO.Path.Combine(root, "host", "fxr");
+    var fxr = System.IO.Directory.Exists(fxrRoot)
+        ? System.IO.Directory.GetFiles(fxrRoot, "hostfxr.dll", System.IO.SearchOption.AllDirectories)
+        : Array.Empty<string>();
+    if (fxr.Length == 0)
+    {
+        throw new CakeException($"运行时布局不完整：{fxrRoot} 下没有 hostfxr.dll");
+    }
+
+    foreach (var framework in new[] { "Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App" })
+    {
+        var dir = System.IO.Path.Combine(root, "shared", framework);
+        if (!System.IO.Directory.Exists(dir) || !System.IO.Directory.EnumerateFiles(dir, "*", System.IO.SearchOption.AllDirectories).Any())
+        {
+            throw new CakeException($"运行时布局不完整：缺 {dir}");
+        }
+    }
+
+    var leaked = new[]
+        {
+            "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "clrjit.dll",
+            "System.Private.CoreLib.dll", "PresentationFramework.dll", "Microsoft.WindowsDesktop.App.deps.json",
+        }
+        .Where(name => System.IO.File.Exists(System.IO.Path.Combine(root, name)))
+        .ToArray();
+    if (leaked.Length > 0)
+    {
+        throw new CakeException(
+            $"根目录出现运行时文件：{string.Join(", ", leaked)}——说明发布又变回自包含（运行时要单独放 host/ + shared/）");
+    }
+}
 
 // 删除产物里的空目录（根目录本身保留）：发布产物可能带空子目录（运行时留下的空目录等），
 // 重复发布时这些目录会一层层残留。自底向上删，父目录下一次递归就能判断为空。
@@ -232,57 +402,84 @@ int PruneEmptyDirectories(string directory)
     return removed;
 }
 
-Task("PublishWindows")
-    .Description("发布 Windows 桌面端运行包（平铺目录：exe、dll 与图标资源同级；只出目录，不产 zip）")
-    .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过 Windows 运行包构建")
-    .IsDependentOn("PublishDesktop")
+// 发布产物就是运行包（2026-11-21 起只保留这一个 target）：
+//
+//   artifacts/publish/desktop/
+//     mihome-desktop.exe               启动器
+//     mihome-desktop.dll / *.dll       应用自己的程序集（框架依赖，里面没有 .NET 运行时）
+//     Assets/                          SVG 图标、ico（字体已打进程序集）
+//     host/ shared/                    .NET 运行时，单独放在这两个目录里
+//     LICENSE / README-WINDOWS.txt
+//
+// 不再有「publish/desktop 发布 → publish/windows/<版本> 复制一份」这一步：复制只是把同一份
+// 产物再拷一遍，还引入「名字里带版本 / 目录名要对上附件名」的额外约束。发版要的压缩包与命名
+// 由 release 作业从这一份目录现打现改。
+Task("PublishDesktop")
+    .Description("发布桌面端运行包（WPF，win-x64：应用 + 单独的 host/ + shared/ 运行时；只出目录，不产 zip）")
+    .WithCriteria(IsRunningOnWindows(), "非 Windows 平台跳过桌面端发布")
     .Does(() =>
     {
         if (runtime != "win-x64")
         {
-            throw new CakeException($"PublishWindows 固定使用 win-x64，当前 --runtime={runtime}");
+            throw new CakeException($"桌面端固定使用 win-x64，当前 --runtime={runtime}");
         }
 
         var displayVersion = string.IsNullOrWhiteSpace(appVersion) ? "local" : appVersion;
-        var packageName = $"mihome-windows-{displayVersion}-x64";
-        var parent = $"{artifacts}/publish/windows";
-        var output = $"{parent}/{packageName}";
+        var output = $"{artifacts}/publish/desktop";
 
-        CleanDirectory(parent);
-        CreateDirectory(output);
-
-        // 1) 桌面端整份产物拷到包根目录：exe / dll / Assets 全平铺，apphost 内嵌路径保持原样
-        CopyDirectory($"{artifacts}/publish/desktop", output);
-
-        // 2) 启动器与应用 dll 必须同级（PublishDesktop 已校验 exe / dll 与图标，这里守布局本身）
-        const string launcher = "mihome-desktop.exe";
-        const string appDll = "mihome-desktop.dll";
-        if (!FileExists(System.IO.Path.Combine(output, launcher)))
+        // 必须先清空：DotNetPublish 对输出目录是增量覆盖，旧产物（尤其是以前随包的 native-interconnect/、
+        // 以及自包含时代堆进来的 coreclr / System.Private.CoreLib）会一直留在这里，被当成这次的产物。
+        if (DirectoryExists(output))
         {
-            throw new CakeException($"运行包缺少启动器：{launcher}");
+            CleanDirectory(output);
         }
 
-        if (!FileExists(System.IO.Path.Combine(output, appDll)))
+        // 1) 应用本体：框架依赖 + RID，apphost 内嵌「运行时在本目录下」
+        PublishDesktopApp(output);
+
+        // 2) 运行时单独摊在发布目录里（host/ + shared/）
+        BuildRuntimeRoot(output);
+
+        // 3) 发布清单必须带启动器、应用 dll 与图标资源：
+        //    WPF 的 XAML 已编译进程序集（不再有 xbf 松散文件），但 SVG 图标是按文件路径加载的，
+        //    少了 Assets/icons 界面会降级成「只剩文字」，所以这里守住它们。
+        var required = new[]
         {
-            throw new CakeException($"运行包缺少应用 dll：{appDll}");
+            "mihome-desktop.exe",
+            "mihome-desktop.dll",
+            "mihome-desktop.runtimeconfig.json",
+            "Assets/mihome.ico",
+            "Assets/icons/btnicon/general-more.svg",
+            "MiHome.Interconnect.dll",
+        };
+        var missing = required
+            .Where(file => !FileExists(System.IO.Path.Combine(output, file.Replace('/', System.IO.Path.DirectorySeparatorChar))))
+            .ToArray();
+        if (missing.Length > 0)
+        {
+            throw new CakeException(
+                $"桌面端发布产物不完整，缺少：{string.Join(", ", missing)}（目录 {output}）");
         }
 
-        // 3) 不许再出现 bin/ 嵌套或随包原生运行时：拦住旧布局 / 旧依赖的回归
+        // 4) 运行时布局 + 「不许漏回根目录」的反向断言
+        AssertRuntimeRoot(output);
+
+        // 5) 不许再出现 bin/ 嵌套或随包原生运行时：拦住旧布局 / 旧依赖的回归
         var stale = new[] { "bin", "native-interconnect" }
             .Where(name => System.IO.Directory.Exists(System.IO.Path.Combine(output, name)))
             .ToArray();
         if (stale.Length > 0)
         {
-            throw new CakeException($"运行包出现旧布局残留：{string.Join(", ", stale)}");
+            throw new CakeException($"发布目录出现旧布局残留：{string.Join(", ", stale)}");
         }
 
-        // 4) 说明与许可
+        // 6) 说明与许可
         CopyFile("LICENSE", System.IO.Path.Combine(output, "LICENSE"));
         System.IO.File.WriteAllText(
             System.IO.Path.Combine(output, "README-WINDOWS.txt"),
             WindowsReadmeText(displayVersion));
 
-        // 5) 根目录不允许出现任何脚本（.cmd / .ps1 / .bat / .sh）：启动器就是 exe 本身，
+        // 7) 根目录不允许出现任何脚本（.cmd / .ps1 / .bat / .sh）：启动器就是 exe 本身，
         //    留一个中转脚本只会多一条失效路径（改目录名、改文件名后脚本还指向旧目标）。
         string[] scriptExtensions = [".cmd", ".bat", ".ps1", ".sh"];
         var leftoverScripts = System.IO.Directory.GetFiles(output, "*.*", SearchOption.TopDirectoryOnly)
@@ -292,25 +489,54 @@ Task("PublishWindows")
             .ToArray();
         if (leftoverScripts.Length > 0)
         {
-            throw new CakeException($"运行包里不允许遗留脚本：{string.Join(", ", leftoverScripts)}");
+            throw new CakeException($"发布目录里不允许遗留脚本：{string.Join(", ", leftoverScripts)}");
         }
 
-        // 6) 打包前清理产物里的空文件夹（目录里不留空目录）
+        // 8) 清理产物里的空文件夹（目录里不留空目录）
         var pruned = PruneEmptyDirectories(output);
         Information($"清理空目录：{pruned} 个");
 
-        // 7) 不再产出 zip（2026-11-17）：运行包只交「平铺目录」这一份产物。
-        //    压缩包由发布流水线按需从目录现打，脚本自己不再重复一份 40MB 的副本。
-        //    这里反向断言：万一哪天又把打包逻辑加回来，构建直接失败。
-        var archives = System.IO.Directory.GetFiles(parent, "*.zip", SearchOption.AllDirectories);
+        // 9) 脚本自己不打 zip（2026-11-17 起的口径，现在只剩这一份产物）：
+        //    需要压缩包的只有 GitHub Release，由 release 作业从这一份目录现打。
+        //    反向断言：万一哪天又把打包逻辑加回来，构建直接失败。
+        var archives = System.IO.Directory.GetFiles(output, "*.zip", SearchOption.AllDirectories);
         if (archives.Length > 0)
         {
             throw new CakeException(
-                $"PublishWindows 不再产 zip，但目录里出现了：{string.Join(", ", archives.Select(System.IO.Path.GetFileName))}");
+                $"发布脚本不再产 zip，但目录里出现了：{string.Join(", ", archives.Select(System.IO.Path.GetFileName))}");
         }
 
-        Information($"Windows 运行包目录：{output}");
+        var rootFiles = System.IO.Directory.GetFiles(output, "*", SearchOption.TopDirectoryOnly).Length;
+        var runtimeFiles = System.IO.Directory.GetFiles(output, "*", SearchOption.AllDirectories).Length - rootFiles;
+        Information($"桌面端运行包：{output}（根目录 {rootFiles} 个文件，host/ + shared/ 共 {runtimeFiles} 个文件）");
     });
+
+// 桌面端本体的发布：框架依赖 + RID，apphost 里写上「运行时在我旁边」。
+//
+// 这几个属性只在发布时给、不写进 csproj：bin/ 下的普通 build / F5 调试不该被 AppRelative 影响，
+// 那里仍然用机器上装的 .NET，改完代码直接跑。
+void PublishDesktopApp(string output)
+{
+    var msbuild = new DotNetMSBuildSettings()
+        // 框架依赖：exe 里只有本应用的程序集，.NET 运行时由包根的 host/ + shared/ 提供
+        .WithProperty("SelfContained", "false")
+        .WithProperty("RuntimeIdentifier", runtime)
+        // apphost 去「exe 所在目录」找 hostfxr ⇒ 命中 <包根>/host/fxr/<ver>/hostfxr.dll，
+        // 再由它按 <包根>/shared/<框架>/<ver> 解析框架（与 dotnet-install 装出来的目录同构）
+        .WithProperty("AppHostDotNetSearch", "AppRelative")
+        .WithProperty("AppHostRelativeDotNet", ".")
+        // 为了拿 runtime pack 会先做一次自包含还原，assets 里于是留着自包含的目标；不强制还原时
+        // 这次框架依赖发布会沿用那份 assets，产物又悄悄变回自包含（OpenList 踩过这个坑）
+        .WithProperty("RestoreForce", "true");
+
+    DotNetPublish(DesktopProject, new DotNetPublishSettings
+    {
+        Configuration = configuration,
+        OutputDirectory = output,
+        MSBuildSettings = msbuild,
+        ArgumentCustomization = args => WithVersion(args),
+    });
+}
 
 // CI 的「构建与测试」作业：跨平台，不含 WPF 桌面端（它在独立的 Windows 作业里编）
 Task("Ci")

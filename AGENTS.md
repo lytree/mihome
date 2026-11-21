@@ -108,11 +108,27 @@
 > 删除 `runtime/native-interconnect/` 的复制链路（`MiHome.Desktop.csproj` 的 ItemGroup 与 `NativeHostLocator` 的
 > `bundled` 一级），设备互联只使用**系统安装**的 HyperConnect：设置里的路径 → App Paths → 标准目录扫描。
 > 理由：194 MB 第三方二进制不该进产物，随包副本还会和系统安装版各自拉起宿主抢全局单实例。
-> 同时删除 `build.cs` 的 `PatchAppHost` / `AssertAppHostPatched`，运行包回到**平铺目录**（exe 与 dll 同级）——
+> 同时删除 `build.cs` 的 `PatchAppHost` / `AssertAppHostPatched`，运行包回到**平铺目录**（exe 与 dll 同级；
+> 2026-11-21 起运行时改为单独放 `host/` + `shared/`，见下一条）——
 > 原「根启动器 + bin/」布局的唯一动机就是把随包运行时塞进 `bin/`，随包没了这套 patch 就没有存在理由。
 > 产物名从 `mihome-windows-<ver>-x64-bin` 变为 `mihome-windows-<ver>-x64`。
 > **配套改动**：`NativeHostGuard` 不能再按「路径含 `\HyperConnect\`」判定官方客户端（现在宿主本来就是那个路径，
 > 否则系统安装版永远连不上），只看 `hyperConnect.exe` 进程是否在跑。
+
+> **2026-11-21 发布只留 `PublishDesktop`，运行时单独放置**（仿 OpenList.Net/build）：
+> 删掉 `PublishWindows`——它只是把 `publish/desktop` 整份拷到 `publish/windows/<版本>-x64/` 再补
+> LICENSE / README，多一层复制还多一条「目录名要跟附件名对齐」的约束。现在 `artifacts/publish/desktop/`
+> 本身就是运行包，也是 release 作业打 zip 的唯一来源。
+> 同时把「运行时怎么发」改成：应用按**框架依赖 + RID** 发布（`SelfContained=false`，
+> publish 时给 `AppHostDotNetSearch=AppRelative` + `AppHostRelativeDotNet="."`，这些属性**不写进 csproj**，
+> bin/ 下的 build / F5 仍用机器上装的 .NET）；.NET 运行时由 `BuildRuntimeRoot` 从 NuGet runtime pack
+> （`Microsoft.NETCore.App` + `Microsoft.WindowsDesktop.App`）摊成一份安装布局 ——
+> `host/fxr/<ver>/hostfxr.dll` + `shared/<框架>/<ver>/` —— 放在应用同级。
+> 目标机因此**不再需要预装 .NET 10 桌面运行时**。
+> 版本号不猜：先跑一次 `SelfContained=true` 的还原把 pack 拉进缓存，再从 `project.assets.json` 的
+> `downloadDependencies` 读出 SDK 选定的版本（包目录也从这个文件的 `packageFolders` 取，别假设 `~/.nuget/packages`）。
+> 两条反向断言必须留着：根目录出现 `hostfxr.dll` / `coreclr.dll` / `System.Private.CoreLib.dll` 即失败
+> （说明又退回自包含），`host/` + `shared/` 缺任一框架目录也失败。
 
 > **2026-11-17 `PublishWindows` 不再产 zip**：运行包只交平铺目录
 > `artifacts/publish/windows/mihome-windows-<ver>-x64/`，脚本里不再有
@@ -244,7 +260,7 @@ dotnet test --filter <表达式>    # 定向跑某个测试类 / 方法
 dotnet run build/build.cs                       # Clean → Build → Test
 dotnet run build/build.cs -- --target=Ci        # CI 作业：构建 → 前端语法 → 测试
 dotnet run build/build.cs -- --target=BuildDesktop       # 桌面端（仅 Windows）
-dotnet run build/build.cs -- --target=PublishWindows       # Windows 运行包（平铺目录，仅 Windows）
+dotnet run build/build.cs -- --target=PublishDesktop       # 桌面端运行包（应用 + host/ + shared/，仅 Windows）
 dotnet run build/build.cs -- --description      # 列出全部 target
 ```
 

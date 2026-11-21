@@ -195,28 +195,42 @@ Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自�
 > 壳的实测数值与映射见 [docs/hyperconnect/16-xpm-desktop-shell.md](docs/hyperconnect/16-xpm-desktop-shell.md)。
 
 ```bash
-# 运行（需要 .NET 10 桌面运行时；WPF 不再需要 Windows App Runtime）
+# 运行（开发机需要 .NET 10 桌面运行时；WPF 不再需要 Windows App Runtime）
 dotnet run --project src/MiHome.Desktop
 
-# 发布（框架依赖：目标机需装 .NET 10 桌面运行时）
+# 直接 publish 出来的是「框架依赖」目录（不含运行时，目标机需装 .NET 10 桌面运行时）；
+# 要拿到能直接双击运行的包，走下面的 PublishDesktop
 dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 
-# 与 CI / Release 同一条命令（会校验 exe / dll 与 Assets/icons 是否进了发布清单）
-dotnet run build/build.cs -- --target=PublishDesktop
+# 与 CI / Release 同一条命令：发布运行包 = 应用 + **单独放置的运行时**（host/ + shared/）
+# 会校验 exe / dll / Assets/icons，并反向断言运行时没有漏回根目录
+dotnet run build/build.cs -- --target=PublishDesktop --app-version=0.3.0
 
-# 桌面端运行包（唯一布局）：
-# 平铺目录——exe 与 dll 同级，apphost 内嵌路径保持原样，不做任何改写；
-# 2026-11-17 起只交目录、脚本自己不再打 zip（压缩包由发布流水线按需现打）
-dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
-# 不传 --app-version 时目录名会是 mihome-windows-local-x64（本地试手用，别拿去发）；
-# CI 会自己初始化版本（见 §5），所以 CI 产出永远带版本号。
+# 产物固定是 artifacts/publish/desktop/（2026-11-21 起只有这一个发布 target，
+# 不再有 publish/windows/<版本> 那一层复制）；脚本自己不产 zip，
+# 需要压缩包的只有 release 作业从这份目录现打。
 ```
+
+> 运行包布局（2026-11-21 起，仿 OpenList.Net/build）：应用按「框架依赖 + RID」发布，
+> 目录里只有本应用自己的程序集与资源；`.NET 运行时单独摊在 host/ + shared/` 两个目录里
+> （= `dotnet-install` 装出来的安装布局，不是自包含发布那种扁平形状），由 apphost 内嵌的
+> `AppHostRelativeDotNet="."` 指过去：
+>
+> ```
+> mihome-desktop.exe ─┐
+> mihome-desktop.dll  ├─→ host/fxr/<ver>/hostfxr.dll
+> Assets/             │   shared/Microsoft.NETCore.App/<ver>/
+> MiHome.*.dll        └   shared/Microsoft.WindowsDesktop.App/<ver>/
+> ```
+>
+> 于是目标机**不需要预装 .NET**，运行时也不再以「上百个 dll 平铺在根目录」的形式出现。
+> exe / dll / Assets / host / shared 必须保持相对位置（只拷 exe 出去跑不起来）。
 
 > 发布产物**不随包任何原生互联运行时**：设备互联依赖目标机安装的小米电脑管家（`MiSmartShareHost.exe`）。
 > 未安装时界面保持未连接并显示原因，**不回退进程内 Mock**。
 
 > WPF 不走 WinUI 的 PRI / MRT 工具链，只装 dotnet SDK 的机器也能直接发布；
-> 产物是平铺目录（exe 与 dll 同级），SVG 图标随产物复制，字体已打进程序集。
+> 应用程序集与 exe 同级，SVG 图标随产物复制，字体已打进程序集，运行时单独在 `host/` + `shared/`。
 
 **页面与功能**
 
@@ -271,11 +285,11 @@ dotnet run build/build.cs -- --target=PublishWindows --app-version=0.3.0
 > 自 **2026-11-03 起明确不做**，不再作为扩展范围。
 
 ```bash
-# 直接运行（需要 .NET 10 桌面运行时）
+# 直接运行（开发机需要 .NET 10 桌面运行时）
 dotnet run --project src/MiHome.Desktop
 
-# 发布绿色包
-dotnet publish src/MiHome.Desktop -c Release -o out/desktop
+# 发布绿色包（应用 + 单独的 host/ + shared/ 运行时，目标机不需要装 .NET）
+dotnet run build/build.cs -- --target=PublishDesktop
 ```
 
 | 页面 | 内容 |
@@ -569,8 +583,8 @@ dotnet test
 
 | 工作流 | 触发 | 做什么 |
 | --- | --- | --- |
-| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop` 校验发布清单（exe / dll / `Assets/icons`）、跑 `PublishWindows` 校验平铺布局（exe/dll 同级 / 根目录不许有脚本 / 不许残留 `bin/` 或 `native-interconnect/` / 脚本不该再产 zip），最后把带版本号的运行包**目录**作为附件上传 |
-| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ Windows 运行包（`PublishWindows`，平铺目录）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release（2026-11-17 起不再附带 CLI） |
+| `ci.yml` | push `main` / PR / 手动 | Ubuntu + Windows 双平台 `restore → build → test`（Linux 侧只用来守住契约层跨平台可构建，不发包）；桌面端作业先**初始化版本号**（tag → tag 版本，否则 `<props 版本>-ci.<构建号>`），再跑 `PublishDesktop`（发布清单 exe / dll / `Assets/icons`、运行时在 `host/` + `shared/`、运行时不许漏回根目录、根目录不许有脚本 / 不许残留 `bin/` 或 `native-interconnect/` / 脚本不产 zip），最后把运行包**目录**作为附件上传 |
+| `release.yml` | push tag `v*` | 解析 tag → 先跑全量测试（红了不出包）→ Windows 运行包（`PublishDesktop`，应用 + 单独的 `host/` + `shared/` 运行时）→ 归档 + `SHA256SUMS.txt` → 创建 GitHub Release（2026-11-17 起不再附带 CLI） |
 
 **只发 Windows 产物，也不再发 nupkg**（2026-11-08 收敛）：非 Windows 的 CLI
 （linux-x64 / linux-arm64 / osx-arm64 / osx-x64）与 `MiHome.Core` / `MiHome.Ble` 的 nuget 包整项移出——
@@ -586,20 +600,22 @@ git push origin v0.3.0
 
 - **tag 是版本的唯一真相**（`v1.2.3` 或 `v1.2.3-rc.1`）：构建时用 `--app-version` 注入（脚本转成 `-p:Version`），
   `Directory.Build.props` 里的值只作参考；版本号带 `-` 自动标成 prerelease。
-- 产物命名：`mihome-windows-<版本>-x64.zip`（Windows 运行包，平铺目录，框架依赖），
-  以及 `SHA256SUMS.txt`。**2026-11-17 起 Release 只发桌面端**，CLI 不再随发版。
-- Windows 运行包**与本地跑的是同一种布局**（`PublishWindows`，**2026-11-04 起不随包 CLI，2026-11-06 起只剩这一种布局**）：
-  `artifacts/publish/windows/mihome-windows-<版本>-x64/`，`mihome-desktop.exe` 与
-  `mihome-desktop.dll` 以及其余 dll 同级（**2026-11-12 起从「根启动器 + bin/」回到平铺**），
+- 产物命名：`mihome-windows-<版本>-x64.zip`（Windows 运行包），以及 `SHA256SUMS.txt`。
+  **2026-11-17 起 Release 只发桌面端**，CLI 不再随发版。
+- Windows 运行包**与本地跑的是同一份产物**（2026-11-21 起发布只有 `PublishDesktop` 一个 target）：
+  `artifacts/publish/desktop/`，没有 `publish/windows/<版本>` 那一层复制。
+  `mihome-desktop.exe`、`mihome-desktop.dll` 与其余应用 dll 同级，
   界面资源（`Assets/`：SVG 图标与 ico；字体已打进程序集）也在根目录，
-  另带 `LICENSE` 与 `README-WINDOWS.txt`；apphost 内嵌路径保持原样，**不再做任何改写**
-  （原 `PatchAppHost` / `build/AppHostPatcher.cs` 已删）。构建时会校验 exe 与 dll 同级、
+  **.NET 运行时单独放在** `host/`（hostfxr）与 `shared/`（Microsoft.NETCore.App +
+  Microsoft.WindowsDesktop.App）里，apphost 内嵌 `AppHostRelativeDotNet="."` 指过去；
+  另带 `LICENSE` 与 `README-WINDOWS.txt`。构建时会校验运行时布局、
+  **反向断言运行时没有漏回根目录**（出现 `coreclr.dll` / `System.Private.CoreLib.dll` 即失败）、
   拒绝根目录出现 `.cmd` / `.ps1` 中转脚本、拒绝残留 `bin/` 与 `native-interconnect/`；
-  **`PublishWindows` 只交这个目录，不再自己打 zip**（2026-11-17），
-  Release 附件里的 `mihome-windows-<版本>-x64.zip` 由 release 作业从该目录现打。
-- 本地运行包仍是**框架依赖**：目标机需预装 .NET 10 桌面运行时、Windows App Runtime 2.6；
-  互联 / 妙享桌面需要另行安装**小米电脑管家**；缺失时**不回退进程内 Mock**，
-  界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。
+  **脚本不产 zip**（2026-11-17），Release 附件里的 `mihome-windows-<版本>-x64.zip`
+  由 release 作业从这份目录现打。
+- 运行包**自带 .NET 运行时**（`host/` + `shared/`，约 155 MB），目标机不再需要装
+  .NET 10 桌面运行时或 Windows App Runtime；互联 / 妙享桌面仍需另行安装**小米电脑管家**，
+  缺失时**不回退进程内 Mock**，界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。
 - 流水线会用桌面端程序集的 `ProductVersion`（形如 `0.4.0+<sha>`）自检产物版本是否等于 tag，
   避免「发出去的包还是上个版本」。
 - 不再发布到 nuget.org（2026-11-08）：`Pack` target 与 `NUGET_API_KEY` 推送步骤一并删除，
@@ -609,7 +625,7 @@ git push origin v0.3.0
 
 ```bash
 # 与 release.yml 的 desktop 作业一致
-dotnet run build/build.cs -- --target=PublishWindows --app-version=0.4.0
+dotnet run build/build.cs -- --target=PublishDesktop --app-version=0.4.0
 ```
 
 ---
