@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using MiHome.Desktop.Services;
 using MiHome.Desktop.ViewModels;
 
 namespace MiHome.Desktop.Views;
@@ -20,6 +21,14 @@ public sealed partial class TransfersView : UserControl, IRefreshablePage
         InitializeComponent();
         ViewModel = new TransfersViewModel();
         DataContext = ViewModel;
+
+        // 管理员权限下 UIPI 拦掉整条拖放链路（连 DragEnter 都不来），先把原因摆在拖放区下面
+        if (DragDropNotice.IsBlocked)
+        {
+            DropZoneText.Text = DragDropNotice.BlockedPlaceholder;
+            DropBlockedHint.Text = DragDropNotice.Blocked;
+            DropBlockedHint.Visibility = Visibility.Visible;
+        }
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -111,8 +120,11 @@ public sealed partial class TransfersView : UserControl, IRefreshablePage
         if (paths.Count == 0)
         {
             // 拖的是文本 / 链接之类，不当成一次失败的发送
+            AppLog.Write("互传页拖放：数据对象里没有文件路径，忽略");
             return;
         }
+
+        AppLog.Write($"互传页拖放：收到 {paths.Count} 个路径，目标={ViewModel.SelectedDevice?.DisplayName ?? "无"}");
 
         try
         {

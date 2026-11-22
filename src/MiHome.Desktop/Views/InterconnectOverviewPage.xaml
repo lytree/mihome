@@ -352,8 +352,12 @@
                     HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
         <StackPanel>
 
-          <!-- 小米互传：直接支持拖拽发送 -->
-          <Border Style="{StaticResource CardStyle}" Margin="0,0,0,8" Padding="12">
+          <!-- 小米互传：整张卡片就是拖拽目标。只挂在下面那条虚线上的话，
+               拖到卡片其它位置（标题、按钮之间）会一声不响地什么也不发生。 -->
+          <Border Style="{StaticResource CardStyle}" Margin="0,0,0,8" Padding="12"
+                  AllowDrop="True"
+                  DragEnter="OnTransferDragOver" DragOver="OnTransferDragOver"
+                  DragLeave="OnTransferDragLeave" Drop="OnTransferDrop">
             <StackPanel>
               <StackPanel Orientation="Horizontal">
                 <controls:SvgIcon Icon="btnicon/midrop_normal" Width="20" Height="20" Margin="0,0,8,0" />
@@ -369,11 +373,8 @@
                          Style="{StaticResource CaptionTextStyle}"
                          Visibility="{Binding Transfers.HasPending, Converter={StaticResource BoolToVisibility}}" />
 
-              <!-- 拖拽区：文件进来即发送到左侧选中的设备 -->
-              <Border x:Name="DropZone" Height="48" Margin="0,10,0,0" AllowDrop="True"
-                      Background="Transparent"
-                      DragEnter="OnTransferDragOver" DragOver="OnTransferDragOver"
-                      DragLeave="OnTransferDragLeave" Drop="OnTransferDrop">
+              <!-- 拖拽区：只是视觉提示，落在卡片任何位置都算一次发送（AllowDrop 在外层卡片上） -->
+              <Border x:Name="DropZone" Height="48" Margin="0,10,0,0" Background="Transparent">
                 <Grid>
                   <Rectangle x:Name="DropOutline" RadiusX="8" RadiusY="8"
                              Stroke="{DynamicResource CardBorderBrush}" StrokeThickness="1"
@@ -383,6 +384,16 @@
                              Style="{StaticResource CaptionTextStyle}" Text="拖拽文件到此处发送" />
                 </Grid>
               </Border>
+
+              <!-- 提权导致拖放被 UIPI 拦掉时的说明：默认收起，构造里按需展开 -->
+              <TextBlock x:Name="DropBlockedHint" Margin="0,6,0,0" TextWrapping="Wrap"
+                         Style="{StaticResource CaptionTextStyle}"
+                         Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed" />
+
+              <!-- 最近一次发送的结果（已开始 / 未发送 / 发送失败）：拖拽与选择器共用 -->
+              <TextBlock Text="{Binding TransferStatusText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                         Style="{StaticResource CaptionTextStyle}"
+                         Visibility="{Binding HasTransferStatus, Converter={StaticResource BoolToVisibility}}" />
 
               <ProgressBar Height="6" Margin="0,8,0,0" Maximum="100"
                            Value="{Binding TransferPercent, Mode=OneWay}"

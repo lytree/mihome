@@ -27,12 +27,27 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
 
     private ClipboardContentPreview _lastPreview = new("empty", string.Empty, string.Empty, false);
 
+    /// <summary>拖放区常态文案：提权时换成「不可用」，否则拖拽被拦下来时会误导成没拖对位置。</summary>
+    private readonly string _idleDropText;
+
     /// <summary>创建概览页。</summary>
     public InterconnectOverviewPage()
     {
         InitializeComponent();
         ViewModel = new DevicesViewModel();
         DataContext = ViewModel;
+
+        // 管理员权限下 UIPI 会拦掉资源管理器的拖放（连 DragEnter 都不来），
+        // 光留一条「拖拽文件到此处发送」等于骗人，这里直接换成原因说明。
+        var dragBlocked = DragDropNotice.IsBlocked;
+        _idleDropText = dragBlocked ? DragDropNotice.BlockedPlaceholder : "拖拽文件到此处发送";
+        DropZoneText.Text = _idleDropText;
+        if (dragBlocked)
+        {
+            DropBlockedHint.Text = DragDropNotice.Blocked;
+            DropBlockedHint.Visibility = Visibility.Visible;
+            AppLog.Warn("概览页互传卡片收不到拖放：应用以管理员权限运行，UIPI 会拦掉资源管理器的拖放");
+        }
 
         // Popup 不在可视树里，XAML 的 ElementName 绑定拿不到按钮，只能在这里直接指定位目标
         DeviceMenuPopup.PlacementTarget = DeviceMenuButton;
@@ -173,8 +188,13 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
         if (paths.Count == 0)
         {
             // 拖的是文本 / 链接之类，不当成一次失败的发送
+            AppLog.Write("互传卡片拖放：数据对象里没有文件路径，忽略");
             return;
         }
+
+        // 拖放这条链路中间隔着 OLE 与 UIPI，出问题时日志里必须能看到它到底有没有到达
+        AppLog.Write($"互传卡片拖放：收到 {paths.Count} 个路径，目标={ViewModel.SelectedDevice?.DisplayName ?? "无"}，" +
+                     $"可发送={ViewModel.CanSendFiles}");
 
         try
         {
@@ -199,7 +219,7 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
         if (!visible)
         {
             DropOutline.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "CardBorderBrush");
-            DropZoneText.Text = "拖拽文件到此处发送";
+            DropZoneText.Text = _idleDropText;
             DropZoneText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
             return;
         }

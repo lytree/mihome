@@ -108,13 +108,18 @@
             <Rectangle RadiusX="8" RadiusY="8" Stroke="{DynamicResource AccentBrush}"
                        StrokeDashArray="4 4" StrokeThickness="1" Fill="Transparent" />
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-              <TextBlock Text="拖拽文件到此处发送" FontSize="14" HorizontalAlignment="Center"
+              <TextBlock x:Name="DropZoneText" Text="拖拽文件到此处发送" FontSize="14" HorizontalAlignment="Center"
                          Style="{StaticResource CaptionTextStyle}" />
               <Button Content="添加文件" Margin="0,10,0,0" HorizontalAlignment="Center"
                       Style="{StaticResource LinkButtonStyle}" Click="OnPickFilesClick"
                       ToolTip="打开文件选择器，选中后立即发送" />
             </StackPanel>
           </Grid>
+
+          <!-- 提权导致拖放被 UIPI 拦掉时的说明：默认收起，构造里按需展开 -->
+          <TextBlock x:Name="DropBlockedHint" Margin="0,8,0,0" TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextStyle}"
+                     Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed" />
 
           <!-- 我的设备：官方 UniformGrid 4 列，点一台即设为发送目标 -->
           <TextBlock Text="我的设备" Margin="2,14,0,0" FontSize="12"
