@@ -49,7 +49,10 @@ public static class ElevatedServiceRunner
     private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(90);
 
     private const uint TokenQuery = 0x0008;
-    private const int TokenElevationInformation = 18;
+
+    // TOKEN_INFORMATION_CLASS 里 TokenElevation = 20（返回 TOKEN_ELEVATION，DWORD 是否提权）；
+    // 18 是 TokenElevationType，标准用户令牌也有非 0 值，不能用它判断提权
+    private const int TokenElevation = 20;
     private const int ErrorCancelled = 1223;
 
     /// <summary>当前进程是否已带管理员令牌（已提权时不必再走 UAC）。</summary>
@@ -63,7 +66,7 @@ public static class ElevatedServiceRunner
                 return false;
             }
 
-            return GetTokenInformation(token, TokenElevationInformation, out var elevated, sizeof(int), out _)
+            return GetTokenInformation(token, TokenElevation, out var elevated, sizeof(int), out _)
                 && elevated != 0;
         }
         finally
