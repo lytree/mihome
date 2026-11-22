@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using MiHome.Desktop.Services;
 
@@ -13,10 +15,13 @@ namespace MiHome.Desktop.Views;
 /// </remarks>
 public sealed partial class ControlCenterWindow : Window
 {
+    private const int VkLeftButton = 0x01;
+
     private readonly Stack<string> _history = new();
     private bool _suppressHide;
     private IDisposable? _navigation;
     private InterconnectHomeView? _home;
+    private DispatcherTimer? _hideAfterDragTimer;
 
     /// <summary>创建控制中心浮层。</summary>
     public ControlCenterWindow()
@@ -27,7 +32,12 @@ public sealed partial class ControlCenterWindow : Window
         {
             _navigation?.Dispose();
             _navigation = null;
+            StopDragHideTimer();
         };
+
+        // 文件落下后把焦点收回浮层：拖拽期间本来就没激活，不收回会被判定成「点了窗口外」
+        AddHandler(DragDrop.DropEvent, new DragEventHandler(OnWindowDrop), true);
+        Activated += (_, _) => StopDragHideTimer();
 
         // 浮层只是隐藏不是关闭：隐藏时必须把 InterconnectHost 注册摘掉，
         // 否则它会一直压在栈顶，主窗口里的 Open 全部被转发进看不见的浮层。
@@ -37,6 +47,7 @@ public sealed partial class ControlCenterWindow : Window
             {
                 _navigation?.Dispose();
                 _navigation = null;
+                StopDragHideTimer();
             }
         };
     }
@@ -149,6 +160,15 @@ public sealed partial class ControlCenterWindow : Window
             return;
         }
 
+        // 从资源管理器拖文件过来时，拖拽源抢走激活（左键一直按着），
+        // 这不代表用户点了窗口外；此时若收起，用户还没把文件拖到互传页目标就没了。
+        // 改成等左键松开再看：拖进来落下时浮层被收回激活，就保持显示。
+        if (IsLeftButtonDown())
+        {
+            StartDragHideTimer();
+            return;
+        }
+
         Dispatcher.BeginInvoke(() =>
         {
             if (IsActive)
@@ -160,9 +180,98 @@ public sealed partial class ControlCenterWindow : Window
         }, DispatcherPriority.ApplicationIdle);
     }
 
+    /// <summary>拖拽期间按左键状态轮询：松开且浮层没被激活才收起。</summary>
+    private void StartDragHideTimer()
+    {
+        if (_hideAfterDragTimer is null)
+        {
+            _hideAfterDragTimer = new DispatcherTimer(
+                TimeSpan.FromMilliseconds(120), DispatcherPriority.Background, OnDragHideTimerTick, Dispatcher);
+        }
+
+        _hideAfterDragTimer.Start();
+    }
+
+    private void StopDragHideTimer() => _hideAfterDragTimer?.Stop();
+
+    private void OnDragHideTimerTick(object? sender, EventArgs e)
+    {
+        if (IsActive || _suppressHide)
+        {
+            StopDragHideTimer();
+            return;
+        }
+
+        // 还按着左键说明拖拽没结束，继续等
+        if (IsLeftButtonDown())
+        {
+            return;
+        }
+
+        StopDragHideTimer();
+        Hide();
+    }
+
+    /// <summary>文件落到浮层里：把激活收回来并停掉「拖拽后自动收起」的轮询。</summary>
+    private void OnWindowDrop(object sender, DragEventArgs e)
+    {
+        StopDragHideTimer();
+        ForceForeground();
+    }
+
+    /// <summary>
+    /// 落下时前台多半还属于资源管理器，WPF 的 <see cref="Window.Activate"/> 可能被前台锁拒绝；
+    /// 临时共享输入队列把浮层推上前台，否则下一轮失活判定会说它没激活过。
+    /// </summary>
+    private void ForceForeground()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var foreground = GetForegroundWindow();
+        var foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
+        var ownThread = GetCurrentThreadId();
+        var attached = foregroundThread != 0 && foregroundThread != ownThread
+            && AttachThreadInput(ownThread, foregroundThread, true);
+        try
+        {
+            SetForegroundWindow(handle);
+        }
+        finally
+        {
+            if (attached)
+            {
+                AttachThreadInput(ownThread, foregroundThread, false);
+            }
+        }
+    }
+
+    private static bool IsLeftButtonDown() => (GetAsyncKeyState(VkLeftButton) & 0x8000) != 0;
+
     /// <summary>子页要弹对话框 / 系统选择器前调用，避免浮层被抢激活后自动收起。</summary>
     public void SuppressAutoHide() => _suppressHide = true;
 
     /// <summary>对话框结束后恢复自动收起。</summary>
     public void ResumeAutoHide() => _suppressHide = false;
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int virtualKey);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetForegroundWindow(IntPtr handle);
 }
