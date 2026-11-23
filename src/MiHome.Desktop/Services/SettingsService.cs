@@ -8,7 +8,7 @@ namespace MiHome.Desktop.Services;
 /// 实际读写落在 <see cref="AppSettings.Interconnect"/>，随主设置文件一起落盘。
 /// </summary>
 /// <remarks>
-/// 两个应用合并后设置只存一份（<c>%LOCALAPPDATA%\MiHome.NET\settings.db</c> 的 <c>app_settings</c> 表），
+/// 两个应用合并后设置只存一份（<c>%LOCALAPPDATA%\MiHome.NET\settings.json</c>），
 /// 保留逐属性 API 是为了让互联侧的会话、通知与 ViewModel 不必改写；
 /// 每次写入立即落盘，保持自动保存语义。
 /// </remarks>

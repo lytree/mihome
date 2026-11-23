@@ -264,7 +264,7 @@ dotnet run build/build.cs -- --target=PublishDesktop --app-version=0.3.0
 
 | 文件 | 内容 |
 | --- | --- |
-| `settings.db` | EF Core + SQLite 设置库（`app_settings` 表单行存 JSON）：主题、强调色、托盘与启动、通知开关、互联设置、窗口尺寸 |
+| `settings.json` | 设置文件（整份 JSON）：主题、强调色、托盘与启动、通知开关、互联设置、窗口尺寸 |
 | `notifications.json` | 应用内通知中心（互传 / 设备 / 系统，最多 200 条） |
 | `logs\desktop-YYYYMMDD.log` | Serilog 运行日志：启动关键路径、互联宿主拉起 / 连接、传输操作与未处理异常（按天滚动，保留 7 天，单文件超过 10 MB 再切） |
 

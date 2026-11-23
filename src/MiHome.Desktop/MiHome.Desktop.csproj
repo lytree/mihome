@@ -39,8 +39,6 @@
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
-    <!-- 设置落盘：EF Core + SQLite（只在桌面端引入，MiHome.Interconnect 保持零第三方依赖） -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
     <!-- 控制中心图标是 SVG：与小米电脑管家的渲染方式一致（SharpVectors） -->
     <PackageReference Include="SharpVectors.Reloaded" Version="1.8.6" />
   </ItemGroup>
