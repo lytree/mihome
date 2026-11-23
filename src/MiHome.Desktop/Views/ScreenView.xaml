@@ -15,7 +15,7 @@
     <StackPanel Margin="0,0,6,0">
 
       <!-- ============================================================ 设备与状态 -->
-      <Border Style="{StaticResource SolidCardStyle}" Padding="14,12">
+      <Border x:Name="ScreenControlCard" Style="{StaticResource CardStyle}" Padding="14,12">
         <StackPanel>
           <Grid>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -120,20 +120,94 @@
         </StackPanel>
       </Border>
 
-      <!-- 控制栏与快捷键属于设置项，统一放在「设置 → 妙享桌面」，这里只留一句指引 -->
-      <Grid Margin="4,12,4,0">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <TextBlock Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
-                   Text="控制栏位置、自动隐藏标题栏与快捷键在「设置 → 妙享桌面」里调整。" />
-        <Button Grid.Column="1" Content="打开设置" Style="{StaticResource LinkButtonStyle}"
-                VerticalAlignment="Center" Click="OnOpenSettingsClick" />
-      </Grid>
+      <!-- 设置项放在妙享桌面页自己这里（不再集中到设置页） -->
+      <Border Margin="0,12,0,0" Style="{StaticResource CardStyle}" Padding="14,12">
+        <StackPanel>
+          <TextBlock Text="设置" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+
+          <TextBlock Margin="0,10,0,0" Style="{StaticResource BodyTextStyle}" Text="控制栏位置" />
+          <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,6"
+                     Text="共享桌面时手机画面上那排按键停在哪一侧。" />
+          <WrapPanel>
+            <RadioButton Content="隐藏" GroupName="ScreenControlBarPosition" Margin="0,0,6,0"
+                         Style="{StaticResource SegmentRadioStyle}" Padding="12,0"
+                         IsChecked="{Binding Settings.ControlBarHidden, Mode=TwoWay}" />
+            <RadioButton Content="左侧" GroupName="ScreenControlBarPosition" Margin="0,0,6,0"
+                         Style="{StaticResource SegmentRadioStyle}" Padding="12,0"
+                         IsChecked="{Binding Settings.ControlBarLeft, Mode=TwoWay}" />
+            <RadioButton Content="右侧" GroupName="ScreenControlBarPosition"
+                         Style="{StaticResource SegmentRadioStyle}" Padding="12,0"
+                         IsChecked="{Binding Settings.ControlBarRight, Mode=TwoWay}" />
+          </WrapPanel>
+
+          <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="自动隐藏标题栏" VerticalAlignment="Center" />
+            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
+                      IsChecked="{Binding Settings.AutoHideTitleBar, Mode=TwoWay}" />
+          </Grid>
+
+          <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="在任务栏显示入口" VerticalAlignment="Center" />
+            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
+                      IsChecked="{Binding Settings.TaskbarEntry, Mode=TwoWay}" />
+          </Grid>
+
+          <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
+
+          <Grid>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="快捷键" VerticalAlignment="Center" />
+            <Button Content="恢复默认" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Style="{StaticResource LinkButtonStyle}"
+                    Command="{Binding Settings.ResetShortcutsCommand}" />
+          </Grid>
+
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="返回键" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Width="110"
+                     Text="{Binding Settings.ShortcutBack, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+          </Grid>
+
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="回到桌面" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Width="110"
+                     Text="{Binding Settings.ShortcutDesktop, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+          </Grid>
+
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextStyle}" Text="最近任务" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Width="110"
+                     Text="{Binding Settings.ShortcutRecentTask, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+          </Grid>
+
+          <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap"
+                     Text="{Binding Settings.Status}" />
+        </StackPanel>
+      </Border>
 
       <!-- ============================================================ 最近应用 -->
-      <Border Margin="0,12,0,0" Style="{StaticResource SolidCardStyle}" Padding="14,12">
+      <Border Margin="0,12,0,0" Style="{StaticResource CardStyle}" Padding="14,12">
         <StackPanel>
           <Grid>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

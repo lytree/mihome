@@ -112,6 +112,21 @@
   <SolidColorBrush x:Key="DeviceDetailToastTextBrush" Color="#F2FFFFFF" />
   <SolidColorBrush x:Key="DeviceDetailToastErrorBrush" Color="#FE6666" />
 
+  <!-- 小米互传窗口（官方 MiDropWindow：数值取自 themes/darktheme.xaml） -->
+  <SolidColorBrush x:Key="MiDropPrimaryTextBrush" Color="#F2FFFFFF" />
+  <SolidColorBrush x:Key="MiDropSecondaryTextBrush" Color="#80FFFFFF" />
+  <SolidColorBrush x:Key="MiDropFileSizeTextBrush" Color="#4DFFFFFF" />
+  <SolidColorBrush x:Key="MiDropDividerBrush" Color="#24FFFFFF" />
+  <SolidColorBrush x:Key="MiDropTransferAccentBrush" Color="#478FFF" />
+  <SolidColorBrush x:Key="MiDropProgressTrackBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="MiDropTransferHoverProgressTrackBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="MiDropDevicePageCardBrush" Color="#14FFFFFF" />
+  <SolidColorBrush x:Key="MiDropTransferCardHoverBrush" Color="#1FFFFFFF" />
+  <SolidColorBrush x:Key="MiDropFileIconBackgroundBrush" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="MiDropTransferErrorBrush" Color="#FE3333" />
+  <SolidColorBrush x:Key="MiDropTransferBadgeBrush" Color="#66A1FF" />
+  <SolidColorBrush x:Key="MiDropTransferBadgeBorderBrush" Color="#EDF1F7" />
+
   <SolidColorBrush x:Key="MiDropCancelDialogBackgroundBrush" Color="#FF2C313B" />
   <SolidColorBrush x:Key="MiDropCancelDialogPrimaryTextBrush" Color="#F2FFFFFF" />
   <SolidColorBrush x:Key="MiDropCancelDialogTitleBrush" Color="#99FFFFFF" />

@@ -21,6 +21,7 @@ public sealed partial class ScreenView : UserControl, IRefreshablePage
         DataContext = ViewModel;
 
         Unloaded += OnUnloaded;
+        Loaded += OnLoaded;
 
         _ = ViewModel.RefreshAsync();
     }
@@ -39,8 +40,13 @@ public sealed partial class ScreenView : UserControl, IRefreshablePage
 
     private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Detach();
 
-    /// <summary>控制栏与快捷键在设置页维护，这里直接切过去。</summary>
-    private void OnOpenSettingsClick(object sender, RoutedEventArgs e) => App.NavigateMain("settings");
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        // 主窗口的「妙享桌面」页只保留设置与最近应用；共享控制在控制中心子页
+        ScreenControlCard.Visibility = Window.GetWindow(this) is ControlCenterWindow
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
 
     /// <summary>列表项进树时补一次图标解码（<c>iconUrl</c> 是裸 base64，只解一次）。</summary>
     private void OnRecentAppLoaded(object sender, RoutedEventArgs e)

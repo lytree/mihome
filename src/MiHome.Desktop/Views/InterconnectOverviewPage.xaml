@@ -237,27 +237,23 @@
             </Popup>
           </Grid>
 
-          <!-- 大图 + 电量 / 在线（点大图进设备详情） -->
+          <!-- 大图 + 电量 / 在线（展示用，不再跳设备详情） -->
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-              <Button Style="{StaticResource HeroImageButtonStyle}" Click="OnDeviceHeroClick"
-                      IsEnabled="{Binding HasSelectedDevice}"
-                      ToolTip="查看设备详情"
-                      Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}">
-                <!-- 手机 / 平板用产品图（与电脑管家一致：平板横放、手机竖放），其余类型用彩色徽标 -->
-                <Grid Height="300">
-                  <Image Source="pack://application:,,,/Assets/device/device_connect_pad.png"
-                         Stretch="Uniform"
-                         Visibility="{Binding ShowPadHero, Converter={StaticResource BoolToVisibility}}" />
-                  <Image Source="pack://application:,,,/Assets/device/device_connect_iphone.png"
-                         Stretch="Uniform"
-                         Visibility="{Binding ShowPhoneHero, Converter={StaticResource BoolToVisibility}}" />
-                  <controls:SvgIcon Width="150" Height="150"
-                                    Icon="{Binding SelectedDevice.Type, Converter={StaticResource DeviceProductIcon}}"
-                                    Visibility="{Binding ShowGenericHero, Converter={StaticResource BoolToVisibility}}" />
-                </Grid>
-              </Button>
+              <!-- 手机 / 平板用产品图（与电脑管家一致：平板横放、手机竖放），其余类型用彩色徽标 -->
+              <Grid Height="300"
+                    Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}">
+                <Image Source="pack://application:,,,/Assets/device/device_connect_pad.png"
+                       Stretch="Uniform"
+                       Visibility="{Binding ShowPadHero, Converter={StaticResource BoolToVisibility}}" />
+                <Image Source="pack://application:,,,/Assets/device/device_connect_iphone.png"
+                       Stretch="Uniform"
+                       Visibility="{Binding ShowPhoneHero, Converter={StaticResource BoolToVisibility}}" />
+                <controls:SvgIcon Width="150" Height="150"
+                                  Icon="{Binding SelectedDevice.Type, Converter={StaticResource DeviceProductIcon}}"
+                                  Visibility="{Binding ShowGenericHero, Converter={StaticResource BoolToVisibility}}" />
+              </Grid>
 
               <StackPanel Margin="0,10,0,0" HorizontalAlignment="Center" Orientation="Horizontal"
                           Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}">
@@ -479,24 +475,6 @@
                         ToolTip="重新读取本机剪贴板当前内容" />
               </Grid>
             </StackPanel>
-          </Border>
-
-          <!-- 设备互联：一条紧凑的行，把纵向空间留给上面三张能力卡 -->
-          <Border Style="{StaticResource CardStyle}" Padding="14,12">
-            <Grid>
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path Width="18" Height="18" Margin="0,0,8,0" Stretch="Uniform" Data="{StaticResource IconPhone}"
-                      Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5"
-                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-                <TextBlock Text="设备互联" Style="{StaticResource CardTitleTextStyle}"
-                           VerticalAlignment="Center" />
-                <TextBlock Text="{Binding DeviceCountText}" Margin="10,0,0,0" VerticalAlignment="Center"
-                           Style="{StaticResource CaptionTextStyle}" />
-              </StackPanel>
-
-              <Button Content="管理设备" HorizontalAlignment="Right" VerticalAlignment="Center"
-                      Style="{StaticResource BaseButtonStyle}" Click="OnOpenDevicesClick" />
-            </Grid>
           </Border>
         </StackPanel>
       </ScrollViewer>

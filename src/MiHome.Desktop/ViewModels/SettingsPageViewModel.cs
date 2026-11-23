@@ -17,7 +17,9 @@ public sealed class SettingsPageViewModel : ObservableObject
     private int _accentPresetIndex;
     private string _status = string.Empty;
 
-    /// <summary>创建设置页视图模型。</summary>
+    /// <summary>
+    /// 创建设置页视图模型。
+    /// </summary>
     public SettingsPageViewModel(AppSettings settings)
     {
         _settings = settings;
@@ -30,18 +32,6 @@ public sealed class SettingsPageViewModel : ObservableObject
         _checkUpdatesOnStartup = settings.CheckUpdatesOnStartup;
         _accentPresetIndex = ResolveAccentIndex(settings.AccentColor);
     }
-
-    /// <summary>
-    /// 「跨设备剪贴板」分组（开关、快捷键、托盘入口的原生回读状态）。
-    /// 链路仍是 <c>relayBox.clipboardSync.*</c>，逻辑留在原 VM 里复用。
-    /// </summary>
-    public CapabilitiesViewModel Clipboard { get; } = new();
-
-    /// <summary>「小米互传」分组：接收范围与接收目录。</summary>
-    public TransferSettingsViewModel Transfers { get; } = new();
-
-    /// <summary>「妙享桌面」分组：控制栏位置、标题栏 / 任务栏入口与快捷键。</summary>
-    public SharedDesktopSettingsViewModel SharedDesktop { get; } = new();
 
     /// <summary>强调色预设索引（0 跟随系统，1–4 预设，5 自定义）。</summary>
     public int AccentPresetIndex

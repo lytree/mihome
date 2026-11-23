@@ -15,15 +15,20 @@
                             VerticalAlignment="Center" />
           <TextBlock Text="跨设备剪贴板" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
         </StackPanel>
-        <Button Content="刷新" HorizontalAlignment="Right" VerticalAlignment="Center"
-                Style="{StaticResource LinkButtonStyle}" Click="OnRefreshClick"
-                ToolTip="重新读取剪贴板内容与原生开关状态" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button Content="剪贴板历史" Style="{StaticResource BaseButtonStyle}" Click="OnOpenClipboardHistoryClick"
+                  ToolTip="打开小米电脑管家的剪贴板历史窗（内容保留 12 小时）" />
+          <Button Content="刷新" Margin="10,0,0,0" Style="{StaticResource LinkButtonStyle}" Click="OnRefreshClick"
+                  ToolTip="重新读取剪贴板内容与原生开关状态" />
+        </StackPanel>
       </Grid>
       <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
-                 Text="内容同步由小米电脑管家负责；这里只读显示本机剪贴板当前内容，不保存、不留历史。" />
+                 Text="内容同步由小米电脑管家负责；这里只读显示本机剪贴板当前内容，不保存、不留历史。历史记录（官方保留 12 小时）在「剪贴板历史」里查看。" />
+      <TextBlock x:Name="ClipboardHistoryStatusText" Margin="0,4,0,0" TextWrapping="Wrap"
+                 Style="{StaticResource CaptionTextStyle}" Visibility="Collapsed" />
 
       <!-- ============================================================ 当前内容 -->
-      <Border Margin="0,12,0,0" Style="{StaticResource CardStyle}" Padding="14">
+      <Border x:Name="CurrentClipboardCard" Margin="0,12,0,0" Style="{StaticResource CardStyle}" Padding="14">
         <StackPanel>
           <Grid>
             <TextBlock Style="{StaticResource SectionTitleTextStyle}" FontSize="14" Text="当前剪贴板"
@@ -42,12 +47,14 @@
             </Grid>
           </Border>
 
-          <TextBlock Margin="0,8,0,0" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+          <TextBlock x:Name="CurrentClipboardCaption" Margin="0,8,0,0"
+                     Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
                      Text="手机复制的内容由小米电脑管家写进本机剪贴板，所以这里看到的就是刚拿到的内容。" />
         </StackPanel>
       </Border>
 
-      <!-- ============================================================ 回读状态 -->
+      <!-- ============================================================ 同步设置 -->
+      <!-- 设置项放在本页自己这里（不再集中到设置页）；状态文字仍是原生回读 -->
       <Border Margin="0,10,0,0" Style="{StaticResource CardStyle}" Padding="14">
         <StackPanel>
           <Grid>
@@ -55,12 +62,14 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Style="{StaticResource BodyTextStyle}" Text="同步状态" VerticalAlignment="Center" />
-            <TextBlock x:Name="ClipboardStateText" Grid.Column="1" VerticalAlignment="Center"
-                       Style="{StaticResource CaptionTextStyle}" />
+            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource BodyTextStyle}" Text="跨设备剪贴板同步" />
+              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"
+                         Text="{Binding ClipboardSyncStatusText}" />
+            </StackPanel>
+            <CheckBox Grid.Column="1" Style="{StaticResource SwitchStyle}" VerticalAlignment="Center"
+                      IsChecked="{Binding ClipboardSyncOn, Mode=TwoWay}" />
           </Grid>
-          <TextBlock x:Name="ClipboardDetailText" Margin="0,4,0,0" TextWrapping="Wrap"
-                     Style="{StaticResource CaptionTextStyle}" />
 
           <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
 
@@ -69,43 +78,33 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Style="{StaticResource BodyTextStyle}" Text="托盘图标" VerticalAlignment="Center" />
+            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource BodyTextStyle}" Text="同步开关快捷键" />
+              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"
+                         Text="{Binding ClipboardHotkeyStatusText}" />
+            </StackPanel>
+            <TextBox Grid.Column="1" Width="160" VerticalAlignment="Center"
+                     Text="{Binding ClipboardToggleShortcut, Mode=TwoWay}"
+                     ToolTip="至少包含一个修饰键，例如 Ctrl+Alt+V" />
           </Grid>
-          <TextBlock x:Name="TrayStatusText" Margin="0,4,0,0" TextWrapping="Wrap"
-                     Style="{StaticResource CaptionTextStyle}" />
 
           <Border Style="{StaticResource HLineStyle}" Margin="0,10" />
 
+          <!-- 托盘入口只有原生回读状态，没有可写入的开关，因此只展示 -->
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Style="{StaticResource BodyTextStyle}" Text="同步开关快捷键"
-                       VerticalAlignment="Center" />
-            <TextBlock Grid.Column="1" Text="{Binding ClipboardShortcutText}" VerticalAlignment="Center"
-                       Style="{StaticResource CaptionTextStyle}" />
+            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource BodyTextStyle}" Text="托盘入口" />
+              <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"
+                         Text="{Binding ClipboardTrayStatusText}" />
+            </StackPanel>
+            <Button Grid.Column="1" Style="{StaticResource LinkButtonStyle}" Content="刷新状态"
+                    VerticalAlignment="Center" Command="{Binding RefreshCommand}" />
           </Grid>
-          <TextBlock x:Name="HotkeyStatusText" Margin="0,4,0,0" TextWrapping="Wrap"
-                     Style="{StaticResource CaptionTextStyle}" />
         </StackPanel>
-      </Border>
-
-      <!-- ============================================================ 设置入口 -->
-      <Border Margin="0,10,0,0" Padding="14,12" CornerRadius="12" BorderThickness="1"
-              Background="{DynamicResource IconBackgroundBrush}"
-              BorderBrush="{DynamicResource CardBorderBrush}">
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" VerticalAlignment="Center"
-                     Text="同步开关、快捷键与托盘入口的状态都在「设置 → 跨设备剪贴板」里维护。" />
-          <Button Grid.Column="1" Content="打开设置" Margin="12,0,0,0"
-                  Style="{StaticResource BaseButtonStyle}" VerticalAlignment="Center"
-                  Click="OnOpenSettingsClick" />
-        </Grid>
       </Border>
     </StackPanel>
   </ScrollViewer>

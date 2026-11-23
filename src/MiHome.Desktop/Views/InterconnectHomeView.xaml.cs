@@ -172,13 +172,11 @@ public sealed partial class InterconnectHomeView : UserControl
 
     private void OnDeviceTileClick(object sender, RoutedEventArgs e)
     {
-        // 与电脑管家一致：点设备进设备详情，设备列表走「更多」。
+        // 点设备只就地选中，不再跳设备详情页。
         if (sender is FrameworkElement { DataContext: MiHome.Interconnect.Client.InterconnectDevice device })
         {
             ViewModel.SelectedDevice = device;
         }
-
-        InterconnectHost.Open("detail");
     }
 
     private void OnMoreDevicesClick(object sender, RoutedEventArgs e) => InterconnectHost.Open("devices");

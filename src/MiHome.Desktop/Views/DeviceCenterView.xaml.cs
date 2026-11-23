@@ -51,17 +51,12 @@ public sealed partial class DeviceCenterView : UserControl, IRefreshablePage
         ViewModel.Transfers.Detach();
     }
 
-    /// <summary>点整行选中该设备；主窗口里接着进设备详情页，控制中心浮层里保持就地选中。</summary>
+    /// <summary>点整行只选中该设备，不再跳设备详情页。</summary>
     private void OnDeviceRowClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: InterconnectDevice device })
         {
             ViewModel.SelectedDevice = device;
-            if (Window.GetWindow(this) is not ControlCenterWindow)
-            {
-                InterconnectHost.PendingDetailDevice = device;
-                App.NavigateMain("detail");
-            }
         }
     }
 

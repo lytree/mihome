@@ -30,10 +30,6 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
         BuildAccentSwatches();
         RefreshAccentSelection();
         RefreshNotificationStatus();
-
-        // 主壳切页时只替换 ContentHost.Content，不会主动调 Detach：页面自己按 Unloaded 退订，
-        // 否则每次进设置页都会多挂一份处理器。
-        Unloaded += (_, _) => Detach();
     }
 
     /// <summary>页面 ViewModel。</summary>
@@ -61,22 +57,6 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
         }
     }
 
-    /// <summary>小米互传到达 / 完成通知（存在 InterconnectSettings 节）。</summary>
-    public bool NotifyOnTransfer
-    {
-        get => AppServices.Settings.NotifyOnTransfer;
-        set
-        {
-            if (AppServices.Settings.NotifyOnTransfer == value)
-            {
-                return;
-            }
-
-            AppServices.Settings.NotifyOnTransfer = value;
-            App.Current.Notify(value ? "已开启互传通知" : "已关闭互传通知");
-        }
-    }
-
     /// <summary>互联设备上线 / 下线通知。</summary>
     public bool NotifyOnDeviceChange
     {
@@ -101,38 +81,11 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
     {
         RefreshAccentSelection();
         RefreshNotificationStatus();
-        _ = ViewModel.Clipboard.RefreshAsync();
     }
 
-    /// <inheritdoc />
-    public void Detach() => ViewModel.Clipboard.Detach();
-
-    // ---------------------------------------------------------------- 小米互传
-
-    /// <summary>接收目录：文件夹选择器 → 本地设置 + <c>setFeatureSetting</c>（未连接时只落本机）。</summary>
-    private async void OnChooseSaveDirectoryClick(object sender, RoutedEventArgs e)
+    /// <summary>设置页没有跨页订阅（互联三项已挪回各自功能页），留空实现界面刷新约定。</summary>
+    public void Detach()
     {
-        var dialog = new Microsoft.Win32.OpenFolderDialog
-        {
-            Title = "选择接收文件的保存目录",
-            Multiselect = false,
-        };
-
-        var owner = Window.GetWindow(this);
-        var accepted = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
-        if (accepted != true || string.IsNullOrWhiteSpace(dialog.FolderName))
-        {
-            return;
-        }
-
-        try
-        {
-            await ViewModel.Transfers.SetSaveDirectoryAsync(dialog.FolderName);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            App.Current.Notify($"保存接收目录失败：{ex.Message}", error: true);
-        }
     }
 
     // ---------------------------------------------------------------- 强调色

@@ -89,6 +89,9 @@ public sealed class ScreenViewModel : ObservableObject
     /// <summary>可共享桌面的设备（互联能力位 <c>sharedDesktop</c> / <c>screenMirroring</c>）。</summary>
     public ObservableCollection<InterconnectDevice> Devices { get; }
 
+    /// <summary>妙享桌面自己的设置（控制栏位置、标题栏 / 任务栏入口、快捷键），不再集中放在设置页。</summary>
+    public SharedDesktopSettingsViewModel Settings { get; } = new();
+
     public InterconnectDevice? SelectedDevice
     {
         get => _selectedDevice;

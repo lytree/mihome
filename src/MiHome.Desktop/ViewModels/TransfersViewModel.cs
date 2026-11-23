@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows.Input;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
@@ -66,6 +67,27 @@ public sealed class TransferItem : ObservableObject
     /// <summary>UI 的 ProgressBar 用 0-100（互联模型的 Percent 是 0-1）。</summary>
     public double Percent => Math.Clamp(_progress.Percent * 100d, 0d, 100d);
 
+    /// <summary>设备页卡片用的文件类型图标（官方按扩展名取 <c>midrop/drop_*</c>）。</summary>
+    public string FileIconKey => TransferFileIcon.ForName(_progress.FileName ?? TitleText);
+
+    /// <summary>已完成：官方卡片收起进度条，只留一行「发送成功 / 接收成功」。</summary>
+    public bool IsSucceeded => _progress.Status?.Trim().ToLowerInvariant() is "completed" or "done" or "success";
+
+    /// <summary>进行中的任务才给取消按钮。</summary>
+    public bool CanCancel => IsActive;
+
+    /// <summary>已结束的任务可以移除卡片（官方设备页的 X）。</summary>
+    public bool CanRemove => !IsActive;
+
+    /// <summary>成功文案（官方按方向区分）。</summary>
+    public string SuccessText => Direction == "接收" ? "接收成功" : "发送成功";
+
+    /// <summary>副标题：正常显示大小，失败时换成失败原因（官方同样把原因放在副标题位置）。</summary>
+    public string SubtitleText => HasError ? ErrorText : SizeText;
+
+    /// <summary>失败时不显示进度条。</summary>
+    public bool ShowProgress => IsActive && !HasError;
+
     public string SizeText => _progress.SizeText;
 
     public long TotalBytes => _progress.TotalSize ?? 0;
@@ -90,6 +112,138 @@ public sealed class TransferItem : ObservableObject
         OnPropertyChanged(nameof(TotalBytes));
         OnPropertyChanged(nameof(IsActive));
         OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(FileIconKey));
+        OnPropertyChanged(nameof(IsSucceeded));
+        OnPropertyChanged(nameof(CanCancel));
+        OnPropertyChanged(nameof(CanRemove));
+        OnPropertyChanged(nameof(SuccessText));
+        OnPropertyChanged(nameof(SubtitleText));
+        OnPropertyChanged(nameof(ShowProgress));
+    }
+}
+
+/// <summary>
+/// 互传首页的一格设备（官方 MiDropMyDeviceViewModel / MiDropDeviceViewModel 的合并版）：
+/// 53 圆底 + 44 产品图 + 名字 + 第二行（系统状态或机型），发送中在圆上画进度环。
+/// </summary>
+public sealed class TransferDeviceTile : ObservableObject
+{
+    private TransferItem? _transfer;
+
+    public TransferDeviceTile(InterconnectDevice device) => Device = device;
+
+    public InterconnectDevice Device { get; }
+
+    public string Id => Device.Id;
+
+    public string Name => Device.DisplayName;
+
+    public bool IsSameAccount => Device.SameAccount;
+
+    public bool IsOnline => Device.IsOnline;
+
+    /// <summary>官方「我的设备」用 <c>my_*</c> 彩色图，其他设备用灰色 <c>midrop*</c>。</summary>
+    public string IconKey => (Device.Type.ToLowerInvariant(), IsSameAccount) switch
+    {
+        ("pad" or "tablet", true) => "device/my_midroppad",
+        ("pad" or "tablet", false) => "device/midropPad",
+        ("pc" or "computer", true) => "device/my_midroppc",
+        ("pc" or "computer", false) => "device/midropPc",
+        (_, true) => "device/my_midropphone",
+        _ => "device/midropPhone",
+    };
+
+    /// <summary>设备页 100 大图：官方 <c>LoadDeviceDetailIcon</c> 用的是平板 / 笔记本 / 手机的平铺产品图。</summary>
+    public string HeroIconKey => Device.Type.ToLowerInvariant() switch
+    {
+        "pad" or "tablet" => "btnicon/pad",
+        "pc" or "computer" => "btnicon/clipboard_pc_gray",
+        _ => "btnicon/phone",
+    };
+
+    /// <summary>其他设备的第二行兜底：没有机型名时用设备类型。</summary>
+    public string ModelText => Device.Type.ToLowerInvariant() switch
+    {
+        "pad" or "tablet" => "平板",
+        "pc" or "computer" => "笔记本",
+        "tv" => "电视",
+        _ => "手机",
+    };
+
+    /// <summary>其他设备第二行：正常是机型名，界面用 <see cref="StatusText"/> 覆盖。</summary>
+    public string SecondLine => string.IsNullOrWhiteSpace(Device.ModelName) ? ModelText : Device.ModelName;
+
+    public double Progress => _transfer?.Percent ?? 0d;
+
+    /// <summary>只有进行中的任务才画进度环（官方 IsTransferProgressVisible）。</summary>
+    public bool IsProgressVisible => _transfer is { IsActive: true };
+
+    public string? StatusText { get; private set; }
+
+    public bool HasStatusText => !string.IsNullOrWhiteSpace(StatusText);
+
+    public bool HasError { get; private set; }
+
+    /// <summary>把该设备最近一条任务贴到设备格上（任务更新后调用 <see cref="NotifyTransferChanged"/>）。</summary>
+    public void ApplyTransfer(TransferItem? transfer)
+    {
+        _transfer = transfer;
+        NotifyTransferChanged();
+    }
+
+    /// <summary>任务对象是原地更新的，进度 / 状态变化后由 VM 通知设备格重读。</summary>
+    public void NotifyTransferChanged()
+    {
+        StatusText = _transfer switch
+        {
+            null => null,
+            { IsSucceeded: true } item => item.SuccessText,
+            { HasError: true } => "传输失败",
+            { IsActive: true } item => item.Direction == "接收" ? "正在接收" : "正在发送",
+            _ => null,
+        };
+        HasError = _transfer?.HasError ?? false;
+
+        OnPropertyChanged(nameof(Progress));
+        OnPropertyChanged(nameof(IsProgressVisible));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(HasStatusText));
+        OnPropertyChanged(nameof(HasError));
+    }
+}
+
+/// <summary>按扩展名映射官方 <c>assets/icons/midrop/drop_*.svg</c> 文件图标。</summary>
+public static class TransferFileIcon
+{
+    public static string ForPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return "midrop/drop_unknown";
+        }
+
+        return Directory.Exists(path) ? "midrop/drop_folder" : ForName(path);
+    }
+
+    public static string ForName(string? name)
+    {
+        var extension = Path.GetExtension(name ?? string.Empty).ToLowerInvariant();
+        return extension switch
+        {
+            ".jpg" or ".jpeg" or ".png" or ".gif" or ".bmp" or ".webp" or ".heic" or ".heif" => "midrop/drop_image",
+            ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".flv" or ".rmvb" => "midrop/drop_video",
+            ".mp3" or ".wav" or ".flac" or ".aac" or ".m4a" or ".ogg" => "midrop/drop_mp3",
+            ".pdf" => "midrop/drop_pdf",
+            ".doc" or ".docx" or ".rtf" => "midrop/drop_doc",
+            ".xls" or ".xlsx" or ".csv" => "midrop/drop_xls",
+            ".ppt" or ".pptx" => "midrop/drop_ppt",
+            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" => "midrop/drop_zip",
+            ".exe" or ".msi" => "midrop/drop_exe",
+            ".apk" => "midrop/drop_apk",
+            ".psd" => "midrop/drop_psd",
+            ".txt" or ".md" or ".log" or ".json" or ".xml" or ".cs" or ".ini" => "midrop/drop_txt",
+            _ => "midrop/drop_unknown",
+        };
     }
 }
 
@@ -168,7 +322,7 @@ public sealed class TransferHistoryEntry
     /// <summary>失败记录行内的「重发」按钮（由 VM 注入）。</summary>
     public ICommand? RetryCommand { get; set; }
 
-    private static string FormatSize(long bytes)
+    internal static string FormatSize(long bytes)
     {
         const double kb = 1024d;
         const double mb = kb * 1024d;
@@ -218,6 +372,16 @@ public sealed class TransfersViewModel : ObservableObject
 
     /// <summary>启动后的第一次状态快照已扫描（之后不再从快照补记录，避免清除后被快照重新填回）。</summary>
     private bool _snapshotHistoryScanned;
+
+    /// <summary>当前选中的待发送文件（官方流程：先选文件，再点设备发送）。</summary>
+    private readonly List<string> _selectedPaths = [];
+
+    private string _selectedFileName = string.Empty;
+    private string _selectedFileSize = string.Empty;
+    private string _selectedFileIcon = "midrop/drop_unknown";
+
+    /// <summary>设备传输页当前打开的设备（null = 停在互传首页）。</summary>
+    private TransferDeviceTile? _devicePageTile;
 
     public TransfersViewModel()
     {
@@ -285,6 +449,61 @@ public sealed class TransfersViewModel : ObservableObject
     public string TargetDeviceText => SelectedDevice is null
         ? "未选择目标设备"
         : $"{SelectedDevice.DisplayName} · {(SelectedDevice.IsOnline ? "在线" : "离线")}";
+
+    /// <summary>互传页自己的设置（到达提醒、接收范围、保存位置），不再集中放在设置页。</summary>
+    public TransferSettingsViewModel Settings { get; } = new();
+
+    // ---------------------------------------------------------------- 互传首页（我的设备 / 其他的设备）
+
+    /// <summary>同账号设备（官方 MiDrop_MyDevices）。</summary>
+    public ObservableCollection<TransferDeviceTile> MyDevices { get; } = [];
+
+    /// <summary>附近的其他设备（官方 MiDrop_OtherDevices）。</summary>
+    public ObservableCollection<TransferDeviceTile> OtherDevices { get; } = [];
+
+    public bool HasNoDevices => MyDevices.Count == 0 && OtherDevices.Count == 0;
+
+    // ---------------------------------------------------------------- 选中待发送的文件
+
+    public bool HasSelectedFile => _selectedPaths.Count > 0;
+
+    public string SelectedFileName
+    {
+        get => _selectedFileName;
+        private set => SetProperty(ref _selectedFileName, value);
+    }
+
+    public string SelectedFileSize
+    {
+        get => _selectedFileSize;
+        private set => SetProperty(ref _selectedFileSize, value);
+    }
+
+    /// <summary>54×54 文件图标（官方按扩展名取 <c>midrop/drop_*</c>）。</summary>
+    public string SelectedFileIcon
+    {
+        get => _selectedFileIcon;
+        private set => SetProperty(ref _selectedFileIcon, value);
+    }
+
+    // ---------------------------------------------------------------- 设备传输页
+
+    public bool IsDevicePageOpen => _devicePageTile is not null;
+
+    /// <summary>设备页当前打开的设备和它的展示名 / 图标（也用于设备页拖放 / 添加文件的目标）。</summary>
+    public TransferDeviceTile? DevicePageDevice => _devicePageTile;
+
+    public string DevicePageDeviceName => _devicePageTile?.Name ?? string.Empty;
+
+    public string DevicePageIconKey => _devicePageTile?.HeroIconKey ?? "btnicon/phone";
+
+    /// <summary>设备传输页的任务列表（只含当前设备的任务）。</summary>
+    public ObservableCollection<TransferItem> DevicePageTransfers { get; } = [];
+
+    public bool HasDevicePageTransfers => DevicePageTransfers.Count > 0;
+
+    /// <summary>没有任务时显示官方那块虚线拖放区。</summary>
+    public bool ShouldShowDevicePageDropPrompt => !HasDevicePageTransfers;
 
     // ---------------------------------------------------------------- 小米互传设置
 
@@ -515,6 +734,187 @@ public sealed class TransfersViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 选中待发送的文件（官方 MiDropWindow：选文件只更新顶部预览，点设备才真正发送）。
+    /// 目录只算作一个待发送项，大小不递归统计。
+    /// </summary>
+    public void SelectFiles(IReadOnlyList<string> filePaths)
+    {
+        var valid = filePaths.Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
+        if (valid.Length == 0)
+        {
+            return;
+        }
+
+        _selectedPaths.Clear();
+        _selectedPaths.AddRange(valid);
+        SelectedFileIcon = TransferFileIcon.ForPath(valid[0]);
+        SelectedFileName = valid.Length == 1
+            ? (Directory.Exists(valid[0]) ? new DirectoryInfo(valid[0]).Name : Path.GetFileName(valid[0]))
+            : $"{valid.Length} 个文件";
+        SelectedFileSize = DescribeSelectedSize(valid);
+        OnPropertyChanged(nameof(HasSelectedFile));
+    }
+
+    /// <summary>打开某台设备的传输页（官方点设备圆点）；有选中文件时顺带发送。</summary>
+    public async Task OpenDeviceAsync(TransferDeviceTile tile)
+    {
+        OpenDevicePage(tile);
+        SelectedDevice = Devices.FirstOrDefault(device =>
+            string.Equals(device.Id, tile.Id, StringComparison.OrdinalIgnoreCase));
+
+        if (HasSelectedFile)
+        {
+            await SendSelectedToDeviceAsync(tile).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>把当前选中的文件发给设备页里的设备（设备页「添加文件」与拖放都走这条）。</summary>
+    public async Task SendSelectedToDeviceAsync(TransferDeviceTile tile)
+    {
+        if (!HasSelectedFile)
+        {
+            StatusMessage = "请先选择要发送的文件";
+            return;
+        }
+
+        await SendFilesAsync([.. _selectedPaths], tile.Id).ConfigureAwait(true);
+    }
+
+    /// <summary>打开设备传输页并刷新该设备的任务列表。</summary>
+    public void OpenDevicePage(TransferDeviceTile tile)
+    {
+        _devicePageTile = tile;
+        RebuildDevicePageTransfers();
+        OnPropertyChanged(nameof(IsDevicePageOpen));
+        OnPropertyChanged(nameof(DevicePageDevice));
+        OnPropertyChanged(nameof(DevicePageDeviceName));
+        OnPropertyChanged(nameof(DevicePageIconKey));
+    }
+
+    /// <summary>返回互传首页。</summary>
+    public void CloseDevicePage()
+    {
+        _devicePageTile = null;
+        DevicePageTransfers.Clear();
+        NotifyDevicePageTransfers();
+        OnPropertyChanged(nameof(IsDevicePageOpen));
+        OnPropertyChanged(nameof(DevicePageDevice));
+    }
+
+    /// <summary>取消指定任务（设备页每张卡片的 X）；空任务等同于取消当前进行中的那条。</summary>
+    public async Task CancelTransferAsync(TransferItem? item)
+    {
+        var client = _hc.Client;
+        if (client is null || !_hc.IsConnected)
+        {
+            StatusMessage = _hc.LastError ?? _hc.StatusText;
+            return;
+        }
+
+        item ??= ActiveTransfer;
+        if (item is null)
+        {
+            StatusMessage = "当前没有进行中的传输";
+            return;
+        }
+
+        try
+        {
+            var operationId = string.IsNullOrWhiteSpace(item.OperationId) ? null : item.OperationId;
+            var receipt = await client.CancelFileTransferAsync(operationId).ConfigureAwait(true);
+            StatusMessage = receipt.Accepted
+                ? "已请求取消当前传输"
+                : $"取消失败：{DescribeReject(receipt.Reason)}";
+            AppLog.InfoWithId("transfer/cancel", operationId ?? "全部", "取消传输");
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            StatusMessage = $"取消失败：{DescribeFailure(ex)}";
+        }
+    }
+
+    /// <summary>移除一张已结束的任务卡片（官方设备页的 X，只在任务结束后出现）。</summary>
+    public void RemoveTransfer(TransferItem item)
+    {
+        Transfers.Remove(item);
+        DevicePageTransfers.Remove(item);
+        NotifyDevicePageTransfers();
+        OnPropertyChanged(nameof(TransferStatusText));
+        OnPropertyChanged(nameof(HasActiveTransfers));
+    }
+
+    private string DescribeSelectedSize(IReadOnlyList<string> paths)
+    {
+        long total = 0;
+        var hasFolder = false;
+        foreach (var path in paths)
+        {
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    hasFolder = true;
+                }
+                else
+                {
+                    total += new FileInfo(path).Length;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 大小只是展示，读不到就当 0，不影响后面的发送校验
+            }
+        }
+
+        return hasFolder && total == 0 ? "文件夹" : TransferHistoryEntry.FormatSize(total);
+    }
+
+    private static bool IsSameDevice(string? left, string? right)
+        => !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right)
+            && DeviceIdCodec.AreEquivalent(left, right);
+
+    private TransferDeviceTile? FindTile(string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return null;
+        }
+
+        return MyDevices.FirstOrDefault(tile => IsSameDevice(tile.Id, deviceId))
+            ?? OtherDevices.FirstOrDefault(tile => IsSameDevice(tile.Id, deviceId));
+    }
+
+    /// <summary>把设备最近的一条任务贴到首页的设备圆点上。</summary>
+    private void ApplyLatestTransferToTiles(string? deviceId)
+    {
+        if (FindTile(deviceId) is { } tile)
+        {
+            ApplyTileTransfer(tile);
+        }
+    }
+
+    private void RebuildDevicePageTransfers()
+    {
+        DevicePageTransfers.Clear();
+        if (_devicePageTile is { } tile)
+        {
+            foreach (var item in Transfers.Where(item => IsSameDevice(item.DeviceId, tile.Id)))
+            {
+                DevicePageTransfers.Add(item);
+            }
+        }
+
+        NotifyDevicePageTransfers();
+    }
+
+    private void NotifyDevicePageTransfers()
+    {
+        OnPropertyChanged(nameof(HasDevicePageTransfers));
+        OnPropertyChanged(nameof(ShouldShowDevicePageDropPrompt));
+    }
+
     private async Task CancelAsync()
     {
         var client = _hc.Client;
@@ -656,9 +1056,32 @@ public sealed class TransfersViewModel : ObservableObject
         var preferred = SelectedDevice?.Id;
 
         Devices.Clear();
+        MyDevices.Clear();
+        OtherDevices.Clear();
         foreach (var device in supported)
         {
             Devices.Add(device);
+
+            // 官方首页把可互传设备分成「我的设备（同账号）/ 其他的设备」两段
+            var tile = new TransferDeviceTile(device);
+            ApplyTileTransfer(tile);
+            (device.SameAccount ? MyDevices : OtherDevices).Add(tile);
+        }
+
+        OnPropertyChanged(nameof(HasNoDevices));
+
+        // 设备页跟着列表重建：原来打开的设备还在就换到新的格子上，不在了就退回首页
+        if (_devicePageTile is { } open)
+        {
+            var replacement = FindTile(open.Id);
+            if (replacement is null)
+            {
+                CloseDevicePage();
+            }
+            else
+            {
+                OpenDevicePage(replacement);
+            }
         }
 
         // 汇总页已经接管目标设备：只按它给的 id 还原，找不到就留空，不再自行挑一台。
@@ -677,6 +1100,14 @@ public sealed class TransfersViewModel : ObservableObject
             ?? Devices.FirstOrDefault();
 
         OnPropertyChanged(nameof(TargetDeviceText));
+    }
+
+    /// <summary>把该设备最近的一条任务贴到首页的设备圆点上。</summary>
+    private void ApplyTileTransfer(TransferDeviceTile tile)
+    {
+        var transfer = Transfers.FirstOrDefault(item => item.IsActive && IsSameDevice(item.DeviceId, tile.Id))
+            ?? Transfers.FirstOrDefault(item => IsSameDevice(item.DeviceId, tile.Id));
+        tile.ApplyTransfer(transfer);
     }
 
     /// <summary>按 deviceId 找设备名（原生事件里的 id 大小写 / 补零形式不一定和设备列表一致）。</summary>
@@ -722,13 +1153,22 @@ public sealed class TransfersViewModel : ObservableObject
 
         if (item is null)
         {
-            Transfers.Insert(0, new TransferItem(progress));
+            item = new TransferItem(progress);
+            Transfers.Insert(0, item);
             _startedAt.TryAdd(progress.OperationId, DateTimeOffset.Now);
+
+            // 设备页开着且正好是这台设备：新任务直接进列表（进度更新走同一对象的绑定刷新）
+            if (_devicePageTile is { } pageTile && IsSameDevice(pageTile.Id, progress.DeviceId))
+            {
+                RebuildDevicePageTransfers();
+            }
         }
         else
         {
             item.Apply(progress);
         }
+
+        ApplyLatestTransferToTiles(progress.DeviceId);
 
         // 只留失败记录：进行中的显示在卡片状态里，已完成 / 已取消不再落库或展示。
         if (recordHistory && IsFailureStatus(progress.Status))

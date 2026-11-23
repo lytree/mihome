@@ -277,8 +277,6 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
 
     private void OnEnvironmentClick(object sender, RoutedEventArgs e) => App.NavigateMain("environment");
 
-    private void OnOpenDevicesClick(object sender, RoutedEventArgs e) => App.NavigateMain("devices");
-
     /// <summary>剪贴板卡的「设置」：开关与快捷键都在设置页维护。</summary>
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e) => App.NavigateMain("settings");
 
@@ -300,9 +298,6 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => DeviceMenuPopup.IsOpen = true));
     }
 
-    /// <summary>点设备大图：记下这台设备再进设备详情（与电脑管家一致，不是进设备列表）。</summary>
-    private void OnDeviceHeroClick(object sender, RoutedEventArgs e) => OpenDetail(ViewModel.SelectedDevice);
-
     private void OnSwitchDeviceClick(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: InterconnectDevice device })
@@ -315,10 +310,4 @@ public sealed partial class InterconnectOverviewPage : UserControl, IRefreshable
     /// <summary>设置为常用 = <c>switchDevice</c>；已置顶的那台按钮在样式里禁用。</summary>
     private async void OnPinDeviceClick(object sender, RoutedEventArgs e)
         => await ViewModel.PinDeviceAsync(ViewModel.SelectedDevice);
-
-    private static void OpenDetail(InterconnectDevice? device)
-    {
-        InterconnectHost.PendingDetailDevice = device;
-        App.NavigateMain("detail");
-    }
 }
