@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using MiHome.Desktop.Services;
+using MiHome.Desktop.ViewModels;
 
 namespace MiHome.Desktop.Views;
 
@@ -21,6 +23,7 @@ public sealed partial class ControlCenterWindow : Window
     private bool _suppressHide;
     private IDisposable? _navigation;
     private InterconnectHomeView? _home;
+    private TransfersView? _transfersView;
     private DispatcherTimer? _hideAfterDragTimer;
 
     /// <summary>创建控制中心浮层。</summary>
@@ -84,6 +87,7 @@ public sealed partial class ControlCenterWindow : Window
         AttachHost();
         _home = (InterconnectHomeView)InterconnectViews.CreateOverview();
         Host.Content = _home;
+        BindTransfersPage(null);
     }
 
     private void AttachHost()
@@ -120,6 +124,43 @@ public sealed partial class ControlCenterWindow : Window
         };
 
         Host.Content = view;
+        BindTransfersPage(view as TransfersView);
+    }
+
+    /// <summary>
+    /// 互传设备页把「‹ 传输列表」并到顶栏：标题跟着设备页状态切换，返回也先回互传首页。
+    /// </summary>
+    private void BindTransfersPage(TransfersView? view)
+    {
+        if (_transfersView is { } previous)
+        {
+            previous.ViewModel.PropertyChanged -= OnTransfersViewModelChanged;
+        }
+
+        _transfersView = view;
+        if (view is null)
+        {
+            return;
+        }
+
+        view.ViewModel.PropertyChanged += OnTransfersViewModelChanged;
+        UpdateTransfersChrome();
+    }
+
+    private void OnTransfersViewModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(TransfersViewModel.IsDevicePageOpen))
+        {
+            UpdateTransfersChrome();
+        }
+    }
+
+    private void UpdateTransfersChrome()
+    {
+        if (_transfersView?.ViewModel is { } vm)
+        {
+            TitleText.Text = vm.IsDevicePageOpen ? "传输列表" : "小米互传";
+        }
     }
 
     private void GoHome()
@@ -135,9 +176,20 @@ public sealed partial class ControlCenterWindow : Window
         BackButton.Visibility = _history.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _home = (InterconnectHomeView)InterconnectViews.CreateOverview();
         Host.Content = _home;
+        BindTransfersPage(null);
     }
 
-    private void OnBackClick(object sender, RoutedEventArgs e) => GoHome();
+    private void OnBackClick(object sender, RoutedEventArgs e)
+    {
+        // 设备传输页的返回先退回互传首页，再交给顶栏的常规返回
+        if (_transfersView?.ViewModel is { IsDevicePageOpen: true } vm)
+        {
+            vm.CloseDevicePage();
+            return;
+        }
+
+        GoHome();
+    }
 
     private void OnOpenMainClick(object sender, RoutedEventArgs e)
     {

@@ -428,25 +428,11 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
 
-      <Grid Height="40" Margin="4,0,12,0">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Width="32" Height="32" Style="{StaticResource IconButtonStyle}"
-                  Click="OnDevicePageBackClick" ToolTip="返回">
-            <controls:SvgIcon Icon="btnicon/general-arrow-left" Width="20" Height="20" />
-          </Button>
-          <controls:SvgIcon Icon="midrop/midrop-borderless" Width="18" Height="18"
-                            Margin="10,0,0,0" VerticalAlignment="Center" />
-          <TextBlock Text="传输列表" Margin="8,0,0,0" FontSize="14" VerticalAlignment="Center"
-                     FontFamily="{StaticResource MiSansMedium}"
-                     Foreground="{DynamicResource MiDropPrimaryTextBrush}" />
-        </StackPanel>
-      </Grid>
-
-      <StackPanel Grid.Row="1" Margin="0,4,0,12">
+      <!-- 「‹ 传输列表」并到控制中心顶栏，这里直接从设备图标开始 -->
+      <StackPanel Grid.Row="0" Margin="0,12,0,12">
         <controls:SvgIcon Width="100" Height="100" HorizontalAlignment="Center"
                           Icon="{Binding DevicePageIconKey}" />
         <TextBlock Width="290" Margin="0,8,0,0" HorizontalAlignment="Center" FontSize="16"
@@ -455,9 +441,9 @@
                    Foreground="{DynamicResource MiDropPrimaryTextBrush}" />
       </StackPanel>
 
-      <Border Grid.Row="2" Height="1" Background="{DynamicResource MiDropDividerBrush}" />
+      <Border Grid.Row="1" Height="1" Background="{DynamicResource MiDropDividerBrush}" />
 
-      <Grid Grid.Row="3">
+      <Grid Grid.Row="2">
         <!-- 没有任务时的虚线拖放区（官方设备页 25 边距、圆角 11） -->
         <Border Margin="25,24,25,24" CornerRadius="11"
                 Visibility="{Binding ShouldShowDevicePageDropPrompt, Converter={StaticResource BoolToVisibility}}">

@@ -140,8 +140,6 @@ public sealed partial class TransfersView : UserControl, IRefreshablePage
         }
     }
 
-    private void OnDevicePageBackClick(object sender, RoutedEventArgs e) => ViewModel.CloseDevicePage();
-
     // ---------------------------------------------------------------- 互传设置（保存位置下拉）
 
     private bool _syncingSaveDirectory;
