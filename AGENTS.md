@@ -137,6 +137,13 @@
 > 由 `release.yml` 的 release 作业从上传的目录现打，包内根目录名与附件名仍保持一致。
 > CI / Release 的校验对象随之从「恰好一个 zip」改为「恰好一个目录」，别再按 zip 找产物。
 
+> **2026-11-25 发版不再经 Actions 附件**：`release.yml` 的 desktop / release 两个作业合并成一个 Windows 作业，
+> 发布完运行包后原地打 zip、写 `SHA256SUMS.txt`、`gh release create` 一起做完。
+> 理由：私有仓库的 Actions 附件额度只有 500 MB，而运行包压缩后 ≈ 60–70 MB / 452 个文件，
+> 额度一满 `upload-artifact` 就报「Artifact storage quota has been hit」，发版整条卡死，
+> 而那份附件只是跨作业搬一次文件。`permissions` 相应只剩 `contents: write`（附件走 Release API，
+> 不占 Actions 额度），**别再往发布路径上加 `upload-artifact` / `download-artifact`**。
+
 > **2026-11-04 互联口径收敛（6 → 4 项）**：互联侧只保留 4 项（小米互传、妙享桌面、设备互联、跨设备剪贴板）。
 > **屏幕镜像 / 键鼠共享**整项移出：HC 没有独立 RPC，旧 Thrift 门面与随包原生宿主已于 2026-11-04 整栈删除。
 > **屏幕扩展**整项移出（2026-11-04，驱动层风险优先）：要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，

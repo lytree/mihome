@@ -55,14 +55,17 @@ jobs:
       - name: "构建与测试（Cake: --target=Ci）"
         run: dotnet run build/build.cs -- --target=Ci
 
+      # 附件只是「想看 trx 原件」时的便利，额度满了不该把测试作业判红（2026-11-25）：
+      # 失败用例已经由下一步写成注解，trx 拿不到不影响判断。
       - name: 上传测试报告
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: test-results-${{ matrix.os }}
           path: artifacts/**/*.trx
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
 
       # trx 在附件里，但要下载才能看；把「哪个用例挂了」直接写成注解，
       # 提交页与 PR 上一眼可见（注解对匿名访问者也可见，方便外部排查）
@@ -158,9 +161,18 @@ jobs:
             exit 1
           fi
 
+      # 2026-11-25 起运行包不再随每次 push 上传附件：
+      # 私有仓库的 Actions 附件额度只有 500 MB，而这份运行包是 452 个文件、zip 后 ≈ 90 MB
+      # （应用 + `host/` + `shared/` 运行时解压后 ≈ 155 MB）。7 天保留 × 每次 push，
+      # 几轮就把额度打满，upload-artifact 直接报「Artifact storage quota has been hit」，
+      # 顺带把整个 CI 判红——而它其实只是「顺手留一份构建产物」。
+      # 布局断言（上面那一步）才是 CI 的职责，已经跑完了；真要下载一份构建产物，
+      # 手动 dispatch 本工作流，附件只留 1 天，额度占用可以忽略。
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
         with:
           name: mihome-desktop
           path: artifacts/publish/desktop
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1

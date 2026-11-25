@@ -3,8 +3,14 @@ name: Release
 # 打 tag 即发布：v1.2.3 / v1.2.3-rc.1
 #   1. prepare  解析 tag → 版本号（tag 是唯一真相，Directory.Build.props 只作参考）
 #   2. verify   先跑全量测试，红了就不发
-#   3. desktop  出 win-x64 运行包（应用 + 单独的 host/ + shared/ 运行时；脚本不产 zip）
-#   4. release  从运行包目录现打 zip、生成校验和、创建 GitHub Release
+#   3. release  出 win-x64 运行包（应用 + 单独的 host/ + shared/ 运行时）
+#               → 校验布局 → 现打 zip + SHA256SUMS.txt → 创建 GitHub Release
+#
+# 2026-11-25：原来 desktop 与 release 拆两个作业、中间用 upload-artifact 传运行包目录。
+# 私有仓库的 Actions 附件额度只有 500 MB（运行包 452 个文件、zip 后 ≈ 90 MB），
+# 额度一满 upload-artifact 就报「Artifact storage quota has been hit」，发版整条卡死——
+# 而这份附件只是跨作业搬一次文件。现在打 zip、校验和、发 Release 都在同一个 windows 作业里做完，
+# 发版路径上不再有任何附件依赖（于是也不再需要 actions: read 权限）。
 #
 # 只发 Windows 产物，也不出 nupkg（2026-11-08 收敛）：原来的 linux-x64 / linux-arm64 /
 # osx-arm64 / osx-x64 CLI 与 MiHome.Core / MiHome.Ble 的 nuget 包整项移除——
@@ -16,8 +22,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write   # 创建 Release、上传附件
-  actions: read     # download-artifact@v4 走 Actions API 取产物，少了这条会 403
+  contents: write   # 创建 Release、上传附件（附件走 Release API，不占 Actions 附件额度）
 
 concurrency:
   group: release-${{ github.ref }}
@@ -73,10 +78,14 @@ jobs:
       - name: 全量测试
         run: dotnet run build/build.cs -- --target=Test --app-version=${{ needs.prepare.outputs.version }}
 
-  desktop:
+  release:
     name: 发布运行包（win-x64 / 应用 + host/ + shared/）
     needs: [prepare, verify]
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
 
@@ -84,7 +93,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # 桌面端不进 sln：WPF 界面工程只在 Windows 上构建（且需要单独的桌面端作业验证）。
+      # 桌面端不进 sln：WPF 界面工程只在 Windows 上构建。
       # 2026-11-21 起发布只保留 PublishDesktop 一个 target：产物目录本身就是运行包
       # （应用 + 单独的 host/ + shared/ 运行时），不再往 publish/windows/<版本> 再复制一份。
       - name: 发布运行包（PublishDesktop）
@@ -95,7 +104,6 @@ jobs:
       # 目录里必须有启动器、应用 dll 与 Assets；运行时必须在 host/fxr/*/hostfxr.dll 与
       # shared/Microsoft.NETCore.App|WindowsDesktop.App 下（2026-11-21 起运行时单独放置，
       # 不再以自包含方式平铺到根目录），且不许残留旧布局（bin/）或随包原生运行时（native-interconnect/）。
-      # 脚本自己不再产 zip，附件由 release 作业从这份目录现打。
       - name: 校验运行包结构
         shell: bash
         run: |
@@ -124,118 +132,121 @@ jobs:
       - name: 产物自报版本
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $dll = "artifacts/publish/desktop/mihome-desktop.dll"
           $v = (Get-Item $dll).VersionInfo.ProductVersion
           Write-Host "产物报告：$v"
           if ($v -notlike "${{ needs.prepare.outputs.version }}*") {
-            Write-Error "产物版本与 tag 不一致（期望 ${{ needs.prepare.outputs.version }}）"
-            exit 1
+            throw "产物版本与 tag 不一致（期望 ${{ needs.prepare.outputs.version }}）"
           }
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-win-x64
-          path: artifacts/publish/desktop
-          if-no-files-found: error
-
-  release:
-    name: 打包并发布
-    needs: [prepare, desktop]
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.prepare.outputs.version }}
-      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: 组装压缩包
-        shell: bash
+      # 打 zip 与校验都在同一个作业里做（不再经 upload-artifact 搬目录）：
+      # 包内根目录名与附件名一致，下载后双击解压即用。
+      # 用 .NET 的 ZipArchive 而不是 Compress-Archive / 7z：条目名由这里显式拼，
+      # 根目录名一定带着 `<附件名>/` 前缀，不依赖 runner 上装了什么打包工具。
+      - name: 打包运行包
+        shell: pwsh
         run: |
-          set -euo pipefail
-          mkdir -p dist staging
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-          # 只发桌面端运行包：PublishDesktop 交的就是运行包目录（2026-11-21 起只有这一个 target，
-          # 也不再自产 zip），附件由这里从目录现打一份 zip，保证下载后双击解压即用、
-          # 根目录名与附件名一致
-          desktop_root="artifacts/desktop-win-x64"
-          desktop_name="mihome-windows-${VERSION}-x64"
-          [[ -d "${desktop_root}" ]] || { echo "::error::运行包目录不存在：${desktop_root}"; exit 1; }
-          echo "桌面端运行包目录：${desktop_root}"
+          $name = "mihome-windows-$env:VERSION-x64"
+          $source = "artifacts/publish/desktop"
+          $staging = "staging/$name"
+          $zipPath = "dist/$name.zip"
 
-          mkdir -p "staging/${desktop_name}"
-          cp -r "${desktop_root}/." "staging/${desktop_name}/"
-          (cd staging && zip -qr "../dist/${desktop_name}.zip" "${desktop_name}")
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
 
-          # 附件名定了，包内根目录名也得对得上，否则解压出来是两层不同名字的目录
-          python3 - "dist/${desktop_name}.zip" "${desktop_name}" <<'PY'
-          import sys, zipfile
+          if (-not (Test-Path $source)) { throw "运行包目录不存在：$source" }
+          # -Force：连隐藏项一起搬，避免 Copy-Item 的通配符默认跳过它们
+          Get-ChildItem -Path $source -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $staging -Recurse -Force
+          }
 
-          path, name = sys.argv[1], sys.argv[2]
-          with zipfile.ZipFile(path) as archive:
-              entries = archive.namelist()
+          $stagingFull = (Resolve-Path $staging).Path
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
-          roots = {entry.split('/')[0] for entry in entries}
-          if roots != {name}:
-              sys.exit(f"::error::包内根目录应为 {name}，实际 {sorted(roots)}")
+          $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+          try {
+            Get-ChildItem -Path $staging -Recurse -File | ForEach-Object {
+              $rel = $_.FullName.Substring($stagingFull.Length + 1).Replace('\', '/')
+              [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive, $_.FullName, "$name/$rel",
+                [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            }
+          } finally {
+            $archive.Dispose()
+          }
 
-          required = [
-              f'{name}/mihome-desktop.exe',
-              f'{name}/mihome-desktop.dll',
-              f'{name}/Assets/mihome.ico',
-              f'{name}/Assets/icons/btnicon/general-more.svg',
-              f'{name}/README-WINDOWS.txt',
-          ]
-          missing = [entry for entry in required if entry not in entries]
-          if missing:
-              sys.exit(f"::error::运行包缺文件：{missing}")
+          # 校验包内结构：根目录名、必备文件、运行时位置，以及三条反向断言
+          $read = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try { $entries = @($read.Entries | ForEach-Object { $_.FullName }) } finally { $read.Dispose() }
+
+          $roots = @($entries | ForEach-Object { ($_ -split '/')[0] } | Sort-Object -Unique)
+          if ($roots.Count -ne 1 -or $roots[0] -ne $name) {
+            throw "包内根目录应为 $name，实际 $($roots -join ', ')"
+          }
+
+          $required = @(
+            "$name/mihome-desktop.exe",
+            "$name/mihome-desktop.dll",
+            "$name/Assets/mihome.ico",
+            "$name/Assets/icons/btnicon/general-more.svg",
+            "$name/README-WINDOWS.txt"
+          )
+          $missing = @($required | Where-Object { $entries -notcontains $_ })
+          if ($missing.Count -gt 0) { throw "运行包缺文件：$($missing -join ', ')" }
 
           # 运行时单独放置（2026-11-21）：host/fxr/<ver>/hostfxr.dll + shared/<框架>/<ver>/
-          if not any(entry.startswith(f'{name}/host/fxr/') and entry.endswith('/hostfxr.dll') for entry in entries):
-              sys.exit("::error::运行包缺 host/fxr/<ver>/hostfxr.dll")
-          for framework in ('Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App'):
-              if not any(entry.startswith(f'{name}/shared/{framework}/') for entry in entries):
-                  sys.exit(f"::error::运行包缺 shared/{framework}")
+          if (-not ($entries | Where-Object { $_ -like "$name/host/fxr/*/hostfxr.dll" })) {
+            throw "运行包缺 host/fxr/<ver>/hostfxr.dll"
+          }
+          foreach ($framework in 'Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App') {
+            if (-not ($entries | Where-Object { $_ -like "$name/shared/$framework/*" })) {
+              throw "运行包缺 shared/$framework"
+            }
+          }
 
           # 反向断言：运行时不许又平铺回根目录
-          leaked = [entry for entry in entries
-                    if entry.count('/') == 1 and entry.split('/')[1] in
-                    ('hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'System.Private.CoreLib.dll', 'PresentationFramework.dll')]
-          if leaked:
-              sys.exit(f"::error::运行时漏回根目录：{leaked}")
+          $leaked = @(
+            'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'System.Private.CoreLib.dll', 'PresentationFramework.dll' |
+              ForEach-Object { "$name/$_" } | Where-Object { $entries -contains $_ }
+          )
+          if ($leaked.Count -gt 0) { throw "运行时漏回根目录：$($leaked -join ', ')" }
 
-          stale = [entry for entry in entries
-                   if entry.startswith(f'{name}/bin/') or entry.startswith(f'{name}/native-interconnect/')]
-          if stale:
-              sys.exit(f"::error::运行包残留旧布局：{stale[:5]}")
+          $stale = @($entries | Where-Object { $_ -like "$name/bin/*" -or $_ -like "$name/native-interconnect/*" })
+          if ($stale.Count -gt 0) { throw "运行包残留旧布局：$($stale[0..([Math]::Min(4, $stale.Count - 1))] -join ', ')" }
 
-          inner = [entry for entry in entries if entry.endswith('.zip')]
-          if inner:
-              sys.exit(f"::error::运行包里又套了 zip：{inner[:5]}")
+          $inner = @($entries | Where-Object { $_ -like '*.zip' })
+          if ($inner.Count -gt 0) { throw "运行包里又套了 zip：$($inner[0..([Math]::Min(4, $inner.Count - 1))] -join ', ')" }
 
-          print(f"运行包校验通过：{len(entries)} 个条目（应用 + 单独的 host/ + shared/ 运行时）")
-          PY
-
-          ls -lh dist
+          Write-Host "运行包校验通过：$($entries.Count) 个条目（应用 + 单独的 host/ + shared/ 运行时）"
+          Get-ChildItem dist | Format-Table Name, @{ n = 'MB'; e = { [Math]::Round($_.Length / 1MB, 1) } }
 
       - name: 生成校验和
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          cd dist
-          sha256sum *.zip > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          $ErrorActionPreference = 'Stop'
+          $zips = @(Get-ChildItem "dist/*.zip")
+          if ($zips.Count -ne 1) { throw "dist 下应有恰好一个 zip，实际 $($zips.Count) 个" }
+          $hash = (Get-FileHash $zips[0].FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($zips[0].Name)" | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ascii
+          Get-Content "dist/SHA256SUMS.txt"
 
       - name: 创建 GitHub Release
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          args=(--title "MiHome.NET ${VERSION}" --generate-notes --verify-tag)
-          if [[ "${PRERELEASE}" == "true" ]]; then
-            args+=(--prerelease)
-          fi
-          gh release create "${GITHUB_REF_NAME}" dist/* "${args[@]}"
+          $ErrorActionPreference = 'Stop'
+          $name = "mihome-windows-$env:VERSION-x64"
+          $ghArgs = @(
+            'release', 'create', $env:GITHUB_REF_NAME,
+            "dist/$name.zip", 'dist/SHA256SUMS.txt',
+            '--title', "MiHome.NET $env:VERSION",
+            '--generate-notes', '--verify-tag'
+          )
+          if ($env:PRERELEASE -eq 'true') { $ghArgs += '--prerelease' }
+          & gh @ghArgs
+          if ($LASTEXITCODE -ne 0) { throw "gh release create 失败（exit $LASTEXITCODE）" }
