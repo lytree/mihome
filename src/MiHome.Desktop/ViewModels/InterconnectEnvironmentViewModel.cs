@@ -11,7 +11,7 @@ using MiHome.Interconnect.Xpm;
 namespace MiHome.Desktop.ViewModels;
 
 /// <summary>
-/// 「运行环境」页：只读检测小米电脑管家的安装、宿主进程与 6 个互联核心服务，
+/// 「运行环境」页：只读检测互联后端（小米电脑管家 / 小米互联服务）的安装、宿主进程与核心服务，
 /// 并提供管家自身的更新检查、服务运行管理、防火墙入向放行与官方卸载入口。
 /// <para>
 /// 检测不改系统状态；运行管理只启停服务（被 SYSTEM 权限拒绝时走一次 UAC 提权重试）；
@@ -23,6 +23,10 @@ namespace MiHome.Desktop.ViewModels;
 public sealed class InterconnectEnvironmentViewModel : ObservableObject
 {
     private InterconnectEnvironment? _environment;
+    private string _hostProductTitle = "互联服务";
+    private string _hostHintText = string.Empty;
+    private string _reconnectHostToolTip = "重建互联会话，并让宿主按需拉起";
+    private bool _canLoginPcAccount;
     private string _xpmInstallText = "尚未检测";
     private string _xpmAccountText = "尚未检测";
     private string _hostProcessText = "尚未检测";
@@ -114,7 +118,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     public ICommand ElevateServicesCommand { get; }
 
     /// <summary>
-    /// 重新拉起互联宿主（<c>MiSmartShareHost.exe</c>）并重建会话。
+    /// 重新拉起互联宿主（<c>MiSmartShareHost.exe</c> / <c>MiPcContinuity.exe</c>）并重建会话。
     /// <para>
     /// 平时宿主断了自己会重连（管道中断会丢连接重拉一次），但会话在启动时就失败时没有任何自动重试，
     /// 界面上原本只有「设备互联设置」里有重连入口。运行环境页直接给一个：失败原因会落到状态行。
@@ -263,6 +267,40 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 左上卡片的标题：装的是哪套互联后端就写哪套（小米电脑管家 / 小米互联服务）。
+    /// 两套安装互斥，宿主、服务、安装目录都不同，不能统一叫「小米电脑管家」。
+    /// </summary>
+    public string HostProductTitle
+    {
+        get => _hostProductTitle;
+        private set => SetProperty(ref _hostProductTitle, value);
+    }
+
+    /// <summary>卡片底部说明（安装路径由谁管理、宿主什么时候退出、和官方客户端的关系）。</summary>
+    public string HostHintText
+    {
+        get => _hostHintText;
+        private set => SetProperty(ref _hostHintText, value);
+    }
+
+    /// <summary>「重新拉起宿主」按钮的提示，跟随当前后端换宿主名。</summary>
+    public string ReconnectHostToolTip
+    {
+        get => _reconnectHostToolTip;
+        private set => SetProperty(ref _reconnectHostToolTip, value);
+    }
+
+    /// <summary>
+    /// 「登录小米账号」是否可点：只有小米电脑管家提供 <c>mi_pc_business_thrift</c> 登录通道；
+    /// 小米互联服务由官方客户端自己管登录，本端没有可调的登录入口。
+    /// </summary>
+    public bool CanLoginPcAccount
+    {
+        get => _canLoginPcAccount;
+        private set => SetProperty(ref _canLoginPcAccount, value);
+    }
+
     /// <summary>小米电脑管家安装状态。</summary>
     public string XpmInstallText
     {
@@ -280,7 +318,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         private set => SetProperty(ref _xpmAccountText, value);
     }
 
-    /// <summary><c>MiSmartShareHost.exe</c> 是否在运行。</summary>
+    /// <summary>当前后端的宿主可执行文件是否在运行。</summary>
     public string HostProcessText
     {
         get => _hostProcessText;
@@ -393,6 +431,13 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     /// </summary>
     private async Task LoginPcAccountAsync()
     {
+        // 小米互联服务的登录由官方客户端自己走，本端没有可调的登录通道，点了也没用
+        if (_environment is { Backend: not InterconnectBackend.Xpm })
+        {
+            EnvironmentStatusText = $"{_environment.ProductName}的账号由官方客户端管理，本页不代登录";
+            return;
+        }
+
         EnvironmentStatusText = "正在打开小米账号登录窗，请在窗口中完成登录…";
 
         var info = await AppServices.Interconnect.RequestPcLoginAsync().ConfigureAwait(true);
@@ -449,7 +494,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         _firewall = status;
         FirewallStatusText = status.Detail;
         FirewallProgramText = status.Programs.Count == 0
-            ? "互联程序：未定位（先确认小米电脑管家已安装）"
+            ? "互联程序：未定位（先确认互联后端已安装）"
             : string.Join(
                 Environment.NewLine,
                 status.Programs.Select(program =>
@@ -545,18 +590,19 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     /// </summary>
     private async Task ApplyAccountAsync(InterconnectEnvironment environment)
     {
-        if (environment.XpmVersion is null)
+        if (environment.HostVersion is null)
         {
-            XpmAccountText = "小米电脑管家账号：未安装，无法读取";
+            XpmAccountText = "小米账号：未检测到互联服务，无法读取";
             return;
         }
 
+        var label = environment.Backend == InterconnectBackend.Xpm ? "小米电脑管家账号" : "小米账号";
         var pcAccount = await TryGetPcAccountAsync().ConfigureAwait(true);
         if (pcAccount is not null)
         {
             XpmAccountText = pcAccount.IsLoggedIn
-                ? DescribePcAccount(pcAccount)
-                : "小米电脑管家账号：未登录（互联只对同一账号的设备可用）";
+                ? DescribePcAccount(pcAccount, label)
+                : $"{label}：未登录（互联只对同一账号的设备可用）";
             return;
         }
 
@@ -568,25 +614,25 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException
             or OperationCanceledException or InvalidOperationException)
         {
-            XpmAccountText = $"小米电脑管家账号：读取失败（{ex.Message}）";
+            XpmAccountText = $"{label}：读取失败（{ex.Message}）";
             return;
         }
 
         if (status is null)
         {
-            XpmAccountText = "小米电脑管家账号：未连接互联服务，无法读取";
+            XpmAccountText = $"{label}：未连接互联服务，无法读取";
             return;
         }
 
         if (!status.LoggedIn)
         {
-            XpmAccountText = "小米电脑管家账号：未登录（互联只对同一账号的设备可用）";
+            XpmAccountText = $"{label}：未登录（互联只对同一账号的设备可用）";
             return;
         }
 
         XpmAccountText = status.UserId.Length == 0
-            ? "小米电脑管家账号：已登录（宿主没有返回账号 ID）"
-            : $"小米电脑管家账号：已登录（ID {status.UserId}）";
+            ? $"{label}：已登录（宿主没有返回账号 ID）"
+            : $"{label}：已登录（ID {status.UserId}）";
     }
 
     /// <summary>取管家自己的账号信息（<c>get_login_info</c>）；管道不通时返回 <c>null</c>，由调用方降级。</summary>
@@ -604,14 +650,14 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     }
 
     /// <summary>已登录时的一行文案：昵称（ID）。</summary>
-    private static string DescribePcAccount(PcAccountInfo account)
+    private static string DescribePcAccount(PcAccountInfo account, string label)
     {
         var name = string.IsNullOrWhiteSpace(account.NickName) ? "已登录" : account.NickName!;
         var suffix = string.IsNullOrWhiteSpace(account.UserId)
             ? "（未取到账号 ID）"
             : $"（ID {account.UserId}）";
 
-        return $"小米电脑管家账号：{name}{suffix}";
+        return $"{label}：{name}{suffix}";
     }
 
     /// <summary>触发小米电脑管家更新检查；最新版本异步从会话的 HostUpdateChecked 回来。</summary>
@@ -658,7 +704,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         }
 
         _latestHostVersion = update.Version;
-        var current = _environment?.XpmVersion;
+        var current = _environment?.HostVersion;
         var newer = !string.IsNullOrWhiteSpace(current) && UpdateService.IsNewer(update.Version, current);
         HasHostUpdate = newer;
         HostUpdateStatusText = newer
@@ -796,7 +842,8 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     /// </summary>
     private async Task ReconnectHostAsync()
     {
-        EnvironmentStatusText = "正在重新拉起 MiSmartShareHost…";
+        var hostName = _environment?.HostProcessName ?? "互联宿主";
+        EnvironmentStatusText = $"正在重新拉起 {hostName}…";
         try
         {
             await AppServices.Interconnect.ReconnectAsync().ConfigureAwait(true);
@@ -813,7 +860,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         var session = AppServices.Interconnect;
         AppLog.Write($"运行环境页重连：连接={session.IsConnected}，{session.StatusText}");
         EnvironmentStatusText = session.IsConnected
-            ? "已重新连接小米电脑管家，宿主按需拉起"
+            ? $"已重新连接{session.BackendDisplayName}，宿主按需拉起"
             : $"未能连上宿主：{session.LastError ?? session.StatusText}";
     }
 
@@ -834,27 +881,57 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
 
     private void ApplyEnvironment(InterconnectEnvironment environment)
     {
-        XpmInstallText = environment.XpmVersion is null
-            ? "未检测到小米电脑管家（互联不可用）"
-            : $"小米电脑管家 {environment.XpmVersion}";
+        var product = environment.ProductName;
+        var isXpm = environment.Backend == InterconnectBackend.Xpm;
+        var hostName = environment.HostProcessName;
+
+        HostProductTitle = product;
+        XpmInstallText = environment.HostVersion is null
+            ? "未检测到小米电脑管家 / 小米互联服务（互联不可用）"
+            : $"{product} {environment.HostVersion}";
         HostProcessText = environment.HostPath is null
-            ? "MiSmartShareHost：不可用（未安装）"
+            ? $"{hostName}：不可用（未安装）"
             : environment.HostProcessId is { } processId
-                ? $"MiSmartShareHost：运行中（PID {processId}）"
-                : "MiSmartShareHost：未运行（连接时由 MiHome 自动拉起）";
-        ServiceStatusText = $"核心服务：{environment.RunningCoreServiceCount} / {environment.CoreServices.Count} 运行中";
+                ? $"{hostName}：运行中（PID {processId}）"
+                : $"{hostName}：未运行（连接时由 MiHome 自动拉起）";
+        ServiceStatusText =
+            $"核心服务：{environment.RunningCoreServiceCount} / {environment.CoreServices.Count} 运行中";
         ServiceDetailText = string.Join(
             Environment.NewLine,
             environment.CoreServices.Select(FormatService));
-        MiServiceText =
-            $"{FormatService(environment.MiService)}\n{FormatService(environment.MainService)}";
+        MiServiceText = DescribeAuxiliaryServices(environment);
         HyperConnectText = DescribeProduct(environment.HyperConnect);
         AiServiceText = DescribeProduct(environment.AiService);
+
+        CanLoginPcAccount = isXpm;
+        ReconnectHostToolTip = $"重建互联会话，并让 {hostName} 按需拉起";
+        HostHintText = isXpm
+            ? "安装路径由小米电脑管家自身管理，本页只读版本与宿主状态。未检测到时先安装小米电脑管家，"
+              + "再点「刷新环境」；宿主 MiSmartShareHost 空闲会自行退出，连接时由 MiHome 拉起。"
+            : "安装路径由小米互联服务自身管理，本页只读版本与宿主状态。未检测到时先安装小米互联服务，"
+              + "再点「刷新环境」；宿主 MiPcContinuity 空闲会自行退出，连接时由 MiHome 拉起。"
+              + "宿主是全局单实例：官方客户端在本机运行时，MiHome 连不上，反之亦然。";
+
         EnvironmentStatusText = environment.AllCoreServicesRunning
             ? "核心服务齐全（连接时会由宿主按需修复缺失项）"
-            : "存在未运行的核心服务：MiHome 会在连接时拉起宿主，缺失服务由宿主尝试修复";
+            : $"存在未运行的核心服务：MiHome 会在连接时拉起宿主，缺失服务由宿主尝试修复";
         OnPropertyChanged(nameof(CanUninstallHyperConnect));
         OnPropertyChanged(nameof(CanUninstallAiService));
+    }
+
+    /// <summary>
+    /// 账号 / 主机服务那两行：只列实际装了的那几个。
+    /// 小米互联服务的安装里没有 MiService / XiaomiService，全列出来只会是一片「未安装」。
+    /// </summary>
+    private static string DescribeAuxiliaryServices(InterconnectEnvironment environment)
+    {
+        var installed = new[] { environment.MiService, environment.MainService }
+            .Where(service => service.Installed)
+            .ToArray();
+
+        return installed.Length == 0
+            ? "账号 / 主机服务：未安装"
+            : string.Join(Environment.NewLine, installed.Select(FormatService));
     }
 
     private async Task UninstallProductAsync(InterconnectProductInfo? product)

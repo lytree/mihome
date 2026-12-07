@@ -25,13 +25,13 @@
           <TextBlock Text="运行环境" Style="{StaticResource PageTitleTextStyle}" />
         </StackPanel>
         <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
-                   Text="只读检测小米电脑管家的安装、宿主进程与互联核心服务；运行管理只改服务运行状态，防火墙只增删互联程序的入向规则，需要管理员权限的动作各弹一次 UAC。" />
+                   Text="只读检测互联后端（小米电脑管家 / 小米互联服务）的安装、宿主进程与互联核心服务；运行管理只改服务运行状态，防火墙只增删互联程序的入向规则，需要管理员权限的动作各弹一次 UAC。" />
       </StackPanel>
 
       <Button Grid.Column="1" Content="刷新环境" VerticalAlignment="Center"
               Style="{StaticResource BaseButtonStyle}"
               Command="{Binding RefreshEnvironmentCommand}"
-              ToolTip="重新检测管家、宿主、服务与防火墙（只读，不修改系统状态）" />
+              ToolTip="重新检测互联后端、宿主、服务与防火墙（只读，不修改系统状态）" />
     </Grid>
 
     <ScrollViewer Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource PageScrollViewerStyle}">
@@ -50,7 +50,7 @@
 
           <Border Grid.Column="0" Margin="0,0,10,0" Style="{StaticResource CardStyle}">
             <StackPanel>
-              <TextBlock Text="小米电脑管家" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
+              <TextBlock Text="{Binding HostProductTitle}" Style="{StaticResource SectionTitleTextStyle}" FontSize="14" />
 
               <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Style="{StaticResource BodyTextStyle}"
                          Text="{Binding XpmInstallText}" />
@@ -58,14 +58,16 @@
                          Text="{Binding XpmAccountText}" />
               <Button Content="登录小米账号" Margin="0,8,0,0" HorizontalAlignment="Left"
                       Style="{StaticResource BaseButtonStyle}"
-                      Command="{Binding LoginPcAccountCommand}" />
+                      Command="{Binding LoginPcAccountCommand}"
+                      IsEnabled="{Binding CanLoginPcAccount}"
+                      ToolTip="只有小米电脑管家提供登录通道；小米互联服务的账号由官方客户端管理" />
               <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
                          Text="{Binding HostProcessText}" />
 
               <Border Style="{StaticResource HLineStyle}" Margin="0,12" />
 
               <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
-                         Text="安装路径由小米电脑管家自身管理，本页只读版本与宿主状态。未检测到时先安装小米电脑管家，再点「刷新环境」；宿主 MiSmartShareHost 空闲会自行退出，连接时由 MiHome 拉起。" />
+                         Text="{Binding HostHintText}" />
             </StackPanel>
           </Border>
 
@@ -95,14 +97,14 @@
                       Command="{Binding StopServicesCommand}" />
               <Button Content="重新拉起宿主" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
                       Command="{Binding ReconnectHostCommand}"
-                      ToolTip="重建互联会话，并让 MiSmartShareHost 按需拉起" />
+                      ToolTip="{Binding ReconnectHostToolTip}" />
               <Button Content="以管理员权限执行" Margin="0,0,8,8" Style="{StaticResource BaseButtonStyle}"
                       Command="{Binding ElevateServicesCommand}"
                       ToolTip="只重试上一轮因权限被拒的服务启停，会弹一次 UAC" />
             </WrapPanel>
 
             <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}"
-                       Text="只启动 / 停止互联核心服务与管家主服务，不改服务注册、不删安装文件。这些服务是 SYSTEM 身份，普通权限下停止会被拒绝：此时点「以管理员权限执行」，按一次 UAC 后由提权实例只重试刚才失败的那几项。" />
+                       Text="只启动 / 停止互联核心服务与主机服务，不改服务注册、不删安装文件。这些服务是 SYSTEM 身份，普通权限下停止会被拒绝：此时点「以管理员权限执行」，按一次 UAC 后由提权实例只重试刚才失败的那几项。" />
           </StackPanel>
         </Border>
 

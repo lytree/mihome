@@ -26,9 +26,10 @@ public sealed record InterconnectProductInfo(
     string InstallDirectory,
     string UninstallerPath);
 
-/// <summary>互联运行环境的一次快照：小米电脑管家、宿主进程、服务与可清理组件。</summary>
+/// <summary>互联运行环境的一次快照：后端、宿主进程、服务与可清理组件。</summary>
 public sealed record InterconnectEnvironment(
-    string? XpmVersion,
+    InterconnectBackend Backend,
+    string? HostVersion,
     string? HostPath,
     int? HostProcessId,
     IReadOnlyList<InterconnectServiceState> CoreServices,
@@ -37,11 +38,31 @@ public sealed record InterconnectEnvironment(
     InterconnectProductInfo? HyperConnect,
     InterconnectProductInfo? AiService)
 {
-    /// <summary>6 个互联核心服务里正在运行的个数。</summary>
+    /// <summary>后端的产品名（小米电脑管家 / 小米互联服务）；未检测到时给通用措辞。</summary>
+    public string ProductName => Backend switch
+    {
+        InterconnectBackend.Xpm => "小米电脑管家",
+        InterconnectBackend.HyperConnect => "小米互联服务",
+        _ => "互联服务",
+    };
+
+    /// <summary>宿主可执行文件名（<c>MiSmartShareHost.exe</c> / <c>MiPcContinuity.exe</c>）；未安装时为 null。</summary>
+    public string? HostExecutableName =>
+        string.IsNullOrEmpty(HostPath) ? null : Path.GetFileName(HostPath);
+
+    /// <summary>宿主进程名（去掉扩展名）；未安装时按当前后端的默认宿主给。</summary>
+    public string HostProcessName => Path.GetFileNameWithoutExtension(HostExecutableName ?? string.Empty)
+        is { Length: > 0 } name
+        ? name
+        : Backend == InterconnectBackend.Xpm
+            ? "MiSmartShareHost"
+            : NativeHostGuard.HostProcessName;
+
+    /// <summary>核心服务里正在运行的个数。</summary>
     public int RunningCoreServiceCount => CoreServices.Count(service => service.Running);
 
-    /// <summary>6 个互联核心服务是否全部在运行。</summary>
-    public bool AllCoreServicesRunning => CoreServices.All(service => service.Running);
+    /// <summary>核心服务是否全部已安装且在运行。</summary>
+    public bool AllCoreServicesRunning => CoreServices.All(service => service.Installed && service.Running);
 }
 
 /// <summary>
@@ -53,8 +74,8 @@ public sealed record InterconnectEnvironment(
 /// </summary>
 public static class InterconnectEnvironmentProbe
 {
-    /// <summary>小米互传 / 妙享桌面 / 设备互联 / 剪贴板依赖的 6 个常驻服务。</summary>
-    public static readonly string[] CoreServiceNames =
+    /// <summary>小米电脑管家（XPM）后端下，互传 / 妙享桌面 / 设备互联 / 剪贴板依赖的 6 个常驻服务。</summary>
+    public static readonly string[] XpmCoreServiceNames =
     [
         "micont_service",
         "MAFSvr",
@@ -62,6 +83,15 @@ public static class InterconnectEnvironmentProbe
         "handoff_service",
         "dist_service",
         "MiPlayCastService",
+    ];
+
+    /// <summary>
+    /// 小米互联服务（HyperConnect）后端下真正存在的常驻服务：它只带一套原生互联栈，
+    /// 上面那 5 个管家专属服务在这套安装里根本不存在，照着列只会显示一片「未安装」。
+    /// </summary>
+    public static readonly string[] HyperConnectCoreServiceNames =
+    [
+        "micont_service",
     ];
 
     private const string XiaomiRoot = @"C:\Program Files\MI";
@@ -80,38 +110,42 @@ public static class InterconnectEnvironmentProbe
 
     public static InterconnectEnvironment Probe()
     {
-        var (hostPath, hostProcessName) = ResolveHost();
+        var (backend, hostPath, hostProcessName) = ResolveHost();
         var version = hostPath is null ? null : TryReadHostVersion(hostPath);
         var hostProcessId = hostPath is null ? null : FindProcessId(hostProcessName);
 
-        var services = CoreServiceNames.Select(ProbeService).ToArray();
+        var coreNames = backend == InterconnectBackend.HyperConnect
+            ? HyperConnectCoreServiceNames
+            : XpmCoreServiceNames;
+
+        var services = coreNames.Select(ProbeService).ToArray();
         return new InterconnectEnvironment(
+            backend,
             version,
             hostPath,
             hostProcessId,
             services,
             ProbeService("MiService"),
-            ProbeService("XiaomiService"),
+            ProbeService(backend == InterconnectBackend.HyperConnect ? "MiPcContinuityService" : "XiaomiService"),
             FindProduct(HyperConnectRoot, "小米互联服务"),
             FindProduct(AiServiceRoot, "AIService"));
     }
 
     /// <summary>
-    /// 宿主进程名随之后端：装的是小米电脑管家就是 <c>MiSmartShareHost</c>，
-    /// 只装了小米互联服务则是 <c>MiPcContinuity</c>（两者不会同时成立）。
+    /// 先按小米电脑管家定位宿主，找不到再认小米互联服务；两者互斥（同一台机器只该装一套）。
     /// </summary>
-    private static (string? Path, string ProcessName) ResolveHost()
+    private static (InterconnectBackend Backend, string? Path, string ProcessName) ResolveHost()
     {
         var xpm = XpmHostLocator.Locate();
         if (xpm is not null)
         {
-            return (xpm.Path, "MiSmartShareHost");
+            return (InterconnectBackend.Xpm, xpm.Path, "MiSmartShareHost");
         }
 
         var native = NativeHostLocator.Locate();
         return native is null
-            ? (null, NativeHostGuard.HostProcessName)
-            : (native.Path, NativeHostGuard.HostProcessName);
+            ? (InterconnectBackend.None, null, NativeHostGuard.HostProcessName)
+            : (InterconnectBackend.HyperConnect, native.Path, NativeHostGuard.HostProcessName);
     }
 
     /// <summary>
