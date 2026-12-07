@@ -1,14 +1,55 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace MiHome.Interconnect.Protocol;
 
 /// <summary>
-/// 互联 RPC 契约常量（方法 / 事件名由小米电脑管家后端映射实现）。
+/// 互联 RPC 契约常量。
 /// <para>
-/// 方法 / 事件名沿用历史契约（<c>docs/hyperconnect/03-interconnect-rpc.md</c> 仅作历史资料）。
+/// 方法 / 事件名两者共用（XPM 后端映射到 <c>smartshare.*</c>，HyperConnect 原生后端直接用原名），
+/// 协议细节见 <c>docs/hyperconnect/03-interconnect-rpc.md</c>。
 /// </para>
 /// </summary>
 public static class InterconnectProtocol
 {
+    /// <summary>本端在原生握手里自报的服务名（原生侧认这个名字）。</summary>
+    public const string ServerName = "miclaw-desktop";
+
     public const string ProtocolVersion = "1.0.0";
+
+    /// <summary>原生宿主握手时自报的 clientName（<c>MiPcContinuity.exe</c>）。</summary>
+    public const string DefaultClientId = "continuity-runtime";
+
+    /// <summary>单帧上限 16 MiB（超过视为协议错误）。</summary>
+    public const int MaxFrameBytes = 16 * 1024 * 1024;
+
+    /// <summary>原生宿主连上来后完成 <c>system.handshake</c> 的时限。</summary>
+    public const int HandshakeTimeoutMs = 30_000;
+
+    public static readonly string[] ServerCapabilities = ["binary-channel", "interconnect-hosted-tools"];
+
+    public static readonly string[] HelloCapabilities = ["events", "tasks", "heartbeat"];
+
+    /// <summary>原生互联管道前缀。</summary>
+    public const string PipePrefix = @"\\.\pipe\miclaw-interconnect-";
+
+    /// <summary>
+    /// 原生宿主的管道作用域：**固定值**。2.0.5.610 实测宿主不认 <c>--socket</c> /
+    /// <c>MICLAW_INTERCONNECT_sock</c>，只会去连 <c>miclaw-interconnect-generic-&lt;md5(用户名)&gt;</c>，
+    /// 所以本端必须按这个名字建服务端；官方客户端占着的也是这条（宿主单实例，两者不会并存）。
+    /// </summary>
+    public const string PipeScope = "generic";
+
+    /// <summary>
+    /// 按原生宿主规则拼管道名：<c>\\.\pipe\miclaw-interconnect-&lt;scope&gt;-&lt;md5(用户名)&gt;</c>
+    /// <para>用户名按 UTF-8 取 MD5，小写十六进制。宿主只认 <c>--socket</c> 传进去的那条，名字本身不参与协议。</para>
+    /// </summary>
+    public static string PipeNameFor(string? userName, string scope = PipeScope)
+    {
+        var user = userName ?? string.Empty;
+        var hash = MD5.HashData(Encoding.UTF8.GetBytes(user));
+        return $"{PipePrefix}{scope}-{Convert.ToHexString(hash).ToLowerInvariant()}";
+    }
 
     public const int QueryTimeoutMs = 15_000;
     public const int CommandTimeoutMs = 30_000;

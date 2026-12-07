@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using MiHome.Interconnect.Hosting;
 using MiHome.Interconnect.Xpm;
 
 namespace MiHome.Desktop.Services;
@@ -79,20 +80,38 @@ public static class InterconnectEnvironmentProbe
 
     public static InterconnectEnvironment Probe()
     {
-        var location = XpmHostLocator.Locate();
-        var version = location is null ? null : TryReadXpmVersion(location.Path);
-        var hostProcessId = location is null ? null : FindProcessId("MiSmartShareHost");
+        var (hostPath, hostProcessName) = ResolveHost();
+        var version = hostPath is null ? null : TryReadHostVersion(hostPath);
+        var hostProcessId = hostPath is null ? null : FindProcessId(hostProcessName);
 
         var services = CoreServiceNames.Select(ProbeService).ToArray();
         return new InterconnectEnvironment(
             version,
-            location?.Path,
+            hostPath,
             hostProcessId,
             services,
             ProbeService("MiService"),
             ProbeService("XiaomiService"),
             FindProduct(HyperConnectRoot, "小米互联服务"),
             FindProduct(AiServiceRoot, "AIService"));
+    }
+
+    /// <summary>
+    /// 宿主进程名随之后端：装的是小米电脑管家就是 <c>MiSmartShareHost</c>，
+    /// 只装了小米互联服务则是 <c>MiPcContinuity</c>（两者不会同时成立）。
+    /// </summary>
+    private static (string? Path, string ProcessName) ResolveHost()
+    {
+        var xpm = XpmHostLocator.Locate();
+        if (xpm is not null)
+        {
+            return (xpm.Path, "MiSmartShareHost");
+        }
+
+        var native = NativeHostLocator.Locate();
+        return native is null
+            ? (null, NativeHostGuard.HostProcessName)
+            : (native.Path, NativeHostGuard.HostProcessName);
     }
 
     /// <summary>
@@ -117,11 +136,26 @@ public static class InterconnectEnvironmentProbe
             ?? throw new InvalidOperationException("无法启动官方卸载程序");
     }
 
-    private static string? TryReadXpmVersion(string hostPath)
+    /// <summary>
+    /// 从宿主路径里读版本：管家的布局是 <c>&lt;root&gt;\XiaomiPCManager\&lt;版本&gt;\MiSmartShare\MiSmartShareHost.exe</c>，
+    /// 互联服务是 <c>&lt;root&gt;\HyperConnect\&lt;版本&gt;\resources\native-interconnect\win32\MiPcContinuity.exe</c>，
+    /// 层级不同，统一向上找第一个形如版本号的目录名。
+    /// </summary>
+    private static string? TryReadHostVersion(string hostPath)
     {
-        // <root>\XiaomiPCManager\<version>\MiSmartShare\MiSmartShareHost.exe
-        var versionDirectory = Directory.GetParent(Path.GetDirectoryName(hostPath) ?? string.Empty)?.Name;
-        return Version.TryParse(versionDirectory, out _) ? versionDirectory : null;
+        var directory = Path.GetDirectoryName(hostPath);
+        while (!string.IsNullOrEmpty(directory))
+        {
+            var name = Path.GetFileName(directory);
+            if (Version.TryParse(name, out _))
+            {
+                return name;
+            }
+
+            directory = Path.GetDirectoryName(directory);
+        }
+
+        return null;
     }
 
     private static int? FindProcessId(string processName)

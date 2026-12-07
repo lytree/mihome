@@ -38,8 +38,14 @@ public partial class App : Application
             e.SetObserved();
         };
 
-        // 日志活到进程真正结束：关闭窗口时的异常也要能落盘
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => AppLog.Flush();
+        // 日志活到进程真正结束：关闭窗口时的异常也要能落盘。
+        // 同时兜底结束本进程拉起过的原生宿主（MiPcContinuity 是全局单实例，
+        // 异常退出没走到 DisposeAsync 时会占住槽位，让下一次连接报 NATIVE_HOST_BUSY）。
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            KillOwnedNativeHosts();
+            AppLog.Flush();
+        };
     }
 
     /// <summary>当前应用实例。</summary>
@@ -173,8 +179,22 @@ public partial class App : Application
     /// <inheritdoc />
     protected override void OnExit(ExitEventArgs e)
     {
+        KillOwnedNativeHosts();
         AppLog.Flush();
         base.OnExit(e);
+    }
+
+    /// <summary>结束本进程拉起过的 HC 原生宿主；异常（未初始化 / 非 Windows）不影响退出。</summary>
+    private static void KillOwnedNativeHosts()
+    {
+        try
+        {
+            MiHome.Interconnect.Hosting.NativeInterconnectHost.KillOwnedHosts();
+        }
+        catch
+        {
+            // 退出路径上任何异常都不上抛。
+        }
     }
 
     /// <summary>切换主题（<c>system</c> / <c>light</c> / <c>dark</c>）。</summary>

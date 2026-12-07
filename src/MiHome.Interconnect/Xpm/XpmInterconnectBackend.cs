@@ -6,11 +6,12 @@ using MiHome.Interconnect.Rpc;
 
 namespace MiHome.Interconnect.Xpm;
 
-/// <summary>互联后端：未连接 / 小米电脑管家（MiSmartShareHost）。</summary>
+/// <summary>互联后端：未连接 / 小米电脑管家（MiSmartShareHost）/ 小米互联服务原生宿主（MiPcContinuity）。</summary>
 public enum InterconnectBackend
 {
     None,
     Xpm,
+    HyperConnect,
 }
 
 /// <summary>XPM 宿主 <c>midrop.taskArrived</c> 里带的接收参数（<c>receiveTask</c> 要用）。</summary>

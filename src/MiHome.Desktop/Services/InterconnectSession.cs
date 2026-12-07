@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using MiHome.Interconnect;
 using MiHome.Interconnect.Client;
+using MiHome.Interconnect.Hosting;
 using MiHome.Interconnect.PcBusiness;
 using MiHome.Interconnect.Protocol;
 using MiHome.Interconnect.Xpm;
@@ -8,10 +9,11 @@ using MiHome.Interconnect.Xpm;
 namespace MiHome.Desktop.Services;
 
 /// <summary>
-/// 设备互联会话（唯一后端）：直接连小米电脑管家 SmartShare 宿主（<c>MiSmartShareHost.exe</c>）
-/// 的 Thrift 管道，用 <see cref="InterconnectClient"/> 走 <c>interconnect.*</c> 方法面。
+/// 设备互联会话：优先连小米电脑管家 SmartShare 宿主（<c>MiSmartShareHost.exe</c> 的 Thrift 管道），
+/// 没装管家时回落到小米互联服务（HyperConnect）的原生宿主（<c>MiPcContinuity.exe</c>，JSON-RPC over 命名管道）。
 /// <para>
-/// 找不到小米电脑管家时**不回退其它原生宿主、也不伪造连接**：会话保持未连接，界面显示原因。
+/// 两条链路都走 <see cref="InterconnectClient"/> 的 <c>interconnect.*</c> 方法面；
+/// 两个宿主都找不到时**不回退 Mock、也不伪造连接**：会话保持未连接，界面显示原因。
 /// </para>
 /// </summary>
 public sealed class InterconnectSession : IAsyncDisposable
@@ -22,6 +24,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     private XpmCallbackServer? _xpmCallback;
     private XpmSmartShareClient? _xpmClient;
     private XpmHostLocation? _xpmLocation;
+    private NativeInterconnectHost? _nativeHost;
     private bool _disposed;
 
     /// <summary>
@@ -36,12 +39,13 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// <summary>互联客户端；未连接时为 null。</summary>
     public InterconnectClient? Client { get; private set; }
 
-    public bool IsConnected => Client is not null && Backend == InterconnectBackend.Xpm;
+    public bool IsConnected => Client is not null && Backend != InterconnectBackend.None;
 
     /// <summary>后端显示名：界面文案统一用它。</summary>
     public string BackendDisplayName => Backend switch
     {
         InterconnectBackend.Xpm => "小米电脑管家",
+        InterconnectBackend.HyperConnect => "小米互联服务",
         _ => "互联服务",
     };
 
@@ -49,13 +53,19 @@ public sealed class InterconnectSession : IAsyncDisposable
     public string HostExecutableName => Backend switch
     {
         InterconnectBackend.Xpm => "MiSmartShareHost.exe",
+        InterconnectBackend.HyperConnect => NativeHostLocator.ExeName,
         _ => "—",
     };
 
     /// <summary>宿主的路径与定位来源；未连接 / 未定位时给出原因。</summary>
-    public string HostLocationDescription => _xpmLocation is null
-        ? "未定位到 MiSmartShareHost.exe（未安装小米电脑管家）"
-        : $"{_xpmLocation.Path}（来源：{_xpmLocation.Source}）";
+    public string HostLocationDescription => Backend switch
+    {
+        InterconnectBackend.Xpm when _xpmLocation is not null =>
+            $"{_xpmLocation.Path}（来源：{_xpmLocation.Source}）",
+        InterconnectBackend.HyperConnect when _nativeHost?.Location is not null =>
+            $"{_nativeHost.Location.Path}（来源：{_nativeHost.Location.Source}）",
+        _ => $"未定位到 {HostExecutableName}（未安装{BackendDisplayName}）",
+    };
 
     public string StatusText { get; private set; } = "尚未连接互联服务";
 
@@ -138,7 +148,7 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     private async Task InitializeCoreAsync(CancellationToken cancellationToken)
     {
-        AppLog.Write("互联会话初始化开始（小米电脑管家 SmartShare 后端）");
+        AppLog.Write("互联会话初始化开始（XPM 优先，失败回落 HyperConnect 原生宿主）");
         await DisposeHostAsync().ConfigureAwait(false);
 
         if (await TryStartXpmAsync(cancellationToken).ConfigureAwait(false))
@@ -146,8 +156,14 @@ public sealed class InterconnectSession : IAsyncDisposable
             return;
         }
 
-        StatusText = "未安装小米电脑管家（未找到 MiSmartShareHost.exe），互联能力不可用";
-        LastError = StatusText;
+        if (await TryStartNativeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        StatusText = LastError is null
+            ? "未安装小米电脑管家或小米互联服务，互联能力不可用"
+            : $"互联不可用：{LastError}";
         StateChanged?.Invoke();
     }
 
@@ -221,7 +237,8 @@ public sealed class InterconnectSession : IAsyncDisposable
         catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException
             or OperationCanceledException or InvalidOperationException)
         {
-            AppLog.Warn($"XPM 后端不可用（{ex.Message}）");
+            AppLog.Warn($"XPM 后端不可用（{ex.Message}），回落 HyperConnect 原生宿主");
+            LastError = $"小米电脑管家不可用：{ex.Message}";
             await xpm.DisposeAsync().ConfigureAwait(false);
             return false;
         }
@@ -278,7 +295,94 @@ public sealed class InterconnectSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// 读取小米电脑管家的账号态（登录与否 + 当前账号 uid）。
+    /// 回落后端：小米互联服务（HyperConnect）的原生宿主 <c>MiPcContinuity.exe</c>。
+    /// <para>
+    /// 本端作 JSON-RPC 服务端，用 <c>--socket</c> 把管道交给宿主，等它以
+    /// <c>continuity-runtime</c> 完成 <c>system.handshake</c> 后即可反向调用 <c>interconnect.*</c>。
+    /// 宿主是全局单实例：官方 <c>hyperConnect.exe</c> 在跑时拉不起第二个，这里把原因写清楚。
+    /// </para>
+    /// </summary>
+    private async Task<bool> TryStartNativeAsync(CancellationToken cancellationToken)
+    {
+        var host = new NativeInterconnectHost(new NativeInterconnectHostOptions { Log = AppLog.Write });
+        var client = new InterconnectClient(host);
+        AttachClient(client);
+        AttachNativeHost(host);
+
+        try
+        {
+            await host.StartAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException
+            or OperationCanceledException or InvalidOperationException)
+        {
+            AppLog.Warn($"HyperConnect 原生宿主不可用（{ex.Message}）");
+            await host.DisposeAsync().ConfigureAwait(false);
+            LastError = ex.Message;
+            return false;
+        }
+
+        _nativeHost = host;
+        Client = client;
+        Backend = InterconnectBackend.HyperConnect;
+        LastError = null;
+
+        // 平台状态是本端合成 + 一次真实只读调用：界面靠 supportedMethods 判断「原生未实现」，
+        // 不拉就会把宿主没有的方法（扫码添加 / 最近应用）误显示成可用。
+        try
+        {
+            var status = await client.GetPlatformStatusAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.Write(
+                $"HC 平台状态：{status.HostVersion}（协议 {status.ProtocolVersion}），可用方法 {status.SupportedMethods.Count} 个");
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            AppLog.Write($"HC 平台状态获取失败（不影响连接）：{ex.Message}");
+        }
+
+        try
+        {
+            var devices = await client.ListDevicesAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.Write($"HC 设备 {devices.Count} 台");
+
+            // 连接后主动刷一次互传发现，否则手机 / 平板可能看不到本机广播（表现为收不到文件）。
+            var refresh = await client.RefreshFileTransferDiscoveryAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.Write($"HC 互传发现刷新：accepted={refresh?.Accepted} reason={refresh?.Reason ?? "-"}");
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException)
+        {
+            AppLog.Write($"HC 设备 / 互传发现刷新失败（不影响连接）：{ex.Message}");
+        }
+
+        var version = host.Location?.VersionDirectory;
+        StatusText = version is null
+            ? "已连接小米互联服务（原生宿主）"
+            : $"已连接小米互联服务 {version}（原生宿主）";
+
+        StartHeartbeat(client);
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>原生宿主的连接 / 断开事件 → 会话状态（宿主退出时不留下「已连接」的假象）。</summary>
+    private void AttachNativeHost(NativeInterconnectHost host)
+    {
+        host.Notification += (topic, payload) => Client?.OnNotification(topic, payload);
+        host.ClientConnected += _ => AppServices.Post(() =>
+        {
+            StatusText = "小米互联服务原生宿主已握手";
+            LastError = null;
+            StateChanged?.Invoke();
+        });
+        host.ClientDisconnected += _ => AppServices.Post(() =>
+        {
+            StatusText = "小米互联服务原生宿主已断开";
+            StateChanged?.Invoke();
+        });
+    }
+
+    /// <summary>
+    /// 读取互联后端的账号态（登录与否 + 当前账号 uid）。
     /// <para>
     /// 未连接时返回 <c>null</c>；宿主不提供昵称 / 头像（<c>getAccountInfo</c> 等一律 method not found），
     /// 能拿到的只有 uid。
@@ -363,7 +467,9 @@ public sealed class InterconnectSession : IAsyncDisposable
         var xpm = _xpmClient;
         if (xpm is null || !IsConnected)
         {
-            throw new InterconnectException(InterconnectErrors.NativeHostNotFound, "未连接小米电脑管家");
+            throw new InterconnectException(
+                InterconnectErrors.NativeHostNotFound,
+                "未连接小米电脑管家（更新检查只在管家后端可用）");
         }
 
         await xpm.InvokeAsync(
@@ -379,7 +485,9 @@ public sealed class InterconnectSession : IAsyncDisposable
         var xpm = _xpmClient;
         if (xpm is null || !IsConnected)
         {
-            throw new InterconnectException(InterconnectErrors.NativeHostNotFound, "未连接小米电脑管家");
+            throw new InterconnectException(
+                InterconnectErrors.NativeHostNotFound,
+                "未连接小米电脑管家（更新下载只在管家后端可用）");
         }
 
         await xpm.InvokeAsync(
@@ -485,6 +593,13 @@ public sealed class InterconnectSession : IAsyncDisposable
         if (xpm is not null)
         {
             await xpm.DisposeAsync().ConfigureAwait(false);
+        }
+
+        var nativeHost = _nativeHost;
+        _nativeHost = null;
+        if (nativeHost is not null)
+        {
+            await nativeHost.DisposeAsync().ConfigureAwait(false);
         }
 
         _xpmLocation = null;

@@ -210,11 +210,36 @@
     `deviceCenter.getDeviceList` 只回空缓存快照（`dataSource=cacheSnapshot`）、`devicepin.getPinnedDevices`
     回 `AccountNotReady`，与本端代码无关 —— 互联的鉴权在宿主内部，无法绕开管家账号，只能按上面的
     `request_login` 登录一次。
-- **设备互联只有一个后端：小米电脑管家（XPM）**（2026-11-16 按用户决策调整为单后端）。
+- **设备互联后端：小米电脑管家（XPM）优先，小米互联服务（HyperConnect）原生宿主回落**
+  （2026-12-07 按用户决策恢复 HC 回落；2026-11-16 曾收敛为单后端）。
+  > **2026-12-07 恢复 HyperConnect 原生后端（作为回落后端）**：只装了「小米互联服务」的机器上
+  > 没有 `MiSmartShareHost.exe`，只留 XPM 后端等于永远连不上。会话顺序改为
+  > XPM（`MiSmartShareHost.exe` + Thrift 管道）→ HC 原生宿主（`MiPcContinuity.exe` + JSON-RPC）。
+  > 恢复的是**最小集**：`Hosting/NativeHostLocator`、`Hosting/NativeHostGuard`、
+  > `Hosting/NativeInterconnectHost`、`Rpc/JsonRpcFraming`、`Rpc/JsonRpcServerHost`、
+  > `Rpc/RpcTrace`、`Transport/RpcAcceptors`、`Transport/NamedPipeTransport`；
+  > **不恢复** MiService 账号桥、随包原生运行时、`nativeHostPath` 设置项。
+  > 宿主定位：配置（无设置项，仅代码传参）→ 注册表
+  > `App Paths\MiPcContinuity.exe` → 标准目录扫描（`%ProgramFiles%\MI\HyperConnect\<版本>`，
+  > 取版本号最大的一个）。本机实测两条 App Paths 都指向
+  > `C:\Program Files\MI\HyperConnect\2.0.5.610\resources\native-interconnect\win32\MiPcContinuity.exe`。
+  > 管道名固定 `\\.\pipe\miclaw-interconnect-generic-<md5(用户名)>`：2.0.5.610 实测宿主**不认**
+  > `--socket` / `MICLAW_INTERCONNECT_sock`，只会去连这条（2026-11-04 在 2.0.3.566 上记的
+  > 「传裸管道名/`--pipe` 不握手」是旧行为，参数照传只为兼容旧版本）。
+  > 本端作 JSON-RPC **服务端**，等 `system.handshake`（clientName `continuity-runtime`）后反向调用
+  > `interconnect.*`。2026-12-07 实机验证：宿主 1.0.0.100、协议 1.0.0、自报可用方法 31 个，
+  > 账号已登录时 `listDevices` 正常回包（`getFileTransferStatus` / `getFeatureSettings` /
+  > `getSharedDesktopStatus` 均按契约形状返回）。
+  > **单实例冲突只按进程名判定**（`hyperConnect.exe` 在跑，或另有 `MiPcContinuity.exe`），
+  > 不看路径 —— 本端宿主本来就在 `\HyperConnect\` 目录下，按路径判定会把所有宿主都当成官方客户端的。
+  > 官方客户端在跑时宿主拉不起来，界面文案要求用户「退出官方客户端后再连接」。
+  > 防火墙入向放行的程序清单同步加上 `MiPcContinuity.exe`（HC 宿主目录里只有它和 `MiScreenShare.exe`）。
+
   > **2026-11-16 移除 HyperConnect 原生后端**：`MiPcContinuity.exe` 宿主、随包 `runtime/native-interconnect`、
   > HC JSON-RPC 服务端 / 帧编解码 / 命名管道传输、MiService 账号桥、入站防火墙放行与 HC 专属设置页
   > 已整栈删除；共享的 `interconnect.*` 方法契约与 `InterconnectClient` 保留（XPM 仍按这套方法名映射）。
   > 找不到小米电脑管家时不再回落任何其它宿主，会话保持未连接并显示原因。`docs/hyperconnect/` 仅作历史资料保留。
+  > （2026-12-07 起改为回落到 HC 原生宿主，见上一条。）
   - XPM 后端：**直接连小米电脑管家 SmartShare 宿主的 Thrift 管道，不经 `xpmcli.exe` 子进程**
     （2026-11-16 按用户决策调整）。宿主是随管家安装的
     `C:\Program Files\MI\XiaomiPCManager\<版本>\MiSmartShare\MiSmartShareHost.exe`，
@@ -249,7 +274,8 @@
     `ThriftBinary`）。注册失败时保留 `XpmEventPoller` 轮询兜底；两条路径都翻译成 HC 事件名。
   - 接收确认用 `taskArrived` 里的 `{taskId,deviceId,fileCount,nounce,channel}` 调 `receiveTask`，
     拒绝走 `rejectTask`；这些参数由 `XpmInterconnectCaller` 从事件 / 状态快照缓存。
-  - 不要再引入第二个原生宿主；接收文件由小米电脑管家自己处理，不需要在本机做入站防火墙放行。
+  - XPM 后端不要再引入第二个原生宿主；接收文件由小米电脑管家自己处理，不需要在本机做入站防火墙放行
+    （HC 回落后端才需要——它的接收端口在 `MiPcContinuity.exe` 里，按程序放行见 §1「防火墙入向放行」）。
 
 ## 4. 构建与测试
 

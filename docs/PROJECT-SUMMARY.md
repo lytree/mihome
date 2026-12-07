@@ -161,9 +161,11 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 | ⑦ | 原生互联栈 | DLL 直连 | micont_service → micont_rtm → micontinuity_sdk → MiDropTransfer/libmirror/PPCS_API/Lyra（私有协议，经原生宿主复用，不重写） |
 | ⑧ | URL 深链 | `miclaw://` / `hyperConnect://` | 单向入站；transfer/super-xiaoai/focus-window/notification-action/session 路由表 |
 
-重写后**实际在用**的只有小米电脑管家的 SmartShare Thrift 管道（`MiSmartShareHost.exe`，
-`InvokeJson` + 回调 / 轮询事件）；HyperConnect 的 interconnect JSON-RPC 服务端与 MiService 账号桥
-已于 2026-11-16 整栈移除。不提供进程内 Mock（找不到小米电脑管家时保持未连接）。
+重写后**实际在用**的是两条链路：小米电脑管家的 SmartShare Thrift 管道（`MiSmartShareHost.exe`，
+`InvokeJson` + 回调 / 轮询事件）优先；没装管家时回落 HyperConnect 原生宿主的 interconnect JSON-RPC
+（`MiPcContinuity.exe`，`system.handshake` + 命名管道帧编解码，2026-12-07 恢复）。
+MiService 账号桥与随包原生运行时已于 2026-11-16 移除，不再恢复。
+不提供进程内 Mock（两个宿主都找不到时保持未连接）。
 
 ---
 
@@ -183,7 +185,8 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 | 依赖 | 角色 | 探测/回落 |
 | --- | --- | --- |
-| `MiSmartShareHost.exe`（小米电脑管家） | 互联宿主：Thrift 管道 `xpm2_mi_smart_share_host_thrift_v1`，方法 `InvokeJson` | 按管家安装目录定位；未安装时保持未连接 |
+| `MiSmartShareHost.exe`（小米电脑管家） | 互联宿主：Thrift 管道 `xpm2_mi_smart_share_host_thrift_v1`，方法 `InvokeJson` | 按管家安装目录定位；未安装时回落下一行 |
+| `MiPcContinuity.exe`（小米互联服务） | 互联宿主：JSON-RPC over `miclaw-interconnect-generic-<md5>`，`system.handshake` + `interconnect.*` | 配置 → `App Paths` → `%ProgramFiles%\MI\HyperConnect\<版本>` 扫描；都找不到时保持未连接 |
 
 ### 6.3 运行时与构建依赖
 
@@ -208,8 +211,8 @@ Interconnect 协议与宿主 / FileTransferCodec / InterconnectClient / Clipboar
 
 ### 6.5 发布产物中的互联资产
 
-发布包只带托管程序集，**不含任何原生宿主或 sidecar**：互联只依赖本机安装的小米互联服务（HyperConnect）；
-找不到原生宿主时界面保持未连接并显示原因（不回退进程内 Mock）。
+发布包只带托管程序集，**不含任何原生宿主或 sidecar**：互联只依赖本机安装的小米电脑管家或小米互联服务（HyperConnect）；
+两个宿主都找不到时界面保持未连接并显示原因（不回退进程内 Mock）。
 
 ---
 
