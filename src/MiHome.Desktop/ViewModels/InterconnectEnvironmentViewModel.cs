@@ -597,56 +597,14 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         }
 
         var label = environment.Backend == InterconnectBackend.Xpm ? "小米电脑管家账号" : "小米账号";
-        var pcAccount = await TryGetPcAccountAsync().ConfigureAwait(true);
-        if (pcAccount is not null)
+        var (account, available) = await AppServices.Interconnect.ReadAccountAsync();
+        CanLoginPcAccount = available && account?.IsLoggedIn == false;
+        XpmAccountText = account switch
         {
-            XpmAccountText = pcAccount.IsLoggedIn
-                ? DescribePcAccount(pcAccount, label)
-                : $"{label}：未登录（互联只对同一账号的设备可用）";
-            return;
-        }
-
-        AccountStatus? status;
-        try
-        {
-            status = await AppServices.Interconnect.GetAccountStatusAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException
-            or OperationCanceledException or InvalidOperationException)
-        {
-            XpmAccountText = $"{label}：读取失败（{ex.Message}）";
-            return;
-        }
-
-        if (status is null)
-        {
-            XpmAccountText = $"{label}：未连接互联服务，无法读取";
-            return;
-        }
-
-        if (!status.LoggedIn)
-        {
-            XpmAccountText = $"{label}：未登录（互联只对同一账号的设备可用）";
-            return;
-        }
-
-        XpmAccountText = status.UserId.Length == 0
-            ? $"{label}：已登录（宿主没有返回账号 ID）"
-            : $"{label}：已登录（ID {status.UserId}）";
-    }
-
-    /// <summary>取管家自己的账号信息（<c>get_login_info</c>）；管道不通时返回 <c>null</c>，由调用方降级。</summary>
-    private static async Task<PcAccountInfo?> TryGetPcAccountAsync()
-    {
-        try
-        {
-            return await AppServices.Interconnect.GetPcAccountAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // 管家主机没跑 / 管道被拒：不是错误，走降级链路
-            return null;
-        }
+            null => $"{label}：暂时无法读取，请刷新",
+            { IsLoggedIn: true } => DescribePcAccount(account, label),
+            _ => $"{label}：未登录（互联只对同一账号的设备可用）",
+        };
     }
 
     /// <summary>已登录时的一行文案：昵称（ID）。</summary>

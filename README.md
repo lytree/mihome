@@ -45,7 +45,7 @@ MiHome.sln
 │  ├─ Data/               领域数据表（嵌入资源）
 │  └─ Json/               JSON 助手
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
-├─ src/MiHome.Interconnect 互联 RPC 契约层：Thrift 编解码、命名管道传输、文件互传编解码、设备/传输/共享桌面模型（零依赖、跨平台，只对接小米电脑管家）
+├─ src/MiHome.Interconnect 互联 RPC 契约层：Thrift 编解码、命名管道传输、文件互传编解码、设备/传输/共享桌面模型（零依赖、跨平台，小米电脑管家优先，HyperConnect 原生宿主回落）
 ├─ src/MiHome.Desktop     桌面端：WPF 单窗口承载设备互联（不进 sln，Windows 专用，见 1.4 / 1.5）
 ├─ tests/MiHome.Tests     xUnit 测试
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线

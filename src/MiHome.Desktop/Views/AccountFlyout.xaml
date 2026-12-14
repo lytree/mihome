@@ -196,7 +196,7 @@
                            HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
               <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="未登录" FontSize="13"
+                <TextBlock x:Name="SignedOutTitle" Text="读取中…" FontSize="13"
                            Foreground="{DynamicResource TextPrimaryBrush}" />
                 <TextBlock x:Name="LoginHint" Text="点击登录小米账号" FontSize="11" Margin="0,3,0,0"
                            Foreground="{DynamicResource TextSecondaryBrush}" />

@@ -338,6 +338,9 @@ public sealed class PlatformStatus
 /// <summary><c>interconnect.accountStatus</c>。</summary>
 public sealed class AccountStatus
 {
+    /// <summary>空回包或无效字段不能作为已退出登录的依据。</summary>
+    public bool HasLoginState { get; init; }
+
     public bool LoggedIn { get; init; }
 
     public string Source { get; init; } = string.Empty;
@@ -358,6 +361,9 @@ public sealed class AccountStatus
         ? new AccountStatus()
         : new AccountStatus
         {
+            HasLoginState = obj["loggedIn"] is JsonValue state
+                && (state.TryGetValue<bool>(out _) || state.TryGetValue<int>(out _)
+                    || state.TryGetValue<string>(out var text) && text is "1" or "0" or "true" or "false" or "TRUE" or "FALSE"),
             LoggedIn = JsonHelpers.Bool(obj["loggedIn"]),
             Source = JsonHelpers.String(obj["source"]) ?? string.Empty,
             TokenAvailable = JsonHelpers.Bool(obj["tokenAvailable"]),

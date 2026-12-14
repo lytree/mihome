@@ -94,6 +94,61 @@ public sealed class XpmAccountStatusTests
         Assert.Equal(1, fake.Calls.Count(call => call == "smartshare.devicepin.getPinnedDevices"));
     }
 
+    [Theory]
+    [InlineData("null", false)]
+    [InlineData("{}", false)]
+    [InlineData("{\"loggedIn\":null}", false)]
+    [InlineData("{\"loggedIn\":false}", true)]
+    [InlineData("{\"loggedIn\":true}", true)]
+    public void AccountStatus_DistinguishesUnavailableFromSignedOut(string payload, bool known)
+        => Assert.Equal(known, AccountStatus.FromJson(JsonNode.Parse(payload)).HasLoginState);
+
+    [Fact]
+    public async Task EmptyTransferList_SkipsProgressQuery()
+    {
+        var fake = new FakeXpmClient(new()
+        {
+            ["smartshare.midrop.task.status.get"] = () => JsonNode.Parse("""{"statuses":[]}"""),
+        });
+        await new XpmInterconnectCaller(fake).CallAsync(
+            InterconnectMethods.GetFileTransferStatus, null, null, CancellationToken.None);
+        Assert.Single(fake.Calls);
+    }
+
+    [Fact]
+    public async Task Ping_ProbesHostEvenWithNoDevices()
+    {
+        var fake = new FakeXpmClient(new()
+        {
+            ["smartshare.deviceCenter.getDeviceList"] = () => JsonNode.Parse("""{"devices":[]}"""),
+        });
+        var result = await new XpmInterconnectCaller(fake).CallAsync(
+            InterconnectMethods.Ping, new JsonObject { ["clientTs"] = 42 }, null, CancellationToken.None);
+        Assert.Equal("smartshare.deviceCenter.getDeviceList", Assert.Single(fake.Calls));
+        Assert.Equal(42, result!["clientTs"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Ping_PropagatesHostFailure()
+    {
+        var fake = new FakeXpmClient(new()
+        {
+            ["smartshare.deviceCenter.getDeviceList"] = () => throw new IOException(),
+        });
+        await Assert.ThrowsAsync<IOException>(() => new XpmInterconnectCaller(fake)
+            .CallAsync(InterconnectMethods.Ping, null, null, CancellationToken.None));
+    }
+
+    [Fact]
+    public void TaskHistory_BoundsRetainedDirections()
+    {
+        var caller = new XpmInterconnectCaller(new FakeXpmClient(new()));
+        for (var i = 0; i <= 4096; i++)
+            caller.RememberEvent(new JsonObject { ["taskId"] = $"task{i}", ["type"] = 1 });
+        Assert.Null(caller.DirectionOf("task0"));
+        Assert.Equal("receive", caller.DirectionOf("task4096"));
+    }
+
     private static async Task<AccountStatus> GetAccountStatusAsync(IXpmSmartShareClient fake)
     {
         var caller = new XpmInterconnectCaller(fake);

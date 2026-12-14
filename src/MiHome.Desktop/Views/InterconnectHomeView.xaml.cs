@@ -29,8 +29,10 @@ public sealed partial class InterconnectHomeView : UserControl
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-
-        _ = ViewModel.RefreshAsync();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsLoaded && IsVisible) _ = SyncAccountHeaderAsync();
+        };
     }
 
     /// <summary>首页 ViewModel（设备面板与四项能力共用）。</summary>
@@ -95,23 +97,28 @@ public sealed partial class InterconnectHomeView : UserControl
             ? Visibility.Collapsed
             : Visibility.Visible;
 
-    /// <summary>
-    /// 账号头：取小米电脑管家账号（<c>get_login_info</c>），宿主未运行时显示未登录。
-    /// 桌面端不再有米家扫码登录，账号身份统一到电脑管家的那个小米账号。
-    /// </summary>
+    private int _accountVersion;
+    private bool _canLogin;
+
     private async Task SyncAccountHeaderAsync()
     {
-        var account = await AppServices.Interconnect.GetPcAccountAsync();
+        if (!IsVisible) return;
+        var version = ++_accountVersion;
+        var (account, available) = await AppServices.Interconnect.ReadAccountAsync();
+        if (version != _accountVersion || !IsVisible) return;
+
         var loggedIn = account?.IsLoggedIn == true;
+        _canLogin = available && !loggedIn;
         var nickName = loggedIn ? account!.NickName : null;
-
-        NicknameText.Text = !loggedIn
-            ? "未登录"
-            : string.IsNullOrWhiteSpace(nickName) ? "已登录" : nickName!;
-        AccountSubtitle.Text = loggedIn ? "小米电脑管家账号已登录" : "登录后可以连接手机 / 平板";
-        AvatarInitial.Text = !loggedIn || string.IsNullOrWhiteSpace(nickName) ? "米" : nickName![..1];
-        AccountEditButton.ToolTip = loggedIn ? "打开运行环境" : "登录小米账号";
-
+        NicknameText.Text = account is null ? "账号状态未知" : !loggedIn ? "未登录"
+            : string.IsNullOrWhiteSpace(nickName) ? "小米账号" : nickName;
+        AccountSubtitle.Text = account is null ? "打开运行环境检查连接"
+            : loggedIn ? $"已登录 · {AppServices.Interconnect.BackendDisplayName}"
+            : _canLogin ? "登录后连接手机或平板" : "请在官方客户端登录";
+        AvatarInitial.Text = string.IsNullOrWhiteSpace(nickName) ? "米"
+            : System.Globalization.StringInfo.GetNextTextElement(nickName);
+        AccountEditButton.ToolTip = _canLogin ? "登录小米账号" : "打开运行环境";
+        AccountEditButton.Content = _canLogin ? "登录" : "查看";
         AvatarBrush.ImageSource = null;
         AvatarInitial.Visibility = Visibility.Visible;
 
@@ -129,7 +136,7 @@ public sealed partial class InterconnectHomeView : UserControl
             image.UriSource = new Uri(account.AvatarUrl!, UriKind.Absolute);
             image.EndInit();
             AvatarBrush.ImageSource = image;
-            AvatarInitial.Visibility = Visibility.Collapsed;
+            // 头像覆盖首字，下载失败时仍保留底板。
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or UriFormatException)
         {
@@ -145,21 +152,34 @@ public sealed partial class InterconnectHomeView : UserControl
 
     private async void OnAccountEditClick(object sender, RoutedEventArgs e)
     {
-        if (await AppServices.Interconnect.GetPcAccountAsync() is { IsLoggedIn: true })
+        if (!_canLogin)
         {
             InterconnectHost.Open("environment");
             return;
         }
 
-        AccountSubtitle.Text = "请在官方登录窗里完成登录…";
-        if (await AppServices.Interconnect.RequestPcLoginAsync() is not { IsLoggedIn: true })
+        AccountEditButton.IsEnabled = false;
+        try
         {
-            AccountSubtitle.Text = "登录未完成，可以稍后再试";
-            return;
-        }
+            AccountSubtitle.Text = "请在官方窗口完成登录…";
+            if (await AppServices.Interconnect.RequestPcLoginAsync() is not { IsLoggedIn: true })
+            {
+                AccountSubtitle.Text = "登录未完成，请重试";
+                return;
+            }
 
-        await SyncAccountHeaderAsync();
-        _ = ViewModel.RefreshAsync();
+            await SyncAccountHeaderAsync();
+            await AppServices.Interconnect.RefreshDevicesAsync();
+        }
+        catch (Exception ex) when (ex is MiHome.Interconnect.InterconnectException or IOException
+            or TimeoutException or OperationCanceledException or InvalidOperationException)
+        {
+            AccountSubtitle.Text = "刷新失败，请检查运行环境";
+        }
+        finally
+        {
+            AccountEditButton.IsEnabled = true;
+        }
     }
 
     private void OnFunctionClick(object sender, RoutedEventArgs e)

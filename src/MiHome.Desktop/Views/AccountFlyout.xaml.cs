@@ -50,18 +50,20 @@ public partial class AccountFlyout : UserControl
 
         if (loggedIn)
         {
+            LogoutButton.IsEnabled = hostAvailable;
             LogoutConfirm.Visibility = Visibility.Collapsed;
             NameText.Text = hasNick ? nickName! : "已登录";
             SubText.Text = "已登录";
             UidText.Text = string.IsNullOrWhiteSpace(userId) ? "—" : userId!;
             CopyButton.IsEnabled = !string.IsNullOrWhiteSpace(userId);
             StateText.Text = "已登录";
-            AvatarInitial.Text = hasNick ? nickName![..1] : "米";
+            AvatarInitial.Text = hasNick ? System.Globalization.StringInfo.GetNextTextElement(nickName!) : "米";
         }
         else
         {
             LoginButton.IsEnabled = hostAvailable && !_busy;
-            LoginHint.Text = hostAvailable ? "点击登录小米账号" : "小米电脑管家未运行，账号服务不可用";
+            SignedOutTitle.Text = account is null ? "账号状态未知" : "未登录";
+            LoginHint.Text = hostAvailable ? "点击登录小米账号" : "请在运行环境中检查账号服务";
             AvatarInitial.Text = "米";
         }
 

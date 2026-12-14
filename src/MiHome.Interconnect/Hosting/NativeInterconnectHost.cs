@@ -58,10 +58,14 @@ public sealed class NativeInterconnectHost : IInterconnectCaller, IAsyncDisposab
         };
         _server = new JsonRpcServerHost(acceptor ?? new NamedPipeAcceptor(PipeName), serverOptions);
         _server.Notification += (topic, payload) => Notification?.Invoke(topic, payload);
-        _server.ClientConnected += info => ClientConnected?.Invoke(info);
+        _server.ClientConnected += info =>
+        {
+            if (info.ClientId == InterconnectProtocol.DefaultClientId) Session = info;
+            ClientConnected?.Invoke(info);
+        };
         _server.ClientDisconnected += info =>
         {
-            if (Session is { } current && current.ClientId == info.ClientId)
+            if (Session == info)
             {
                 Session = null;
             }

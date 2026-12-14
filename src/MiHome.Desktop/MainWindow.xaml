@@ -49,7 +49,7 @@
                   </Ellipse.Fill>
                 </Ellipse>
               </Grid>
-              <TextBlock x:Name="AccountName" Text="未登录" FontSize="12"
+              <TextBlock x:Name="AccountName" Text="读取中…" FontSize="12"
                          MaxWidth="128" TextTrimming="CharacterEllipsis"
                          Foreground="{DynamicResource TitleBarTextBrush}"
                          VerticalAlignment="Center" />

@@ -477,71 +477,27 @@ public sealed partial class MainWindow : Window
         _refreshingAccount = true;
         try
         {
-            PcAccountInfo? account = null;
-            try
-            {
-                account = await AppServices.Interconnect.GetPcAccountAsync();
-            }
-            catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException)
-            {
-                AppLog.Warn($"读取账号信息失败：{ex.Message}");
-            }
-
+            var (account, available) = await AppServices.Interconnect.ReadAccountAsync();
+            _accountServiceAvailable = available;
             var loggedIn = account?.IsLoggedIn == true;
             var uid = account?.UserId;
-
-            // get_login_info 走 XiaomiHost 的业务管道，宿主没起来时拿不到昵称 / 头像；
-            // 这时退回互联宿主的 interconnect.getAccountStatus（只有登录态与 uid）
-            if (!loggedIn && AppServices.Interconnect.IsConnected)
-            {
-                try
-                {
-                    if (await AppServices.Interconnect.GetAccountStatusAsync() is { LoggedIn: true } status)
-                    {
-                        loggedIn = true;
-                        uid ??= status.UserId;
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException)
-                {
-                    AppLog.Warn($"读取互联账号态失败：{ex.Message}");
-                }
-            }
-
-            // 业务管道偶发回空（同一次启动里第一次成功、第二次失败）：留着上一次读到的昵称 / 头像，
-            // 只有明确登出才清缓存，避免头像和昵称在界面上闪回「未登录」
-            if (loggedIn)
-            {
-                if (account is { IsLoggedIn: true })
-                {
-                    _cachedAccount = account;
-                }
-            }
-            else
-            {
-                _cachedAccount = null;
-            }
-
+            if (!loggedIn || !string.IsNullOrWhiteSpace(account?.NickName)
+                || string.IsNullOrWhiteSpace(uid) || uid != _cachedAccount?.UserId)
+                _cachedAccount = account;
             var known = _cachedAccount;
             var nickName = known?.NickName;
             var hasNick = !string.IsNullOrWhiteSpace(nickName);
 
-            AccountName.Text = !loggedIn ? "未登录" : hasNick ? nickName! : "已登录";
-            AccountInitial.Text = loggedIn && hasNick ? nickName![..1] : "米";
-            AccountButton.ToolTip = !loggedIn
+            AccountName.Text = account is null ? "状态未知" : !loggedIn ? "未登录" : hasNick ? nickName! : "已登录";
+            AccountInitial.Text = loggedIn && hasNick ? System.Globalization.StringInfo.GetNextTextElement(nickName!) : "米";
+            AccountButton.ToolTip = !loggedIn && !available ? "查看账号状态" : !loggedIn
                 ? "登录小米账号"
                 : string.IsNullOrWhiteSpace(uid) ? "小米账号已登录" : $"小米账号：{uid}";
 
-            // 业务管道回过一次就认为账号服务可用：未登录时 get_login_info 也会给正常回包
-            // （IsLoggedIn=false），只有连不上才拿到 null，用它区分「没登录」和「服务不可用」
-            if (account is not null)
-            {
-                _accountServiceAvailable = true;
-            }
 
             AccountFlyout.Apply(_cachedAccount, loggedIn, uid, _accountServiceAvailable);
 
-            var summary = !loggedIn ? "未登录" : hasNick ? $"{nickName}（{uid}）" : $"已登录（{uid}）";
+            var summary = account is null ? "暂不可用" : loggedIn ? "已登录" : "未登录";
             if (summary != _lastAccountSummary)
             {
                 _lastAccountSummary = summary;

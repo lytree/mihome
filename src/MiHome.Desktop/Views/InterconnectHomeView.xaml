@@ -167,20 +167,18 @@
         </Grid>
 
         <StackPanel Grid.Column="1" Margin="12,0,4,0" VerticalAlignment="Center">
-          <TextBlock x:Name="NicknameText" Text="未登录" FontSize="16"
+          <TextBlock x:Name="NicknameText" Text="小米账号" FontSize="16"
                      FontFamily="{StaticResource MiSansMedium}"
                      Foreground="{DynamicResource ControlCenterHomePrimaryTextBrush}"
                      TextTrimming="CharacterEllipsis" />
-          <TextBlock x:Name="AccountSubtitle" Text="登录后可以连接手机 / 平板" Margin="0,2,0,0" FontSize="12"
+          <TextBlock x:Name="AccountSubtitle" Text="正在读取账号状态…" Margin="0,2,0,0" FontSize="12"
                      Foreground="{DynamicResource ControlCenterHomeSecondaryTextBrush}"
                      TextTrimming="CharacterEllipsis" />
         </StackPanel>
 
-        <Button x:Name="AccountEditButton" Grid.Column="2" Width="40" Height="40"
-                Style="{StaticResource IconButtonStyle}"
-                VerticalAlignment="Center" ToolTip="登录小米账号" Click="OnAccountEditClick">
-          <controls:SvgIcon Icon="btnicon/Equipment-Edit" Width="20" Height="20" />
-        </Button>
+        <Button x:Name="AccountEditButton" Grid.Column="2" MinWidth="58" Height="32"
+                Padding="10,0" Content="查看" VerticalAlignment="Center"
+                ToolTip="打开运行环境" Click="OnAccountEditClick" />
       </Grid>
 
       <!-- ============================================================ 设备面板卡 -->

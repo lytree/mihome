@@ -21,8 +21,8 @@ public sealed class XpmEventPoller(
     private readonly TimeSpan _transferInterval = transferInterval ?? TimeSpan.FromSeconds(1);
 
     private CancellationTokenSource? _cts;
-    private string? _lastDeviceSignature;
-    private readonly Dictionary<string, string> _lastTransferState = new(StringComparer.Ordinal);
+    private JsonNode? _lastDevices;
+    private Dictionary<string, JsonNode> _lastTransferState = new(StringComparer.Ordinal);
 
     /// <summary>请求下一轮立即拉一次设备列表（连接类事件到达时用，不必等 5 秒的固定周期）。</summary>
     private int _devicePollRequested = 1;
@@ -67,8 +67,8 @@ public sealed class XpmEventPoller(
             {
                 if (DateTimeOffset.UtcNow >= nextTransfer)
                 {
-                    nextTransfer = DateTimeOffset.UtcNow + _transferInterval;
-                    await PollTransfersAsync(cancellationToken).ConfigureAwait(false);
+                    var active = await PollTransfersAsync(cancellationToken).ConfigureAwait(false);
+                    nextTransfer = DateTimeOffset.UtcNow + (active ? TimeSpan.FromSeconds(1) : _transferInterval);
                 }
 
                 var requested = Interlocked.Exchange(ref _devicePollRequested, 0) == 1;
@@ -97,24 +97,25 @@ public sealed class XpmEventPoller(
     private async Task PollDevicesAsync(CancellationToken cancellationToken)
     {
         var devices = await _listDevices(cancellationToken).ConfigureAwait(false);
-        var signature = devices?.ToJsonString() ?? "null";
-        if (signature == _lastDeviceSignature)
+        if (JsonNode.DeepEquals(devices, _lastDevices))
         {
             return;
         }
 
-        _lastDeviceSignature = signature;
+        _lastDevices = devices?.DeepClone();
         Notification?.Invoke("interconnect.deviceListChanged", devices);
     }
 
-    private async Task PollTransfersAsync(CancellationToken cancellationToken)
+    private async Task<bool> PollTransfersAsync(CancellationToken cancellationToken)
     {
         var statuses = await _fileTransferStatus(cancellationToken).ConfigureAwait(false);
         if (statuses?["transfers"] is not JsonArray transfers)
         {
-            return;
+            return false;
         }
 
+        var active = false;
+        var current = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         foreach (var item in transfers)
         {
             var taskId = item?["taskId"]?.GetValue<string>();
@@ -123,14 +124,17 @@ public sealed class XpmEventPoller(
                 continue;
             }
 
-            var state = item!.ToJsonString();
-            if (_lastTransferState.TryGetValue(taskId, out var previous) && previous == state)
+            active |= item!["status"]?.GetValue<string>() is "waiting" or "connecting" or "running";
+            if (current.Count < 4096) current[taskId] = item;
+            if (_lastTransferState.TryGetValue(taskId, out var previous) && JsonNode.DeepEquals(previous, item))
             {
                 continue;
             }
 
-            _lastTransferState[taskId] = state;
             Notification?.Invoke("interconnect.transferProgress", item.DeepClone());
         }
+
+        _lastTransferState = current;
+        return active;
     }
 }
