@@ -63,6 +63,8 @@ public sealed class JsonRpcServerHost : IInterconnectCaller, IAsyncDisposable
     public IReadOnlyList<JsonRpcSessionInfo> Sessions =>
         _sessions.Values.Where(s => s.IsHandshaken).Select(s => s.ToInfo()).ToArray();
 
+    internal int PendingRequestCount => _sessions.Values.Sum(session => session.PendingRequestCount);
+
     public void Handle(string method, Func<JsonObject?, Task<JsonNode?>> handler)
     {
         _handlers[method] = handler;
@@ -123,39 +125,46 @@ public sealed class JsonRpcServerHost : IInterconnectCaller, IAsyncDisposable
         var pending = session.BeginRequest(id);
         try
         {
-            await session.WriteAsync(
-                JsonRpcFraming.EncodeRequest(id, method, parameters),
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await session.WriteAsync(
+                    JsonRpcFraming.EncodeRequest(id, method, parameters),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw new InterconnectException(
+                    InterconnectErrors.NativeRpcDisconnected,
+                    $"写入原生宿主失败：{ex.Message}");
+            }
+
+            var timeout = timeoutMs is > 0 ? timeoutMs.Value : InterconnectMethods.TimeoutFor(method);
+            JsonRpcMessage message;
+            try
+            {
+                message = await pending.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                throw new InterconnectException(
+                    InterconnectErrors.NativeRpcTimeout,
+                    $"调用 {method} 超时（{timeout}ms）");
+            }
+
+            if (message.Error is not null)
+            {
+                throw MapError(message.Error);
+            }
+
+            return message.Result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        finally
         {
+            // 正常响应已由接收循环移除；写入失败、外部取消、超时和错误映射也必须兜底，
+            // 否则无响应的请求会一直被会话的 _pending 字典和 TCS 持有。
             session.CancelRequest(id);
-            throw new InterconnectException(
-                InterconnectErrors.NativeRpcDisconnected,
-                $"写入原生宿主失败：{ex.Message}");
         }
-
-        var timeout = timeoutMs is > 0 ? timeoutMs.Value : InterconnectMethods.TimeoutFor(method);
-        JsonRpcMessage message;
-        try
-        {
-            message = await pending.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            session.CancelRequest(id);
-            throw new InterconnectException(
-                InterconnectErrors.NativeRpcTimeout,
-                $"调用 {method} 超时（{timeout}ms）");
-        }
-
-        if (message.Error is not null)
-        {
-            throw MapError(message.Error);
-        }
-
-        return message.Result;
     }
 
     /// <summary>向所有已握手会话广播事件。</summary>
@@ -334,6 +343,8 @@ public sealed class JsonRpcServerHost : IInterconnectCaller, IAsyncDisposable
         public DateTimeOffset ConnectedAt { get; }
 
         public bool IsHandshaken { get; private set; }
+
+        public int PendingRequestCount => _pending.Count;
 
         public JsonRpcSessionInfo ToInfo()
             => new(ClientId ?? string.Empty, ClientVersion, ProtocolVersion, ConnectedAt);

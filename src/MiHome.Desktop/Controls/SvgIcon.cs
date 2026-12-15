@@ -15,7 +15,7 @@ namespace MiHome.Desktop.Controls;
 /// </remarks>
 public sealed class SvgIcon : SvgViewbox
 {
-    private static readonly List<WeakReference<SvgIcon>> Tracked = [];
+    private static readonly WeakReferenceRegistry<SvgIcon> Tracked = new();
     private static bool _hooked;
 
     public static readonly DependencyProperty IconProperty = DependencyProperty.Register(
@@ -76,7 +76,7 @@ public sealed class SvgIcon : SvgViewbox
     {
         lock (Tracked)
         {
-            Tracked.Add(new WeakReference<SvgIcon>(this));
+            Tracked.Add(this);
             if (_hooked)
             {
                 return;
@@ -90,16 +90,7 @@ public sealed class SvgIcon : SvgViewbox
             List<SvgIcon> alive;
             lock (Tracked)
             {
-                alive = new List<SvgIcon>(Tracked.Count);
-                foreach (var reference in Tracked)
-                {
-                    if (reference.TryGetTarget(out var icon))
-                    {
-                        alive.Add(icon);
-                    }
-                }
-
-                Tracked.RemoveAll(reference => !reference.TryGetTarget(out _));
+                alive = Tracked.CollectAliveAndPrune();
             }
 
             foreach (var icon in alive)

@@ -91,6 +91,40 @@ public sealed class InterconnectHostTests
     }
 
     [Fact]
+    public async Task ReverseCall_CancellationOrTimeout_RemovesPendingRequest()
+    {
+        var (serverStream, clientStream) = InMemoryDuplexStream.CreatePair();
+        var acceptor = new InMemoryAcceptor();
+        acceptor.Push(serverStream);
+        await using var host = new JsonRpcServerHost(acceptor);
+        await host.StartAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await HandshakeAsync(clientStream, cts.Token);
+
+        using var canceledCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+        var canceledCall = host.CallAsync("interconnect.ping", new JsonObject(), 60_000, canceledCts.Token);
+        var canceledRequest = JsonRpcFraming.Decode(
+            (await JsonRpcFraming.ReadFrameAsync(clientStream, cts.Token))!);
+        Assert.Equal(1, host.PendingRequestCount);
+
+        await canceledCts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceledCall);
+        Assert.Equal(0, host.PendingRequestCount);
+
+        // 取消后才到达的响应必须被忽略，不能重新占住请求字典。
+        await JsonRpcFraming.WriteFrameAsync(
+            clientStream,
+            JsonRpcFraming.EncodeResult(canceledRequest.Id!, new JsonObject { ["late"] = true }),
+            cts.Token);
+
+        var timedOutCall = host.CallAsync("interconnect.ping", new JsonObject(), 30, cts.Token);
+        _ = JsonRpcFraming.Decode((await JsonRpcFraming.ReadFrameAsync(clientStream, cts.Token))!);
+        var timeout = await Assert.ThrowsAsync<InterconnectException>(() => timedOutCall);
+        Assert.Equal(InterconnectErrors.NativeRpcTimeout, timeout.Code);
+        Assert.Equal(0, host.PendingRequestCount);
+    }
+
+    [Fact]
     public async Task ReverseCall_MapsMethodNotFoundAndBusinessErrorCodes()
     {
         var (serverStream, clientStream) = InMemoryDuplexStream.CreatePair();

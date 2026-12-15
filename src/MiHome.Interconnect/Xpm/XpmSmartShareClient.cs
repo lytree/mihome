@@ -247,15 +247,32 @@ public sealed class XpmSmartShareClient(string hostPath, Action<string>? log = n
                 return;
             }
 
-            // 只是排空缓冲，避免宿主写满管道后阻塞。
-            _ = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
+            // 流式排空但不保留内容：ReadToEndAsync 会把宿主整个运行期的输出累积成一个字符串。
+            _ = DrainOutputAsync(process.StandardOutput);
+            _ = DrainOutputAsync(process.StandardError);
             log?.Invoke($"XPM：拉起 MiSmartShareHost（{_hostPath}）pid={process.Id}");
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException
             or System.ComponentModel.Win32Exception)
         {
             log?.Invoke($"XPM：拉起 MiSmartShareHost 失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>用固定缓冲区读完并丢弃宿主输出，仅用于防止子进程管道缓冲区写满。</summary>
+    internal static async Task DrainOutputAsync(TextReader reader)
+    {
+        var buffer = new char[4096];
+        try
+        {
+            while (await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false) > 0)
+            {
+                // 不拼接、不记录，连超长单行日志也不会转化为持续增长的字符串。
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // 宿主退出 / 输出管道关闭时结束排空即可。
         }
     }
 
