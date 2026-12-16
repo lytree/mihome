@@ -8,7 +8,7 @@
 ### 变更
 
 - **撤销 AwAUI，界面栈回退 WPF**：`src/MiHome.Desktop` 整体恢复为 2026-11-18 的 WPF 实现（`net10.0-windows10.0.19041.0` + `UseWPF`，XAML / `Themes/*.xaml` / `WindowChrome`），移除 `.awaui` 标记、`Styles/app.css` 与自绘窗口；运行时摊包恢复携带 `Microsoft.WindowsDesktop.App`。功能口径不变（互传、妙享桌面、设备互联、剪贴板、运行环境页），HyperConnect 更新卡片的改名保留。
-- **系统 Toast 改为惰性加载**：全部 WinRT 引用（`Windows.UI.Notifications` / `Windows.Data.Xml.Dom`）集中到新文件 `Services/ToastChannel.cs`，启动路径只注册开始菜单快捷方式、不再读 `ToastNotifier.Setting`；`Microsoft.Windows.SDK.NET.dll`（约 25 MB）与 `WinRT.Runtime.dll` 改为「第一次真正弹通知或进设置页读状态」时才加载。实测启动工作集从 179.6 MB 降到 163.7 MB。
+- **系统 Toast 改走纯 COM（CsWin32）**：Win32 入口（`RoGetActivationFactory` / `WindowsCreateString` 等）由 `Microsoft.Windows.CsWin32` 源生成（`allowMarshaling: false` 拿裸指针），WinRT 对象按 vtable 槽位直调，全部隔离在 `Services/ToastChannel.cs`；目标框架降为 `net10.0-windows`（不带 SDK 版本），产物**不再携带** `Microsoft.Windows.SDK.NET.dll`（约 25 MB）与 `WinRT.Runtime.dll`，启动 / 弹通知都不加载它们。启动只注册开始菜单快捷方式，系统通知状态改在弹 Toast 或设置页读状态时惰性获取；实测启动工作集约 163 MB（投影加载时代 179.6 MB）。
 - **移除合并带入但未接线到产品代码的三个组件**（`BoundedOperationIdSet`、`TransferOperationMetadata`、`WeakReferenceRegistry`）及其测试；通知中心自 0.8.6 起本就有界（200 条上限 + JSON 落盘），不需要额外持久化组件。
 
 ### 修复

@@ -194,7 +194,7 @@ public sealed partial class SettingsPage : UserControl, IRefreshablePage
     private void RefreshNotificationStatus()
     {
         var notifications = AppServices.Notifications;
-        // 显式刷新：启动时不再读 WinRT 状态（避免把 Windows.SDK.NET.dll 拉进进程），进设置页才读
+        // 显式刷新：启动时不再初始化通知通道（惰性 COM），进设置页才读系统通知状态
         notifications.RefreshAvailability();
         if (notifications.IsAvailable)
         {

@@ -1,0 +1,5 @@
+RoInitialize
+RoGetActivationFactory
+RoActivateInstance
+WindowsCreateString
+WindowsDeleteString

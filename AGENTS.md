@@ -150,11 +150,17 @@
 > WindowChrome），`build/build.cs` 的运行时摊包恢复携带 `Microsoft.WindowsDesktop.App`。
 > 合并带入但未接线到产品代码的三个纯 BCL 组件（`BoundedOperationIdSet` / `TransferOperationMetadata` /
 > `WeakReferenceRegistry`）及其测试一并移除，别再加回来。
-> **内存口径（2026-12-16）**：系统 Toast 的全部 WinRT 引用只允许出现在
-> `Services/ToastChannel.cs`，`NotificationService` 与启动路径**不得**出现 `Windows.*` 类型——
-> 否则 `Microsoft.Windows.SDK.NET.dll`（约 25 MB）会在启动时被拉进进程（改回惰性加载前的实测：启动
-> 工作集 179.6 MB，隔离后 163.7 MB）。通知中心已有界（200 条 + JSON 落盘）、设置是纯 JSON 文件，
-> 当前没有需要 SQLite / linq2db 承接的内存集合；引入数据库只会加大产物与常驻内存。
+> **内存口径（2026-12-16）**：系统 Toast 走**纯 COM**——Win32 入口由 CsWin32 生成
+> （`NativeMethods.txt` / `NativeMethods.json`，`allowMarshaling: false`），WinRT 工厂 / 实例
+> 经 `RoGetActivationFactory` / `RoActivateInstance` 拿裸指针后按 vtable 槽位直调，全部隔离在
+> `Services/ToastChannel.cs`。TFM 用不带 SDK 版本的 `net10.0-windows`：**产物不携带
+> `Microsoft.Windows.SDK.NET.dll` / `WinRT.Runtime.dll`，进程不加载它们**（vtable 槽位常量按
+> Microsoft.Windows.SDK.NET 元数据核对：IToastNotification2 put_Tag=6 / put_Group=8，
+> IToastNotifier Show=6 / get_Setting=8）。`NotificationService` 与启动路径**不得**出现
+> `Windows.*` 投影类型或 RCW 封送（`Marshal.GetIUnknownForObject` 拿到的是敏捷包装代理，
+> 不是对象本体，vtable 直调必须用裸指针）。实测启动工作集 163 MB 上下的构成：
+> 通知中心已有界（200 条 + JSON 落盘）、设置是纯 JSON 文件，当前没有需要 SQLite / linq2db
+> 承接的内存集合；引入数据库只会加大产物与常驻内存。
 
 > **2026-12-16 发版必写中文变更说明**：每次打 `v*` tag 前，在仓库根 `CHANGELOG.md` 顶部追加
 > `## <版本> — <日期>` 中文条目（变更 / 修复分条），并把 `Directory.Build.props` 的 `<Version>` 同步到该版本。

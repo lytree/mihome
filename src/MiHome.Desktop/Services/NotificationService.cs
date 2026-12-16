@@ -12,10 +12,10 @@ namespace MiHome.Desktop.Services;
 /// 注册失败 / 系统关掉通知时统一退回 <see cref="Fallback"/>（托盘气泡），保证提醒仍然落到桌面。
 /// </para>
 /// <para>
-/// 本类**不得**出现任何 Windows.* / WinRT 类型：启动路径会走到 <see cref="Initialize"/>，
-/// 而系统 Toast 的全部 WinRT 引用都隔离在 <see cref="ToastChannel"/> 里（第一次真正用 Toast 时
-/// 才把 <c>Microsoft.Windows.SDK.NET.dll</c>（约 25 MB）加载进进程）。系统设置状态因此是
-/// 惰性读取的：启动只注册快捷方式，不读 <c>ToastNotifier.Setting</c>。
+/// 本类**不得**出现任何 Windows.* / WinRT 投影类型：启动路径会走到 <see cref="Initialize"/>，
+/// 而系统 Toast 的全部 WinRT COM 引用都隔离在 <see cref="ToastChannel"/> 里（CsWin32 生成
+/// Win32 入口 + vtable 直调，无 SDK 投影、无 RCW）。系统设置状态因此是惰性读取的：
+/// 启动只注册快捷方式，不读 <c>ToastNotifier.Setting</c>。
 /// </para>
 /// </remarks>
 public sealed class NotificationService : IDisposable
@@ -50,7 +50,7 @@ public sealed class NotificationService : IDisposable
         }
 
         // 管理员权限下 Toast 不显示，必须先判定，否则会误报「可用」。
-        // 这条判定不碰 WinRT（TokenElevation），不会把 Windows.SDK.NET.dll 拉进进程。
+        // 这条判定不碰 WinRT / COM（TokenElevation），不会初始化通知通道。
         if (ElevatedServiceRunner.IsElevated())
         {
             IsAvailable = false;

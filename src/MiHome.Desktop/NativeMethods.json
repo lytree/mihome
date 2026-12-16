@@ -1,0 +1,6 @@
+{
+  // ToastChannel 直接按 vtable 槽位调用 WinRT 工厂 / 实例，拿裸指针就行：
+  // 关掉 RCW 封送（RoGetActivationFactory / RoActivateInstance 直接出 void*，
+  // 避免拿到敏捷包装代理导致槽位错位）
+  "allowMarshaling": false
+}
