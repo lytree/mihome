@@ -1,0 +1,59 @@
+<div class="page-root" style="@UiTheme.CssVariables" data-rev="@_rev.Value">
+    <div class="page-scroll">
+        <div class="page-body">
+            <div class="page-head">
+                <div class="page-head-title" style="flex-direction:column;align-items:flex-start;gap:4px">
+                    <text class="page-title">通知</text>
+                    <text class="caption">互传到达 / 完成、设备上下线与系统提示都记录在这里</text>
+                </div>
+                <div class="row">
+                    <Button Class="btn" @onclick="OnMarkAllReadClick" title="把所有未读通知标为已读">全部已读</Button>
+                    <Button Class="btn btn-danger" @onclick="OnClearClick" title="删除全部通知记录">清空</Button>
+                </div>
+            </div>
+
+            @if (Center.Entries.Count > 0)
+            {
+                <div style="max-width:720px;margin-top:10px">
+                    @foreach (var entry in Center.Entries.ToArray())
+                    {
+                        <div class="@(entry.IsRead ? "notification-card read" : "notification-card")" @key="entry.Id" @onclick="_ => MarkEntryRead(entry)" title="点击标为已读">
+                            <div class="row-top" style="padding:16px 16px 12px 16px">
+                                <div class="icon-box">
+                                    <Icon Document="@CategoryIcon(entry.Category)" Size="24px" />
+                                </div>
+                                <div class="col grow" style="gap:4px;justify-content:center">
+                                    <text class="card-title ellipsis">@entry.Title</text>
+                                    <text class="secondary-text wrap">@entry.Body</text>
+                                </div>
+                                <div class="col" style="align-items:flex-end;gap:6px">
+                                    <text class="caption">@entry.TimeText</text>
+                                    @if (entry.HasUnread)
+                                    {
+                                        <div style="width:7px;height:7px;border-radius:4px;background-color:var(--accent)"></div>
+                                    }
+                                </div>
+                            </div>
+                            <div style="height:1px;margin:0 16px;background-color:var(--separator)"></div>
+                            <div class="row-between" style="height:40px;padding:0 16px">
+                                <text class="caption">@entry.CategoryText</text>
+                                @if (!entry.IsRead)
+                                {
+                                    <Button Class="btn-link" @onclick="e => { e.StopPropagation(); MarkEntryRead(entry); }">标为已读</Button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="card empty-state" style="margin-top:20px;max-width:520px;align-self:center;width:100%">
+                    <Icon Document="@IconLoader.Load("btnicon/EmptyState_Info")" Size="34px" />
+                    <text class="section-title">还没有通知</text>
+                    <text class="secondary-text">收到小米互传、设备上下线通知后，通知会出现在这里。</text>
+                </div>
+            }
+        </div>
+    </div>
+</div>

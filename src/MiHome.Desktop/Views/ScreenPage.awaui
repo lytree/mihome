@@ -1,0 +1,102 @@
+<div class="page-root" style="@UiTheme.CssVariables" data-rev="@_rev.Value">
+    <div class="page-scroll">
+        <div class="page-body">
+            <div class="page-head">
+                <div class="page-head-title">
+                    <Icon Document="@IconLoader.Load("btnicon/SmartShareDesktop_Normal")" Size="20px" />
+                    <text class="page-title">妙享桌面</text>
+                </div>
+                <Button Class="btn-link" @onclick="OnRefreshClick" title="重新读取设备与共享桌面状态">刷新</Button>
+            </div>
+
+            <!-- 妙享桌面设置 -->
+            <div class="card card-pad-sm col-wide" style="margin-top:8px">
+                <text class="section-title">设置</text>
+
+                <div class="col">
+                    <text class="body">控制栏位置</text>
+                    <text class="caption">共享桌面时手机画面上那排按键停在哪一侧。</text>
+                    <div class="row" style="margin-top:4px">
+                        <Button Class="@(ViewModel.ControlBarPosition == 0 ? "btn btn-primary" : "btn")" @onclick="e => ViewModel.ControlBarPosition = 0">隐藏</Button>
+                        <Button Class="@(ViewModel.ControlBarPosition == 1 ? "btn btn-primary" : "btn")" @onclick="e => ViewModel.ControlBarPosition = 1">左侧</Button>
+                        <Button Class="@(ViewModel.ControlBarPosition == 2 ? "btn btn-primary" : "btn")" @onclick="e => ViewModel.ControlBarPosition = 2">右侧</Button>
+                    </div>
+                </div>
+
+                <div class="hline"></div>
+
+                <div class="set-row">
+                    <text class="body">自动隐藏标题栏</text>
+                    <UiSwitch Checked="@ViewModel.AutoHideTitleBar" CheckedChanged="v => ViewModel.AutoHideTitleBar = v" />
+                </div>
+                <div class="set-row">
+                    <text class="body">在任务栏显示入口</text>
+                    <UiSwitch Checked="@ViewModel.TaskbarEntry" CheckedChanged="v => ViewModel.TaskbarEntry = v" />
+                </div>
+
+                <div class="hline"></div>
+
+                <div class="row-between">
+                    <text class="body">快捷键</text>
+                    <Button Class="btn-link" @onclick="e => ViewModel.ResetShortcutsCommand.Execute(null)">恢复默认</Button>
+                </div>
+                <div class="row-between">
+                    <text class="body">返回键</text>
+                    <input class="input" style="width:120px" value="@_shortcutBack"
+                           @oninput="e => _shortcutBack = e.Value" @onchange="e => CommitShortcutBack(e.Value)" />
+                </div>
+                <div class="row-between">
+                    <text class="body">回到桌面</text>
+                    <input class="input" style="width:120px" value="@_shortcutDesktop"
+                           @oninput="e => _shortcutDesktop = e.Value" @onchange="e => CommitShortcutDesktop(e.Value)" />
+                </div>
+                <div class="row-between">
+                    <text class="body">最近任务</text>
+                    <input class="input" style="width:120px" value="@_shortcutRecentTask"
+                           @oninput="e => _shortcutRecentTask = e.Value" @onchange="e => CommitShortcutRecent(e.Value)" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(ViewModel.StatusMessage))
+                {
+                    <text class="caption wrap">@ViewModel.StatusMessage</text>
+                }
+            </div>
+
+            <!-- 最近应用 -->
+            <div class="card card-pad-sm col-wide" style="margin-top:10px">
+                <div class="row-between">
+                    <div class="row">
+                        <Icon Document="@IconLoader.Load("btnicon/MiDrop_Opened")" Size="18px" />
+                        <text class="section-title">最近应用</text>
+                    </div>
+                    <Button Class="btn-link" @onclick="e => ViewModel.RefreshRecentAppsCommand.Execute(null)">刷新</Button>
+                </div>
+
+                @if (!ViewModel.HasRecentApps)
+                {
+                    <text class="caption wrap">@ViewModel.RecentAppsStatus</text>
+                }
+                else
+                {
+                    @foreach (var app in ViewModel.RecentApps.ToArray())
+                    {
+                        <div class="row" @key="app.Id" style="margin-top:2px">
+                            <div style="position:relative;width:32px;height:32px;flex:none;border-radius:8px;background-color:var(--icon-bg)">
+                                <text class="secondary-text" style="position:absolute;left:10px;top:7px">@app.Initial</text>
+                                @if (app.Icon is not null)
+                                {
+                                    <img src="@app.Icon" alt="" style="position:absolute;left:1px;top:1px;width:30px;height:30px;object-fit:contain" />
+                                }
+                            </div>
+                            <div class="col grow" style="gap:1px">
+                                <text class="card-title ellipsis">@app.Title</text>
+                                <text class="caption ellipsis">@app.Id</text>
+                            </div>
+                            <Button Class="btn-link" IsEnabled="@app.OpenCommand.CanExecute(null)" @onclick="e => RunRecentApp(app, true)">打开</Button>
+                            <Button Class="btn-link" IsEnabled="@app.DisconnectCommand.CanExecute(null)" @onclick="e => RunRecentApp(app, false)">断开</Button>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+</div>

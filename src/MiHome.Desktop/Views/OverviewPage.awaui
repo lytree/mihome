@@ -1,0 +1,210 @@
+<div class="page-root" style="@UiTheme.CssVariables" data-rev="@_rev.Value">
+    <div class="page-scroll">
+        <div class="page-body" style="max-width:1040px;width:100%;margin:0 auto">
+            <div class="page-head">
+                <div class="page-head-title" style="flex-direction:column;align-items:flex-start;gap:4px">
+                    <text class="page-title">概览</text>
+                    <text class="caption wrap">@ViewModel.StatusMessage</text>
+                </div>
+                <Button Class="btn" IsEnabled="@ViewModel.RefreshCommand.CanExecute(null)" @onclick="OnRefreshClick">刷新</Button>
+            </div>
+
+            <div style="display:grid;grid-template-columns:320px minmax(0,1fr);gap:12px;margin-top:8px">
+                <!-- 左：当前设备大卡片 -->
+                <div class="card col" style="gap:8px;min-width:0">
+                    <div class="row-between">
+                        <text class="section-title">设备互联</text>
+                        <Button Class="btn-link" @onclick="OnDevicesClick" title="查看全部设备与置顶">管理设备</Button>
+                    </div>
+
+                    @if (!ViewModel.HasSelectedDevice)
+                    {
+                        <div class="col" style="align-items:center;padding:18px 0;gap:8px">
+                            <Icon Document="@IconLoader.Load("btnicon/EmptyState_Searching")" Size="64px" />
+                            <text class="secondary-text" style="text-align:center">暂未发现设备</text>
+                            <Button Class="btn" @onclick="OnRefreshClick">重新查找</Button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="wrap-row" style="justify-content:center">
+                            @foreach (var device in ViewModel.Devices.ToArray())
+                            {
+                                <Button Class="@(IsSameDevice(device, ViewModel.SelectedDevice) ? "device-tile selected" : "device-tile")"
+                                        Style="width:76px;padding:8px 4px" @key="device.Id" @onclick="e => SelectDevice(device)">
+                                    <div class="device-icon-circle" style="width:32px;height:32px;border-radius:16px">
+                                        <Icon Document="@DeviceIcon(device.Type)" Size="20px" />
+                                    </div>
+                                    <text class="caption ellipsis" style="max-width:68px;text-align:center">@device.DisplayName</text>
+                                </Button>
+                            }
+                        </div>
+
+                        <div style="display:flex;align-items:center;justify-content:center;height:176px">
+                            @if (ViewModel.ShowPadHero)
+                            {
+                                <img style="width:130px;height:160px;object-fit:contain" src="Assets/device/device_connect_pad.png" alt="" />
+                            }
+                            else if (ViewModel.ShowPhoneHero)
+                            {
+                                <img style="width:130px;height:160px;object-fit:contain" src="Assets/device/device_connect_iphone.png" alt="" />
+                            }
+                            else
+                            {
+                                <Icon Document="@DeviceIcon(ViewModel.SelectedDevice!.Type)" Size="96px" />
+                            }
+                        </div>
+
+                        <div class="col" style="align-items:center;gap:4px">
+                            <text class="section-title ellipsis" style="max-width:280px;text-align:center">@ViewModel.SelectedDevice!.DisplayName</text>
+                            <div class="row" style="justify-content:center">
+                                @if (ViewModel.HasBattery)
+                                {
+                                    <text class="caption">@ViewModel.BatteryStatusText</text>
+                                    <div class="vline" style="height:9px"></div>
+                                }
+                                <text class="@(ViewModel.SelectedDevice!.IsOnline ? "caption success-text" : "caption")">@(ViewModel.SelectedDevice!.IsOnline ? "在线" : "离线")</text>
+                            </div>
+                            <text class="caption" style="text-align:center">@ViewModel.SelectedDeviceSummary</text>
+                        </div>
+
+                        <div class="hline" style="margin:2px 0"></div>
+
+                        <div class="row" style="justify-content:center;flex-wrap:wrap;gap:6px">
+                            @if (ViewModel.ShowRingAction)
+                            {
+                                <Button Class="btn" IsEnabled="@ViewModel.CanRing" @onclick="e => { if (ViewModel.RingCommand.CanExecute(null)) ViewModel.RingCommand.Execute(null); }">@ViewModel.RingActionText</Button>
+                            }
+                            <Button Class="btn" IsEnabled="@(!ViewModel.SelectedDevice!.Selected)" @onclick="e => { _ = PinSelectedAsync(); }" title="设为常用设备">@(ViewModel.SelectedDevice!.Selected ? "已设为常用" : "设为常用")</Button>
+                            <Button Class="btn" @onclick="OnDeviceDetailClick">设备详情</Button>
+                        </div>
+                    }
+                </div>
+
+                <!-- 右：能力卡片 -->
+                <div class="col-wide" style="min-width:0">
+                    <!-- 小米互传 -->
+                    <div class="card col" style="gap:8px">
+                        <div class="row-between">
+                            <div class="row">
+                                <Icon Document="@IconLoader.Load("btnicon/midrop_normal")" Size="22px" />
+                                <text class="section-title">小米互传</text>
+                            </div>
+                            <Button Class="btn-link" @onclick="OnTransfersClick">打开</Button>
+                        </div>
+                        <text class="caption wrap">@TransferSummary</text>
+                        @if (ViewModel.HasActiveTransfer)
+                        {
+                            <div class="progress-track">
+                                <div class="progress-fill" style="@($"width:{ViewModel.TransferPercent:0.#}%")"></div>
+                            </div>
+                        }
+                        <OverviewDropZone ZoneClass="@DropZoneClass" Text="@DropZoneText" BlockedText="@(DragDropNotice.IsBlocked ? DragDropNotice.Blocked : null)"
+                                          DragOver="@OnFileDragOver" DragLeave="@OnFileDragLeave" Drop="@OnFileDrop" Click="@OnPickFilesClick" />
+                        <div class="row">
+                            <Button Class="btn" @onclick="e => { _ = PickFilesAsync(); }">选择文件发送</Button>
+                            @if (ViewModel.Transfers.HasPending)
+                            {
+                                <Button Class="btn-primary" @onclick="e => { if (ViewModel.Transfers.AcceptCommand.CanExecute(null)) ViewModel.Transfers.AcceptCommand.Execute(null); }">接受</Button>
+                                <Button Class="btn" @onclick="e => { if (ViewModel.Transfers.RejectCommand.CanExecute(null)) ViewModel.Transfers.RejectCommand.Execute(null); }">拒绝</Button>
+                            }
+                        </div>
+                        @if (ViewModel.Transfers.HasPending)
+                        {
+                            <text class="caption wrap accent-text">@ViewModel.Transfers.IncomingText</text>
+                        }
+                    </div>
+
+                    <!-- 妙享桌面 -->
+                    <div class="card col" style="gap:8px">
+                        <div class="row-between">
+                            <div class="row">
+                                <Icon Document="@IconLoader.Load("btnicon/SmartShareDesktop_Normal")" Size="22px" />
+                                <text class="section-title">妙享桌面</text>
+                            </div>
+                            <Button Class="btn-link" @onclick="OnScreenClick">设置</Button>
+                        </div>
+                        <text class="caption wrap">@ScreenSummary</text>
+                        @if (ViewModel.Screen.HasFirewallBlock)
+                        {
+                            <div class="status-tip" style="border-color:var(--error)">
+                                <div class="status-dot" style="background-color:var(--error)"></div>
+                                <text class="caption wrap grow">@ViewModel.Screen.FirewallBlockMessage</text>
+                                <Button Class="btn" IsEnabled="@ViewModel.Screen.RepairFirewallCommand.CanExecute(null)" @onclick="e => { if (ViewModel.Screen.RepairFirewallCommand.CanExecute(null)) ViewModel.Screen.RepairFirewallCommand.Execute(null); }">修复拦截</Button>
+                            </div>
+                        }
+                        <div class="row">
+                            <Button Class="@(ViewModel.Screen.DesktopStatus == "open" ? "btn" : "btn-primary")"
+                                    IsEnabled="@ViewModel.Screen.CanToggleDesktop" @onclick="OnScreenToggleClick">
+                                @(ViewModel.Screen.DesktopStatus == "open" ? "断开妙享桌面" : "打开妙享桌面")
+                            </Button>
+                            <text class="caption">@ViewModel.Screen.DesktopStatusText</text>
+                        </div>
+                        @if (ViewModel.Screen.DesktopStatus == "open")
+                        {
+                            <div class="row">
+                                <Button Class="btn" @onclick="e => { if (ViewModel.Screen.BackCommand.CanExecute(null)) ViewModel.Screen.BackCommand.Execute(null); }">返回键</Button>
+                                <Button Class="btn" @onclick="e => { if (ViewModel.Screen.ActivateCommand.CanExecute(null)) ViewModel.Screen.ActivateCommand.Execute(null); }">激活窗口</Button>
+                            </div>
+                        }
+                    </div>
+
+                    <!-- 跨设备剪贴板 -->
+                    <div class="card col" style="gap:8px">
+                        <div class="row-between">
+                            <div class="row">
+                                <Icon Document="@IconLoader.Load("btnicon/Clipboard_Normal")" Size="22px" />
+                                <text class="section-title">跨设备剪贴板</text>
+                            </div>
+                            <Button Class="btn-link" @onclick="OnClipboardClick">设置</Button>
+                        </div>
+                        <div class="row-between">
+                            <text class="@ClipboardStateClass">@ClipboardStateText</text>
+                            <Button Class="btn-link" @onclick="e => { _ = RefreshClipboardPreviewAsync(); }">刷新内容</Button>
+                        </div>
+                        <div class="inner-card" style="padding:10px;min-height:58px;display:flex;flex-direction:column;justify-content:center">
+                            @if (ClipboardPreview.Image is not null)
+                            {
+                                <img src="@ClipboardPreview.Image" alt="" style="max-height:96px;object-fit:contain;align-self:flex-start" />
+                            }
+                            else
+                            {
+                                <text class="secondary-text pre" style="max-height:76px;overflow:hidden">@ClipboardPreviewText</text>
+                            }
+                        </div>
+                        <text class="caption wrap">@ClipboardPreview.Meta</text>
+                    </div>
+
+                    <!-- 设备互联（扫码添加） -->
+                    <div class="card col" style="gap:8px">
+                        <div class="row-between">
+                            <div class="row">
+                                <Icon Document="@LineIcons.Device" Size="22px" />
+                                <text class="section-title">设备互联</text>
+                            </div>
+                            <text class="caption">@ViewModel.DeviceCountText</text>
+                        </div>
+                        <text class="caption wrap">@ViewModel.TransferableCountText</text>
+                        @if (ViewModel.IsQrActive)
+                        {
+                            <div class="inner-card col" style="gap:6px">
+                                <text class="card-title">扫码添加设备</text>
+                                <text class="caption wrap">@ViewModel.QrStatus</text>
+                                <text class="caption wrap ellipsis" style="font-family:Consolas,monospace">@ViewModel.QrValue</text>
+                                <Button Class="btn" Style="align-self:flex-start" @onclick="e => { if (ViewModel.CancelAddDeviceCommand.CanExecute(null)) ViewModel.CancelAddDeviceCommand.Execute(null); }">取消添加</Button>
+                            </div>
+                        }
+                        else
+                        {
+                            <Button Class="btn" Style="align-self:flex-start" IsEnabled="@ViewModel.CanAddDeviceQr" @onclick="e => { if (ViewModel.AddDeviceCommand.CanExecute(null)) ViewModel.AddDeviceCommand.Execute(null); }" title="后端提供扫码添加接口时才可用">扫码添加设备</Button>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(ViewModel.QrStatus) && !ViewModel.IsQrActive)
+                        {
+                            <text class="caption wrap">@ViewModel.QrStatus</text>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

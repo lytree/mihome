@@ -122,9 +122,10 @@
 > 同时把「运行时怎么发」改成：应用按**框架依赖 + RID** 发布（`SelfContained=false`，
 > publish 时给 `AppHostDotNetSearch=AppRelative` + `AppHostRelativeDotNet="."`，这些属性**不写进 csproj**，
 > bin/ 下的 build / F5 仍用机器上装的 .NET）；.NET 运行时由 `BuildRuntimeRoot` 从 NuGet runtime pack
-> （`Microsoft.NETCore.App` + `Microsoft.WindowsDesktop.App`）摊成一份安装布局 ——
+> （2026-12-16 界面栈换成 AwAUI 后只依赖 `Microsoft.NETCore.App`，`Microsoft.WindowsDesktop.App`
+> 不再必需；脚本按 assets 实际解析到的框架拷贝）摊成一份安装布局 ——
 > `host/fxr/<ver>/hostfxr.dll` + `shared/<框架>/<ver>/` —— 放在应用同级。
-> 目标机因此**不再需要预装 .NET 10 桌面运行时**。
+> 目标机因此**不再需要预装 .NET 10 运行时**。
 > 版本号不猜：先跑一次 `SelfContained=true` 的还原把 pack 拉进缓存，再从 `project.assets.json` 的
 > `downloadDependencies` 读出 SDK 选定的版本（包目录也从这个文件的 `packageFolders` 取，别假设 `~/.nuget/packages`）。
 > 两条反向断言必须留着：根目录出现 `hostfxr.dll` / `coreclr.dll` / `System.Private.CoreLib.dll` 即失败
@@ -144,16 +145,18 @@
 
 ## 3. 其他硬约束（改动时会踩到）
 
-- **界面栈是 WPF，不是 WinUI 3**（2026-11-18 整体替换）：`MiHome.Desktop` 用 `net10.0-windows10.0.19041.0`
-  + `UseWPF=true`，不再引用 WindowsAppSDK；`Windows.*`（Toast、Storage.Pickers）由 TFM 的 Windows SDK 投影提供。
+- **界面栈是 AwAUI，不是 WPF / WinUI 3**（2026-12-16 由 WPF 整体替换）：`MiHome.Desktop` 用 `net10.0-windows10.0.19041.0`，
+  不再设 `UseWPF`、不引用 WPF / WindowsAppSDK；界面由 AwAUI 0.2.19（`AwAUI` / `AwAUI.Markup` /
+  `AwAUI.Desktop.Windows`）纯 C# 自绘：页面是 `Views/*.awaui` 标记 + 配套 `.awaui.cs` 与 `.awaui.css`，
+  全局样式在 `Styles/app.css`；`Windows.*`（Toast 等）仍由 TFM 的 Windows SDK 投影提供。
   布局与视觉以反编译的小米电脑管家壳为准：**主窗口 1160×756（48 顶栏 + 96 图标导航栏）+ 托盘控制中心浮层 328×568**
   （四层亚克力叠加、MiSans、强调色 `#3482FF`、卡片圆角 16）。壳里与互联无关的功能项不实现。
   **主窗口本体是 WebView2 + 网页 UI**：官方 C# 侧只有窗口外壳，左栏是 96 宽图标导航（`dist/static/css` 里
-  `side-bar` 4.8rem / `nav-btn` 3.2×3rem，rem = 20px）；我们按功能适配这套骨架、用 WPF 原生控件重画，
+  `side-bar` 4.8rem / `nav-btn` 3.2×3rem，rem = 20px）；我们按功能适配这套骨架、用 AwAUI 自绘重画，
   不做逐像素复刻。数值与映射见 [docs/hyperconnect/16-xpm-desktop-shell.md](docs/hyperconnect/16-xpm-desktop-shell.md)。
   反编译资料放在 `artifacts/decompile/xpm-project`（`artifacts/` 会被 `Clean` 清掉），
   重跑命令见该文档 §1。
-- **无 WebView**：界面只用 WPF 原生控件，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
+- **无 WebView**：界面只用 AwAUI 自绘，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
   上游 Electron 侧只接协议层，不搬它的网页界面。
 - **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，
   而 `MiHome.Desktop`（只有设备互联界面）是 `net10.0-windows`，**不进 sln**。
@@ -162,23 +165,24 @@
 - **没有原生服务就不能跑**：找不到原生宿主时**不回退进程内 Mock**，界面保持未连接并显示原因。
   不提供演示数据与手动 Mock 开关，也不保留 `--demo` / 内置示例家庭。
 - **控件边框一律自绘，不用系统默认**：按钮 / 输入框 / 下拉框 / 勾选 / 开关 / 滑块 / 列表项 /
-  卡片 / 浮层的描边与填充全部由 `src/MiHome.Desktop/Themes/Controls.xaml` 接管
-  （1px 平描边、控件圆角 6、卡片圆角 16，聚焦是整圈强调色而非下划线）。页面 XAML 里不要再写
-  系统默认边框，卡片走 `CardStyle` / `SolidCardStyle` / `InnerCardStyle`；颜色只引 `Themes/Colors.*.xaml`
-  里的键（`ThemesService` 整套替换色板切深浅色），不要写死颜色。
-- **字体与图标来自小米电脑管家安装目录**（2026-11-18 提取复用）：`Assets/font/misans-*.ttf` 以 Resource
-  打进程序集（`MiSans` / `MiSansMedium` / `MiSansDemiBold` 三个 FontFamily 资源），
-  `Assets/icons/**/*.svg` 以 Content 随产物复制，由 `Controls/SvgIcon`（SharpVectors）按
-  `Icon="btnicon/xxx"` 加载；`btnicon` 有 `Light` / `Dark` 两套，深色主题自动换白色变体。
-  SVG 里 `width="auto"` / `height="auto"` SharpVectors 解析不了，提取时已剔除，新增图标要照做。
-- **窗口外框也自绘，不再用系统标题栏**：`MainWindow.xaml` 用 `WindowStyle=None` + WPF 的
-  `System.Windows.Shell.WindowChrome`（`CaptionHeight=0`、`ResizeBorderThickness=6`、`CornerRadius=8`），
-  系统的拖动 / 双击最大化 / 贴边吸附 / 四边改大小都由 WindowChrome 交给系统；标题栏拖动与双击在
-  `MainWindow.OnTitleBarMouseDown` 里处理。外观是 1px 外框 + 圆角 8，最大化时去掉圆角与描边；
-  标题栏左侧是应用名，右侧 `ButtonPanel` 里是三枚窗口按钮 —— 新按钮放进去就能点。
+  卡片 / 浮层的描边与填充全部由 `src/MiHome.Desktop/Styles/app.css`（及各页 `.awaui.css`）接管
+  （1px 平描边、控件圆角 6、卡片圆角 16，聚焦是整圈强调色而非下划线）。页面标记里不要再写
+  系统默认边框，卡片走 `.card` / `.card-solid` / `.inner-card`；颜色只引 `UiTheme` 注入的 CSS 变量
+  （`--accent` / `--text-primary` / `--card-fill` 等，`UiTheme` 整套色板切深浅色），不要写死颜色。
+- **字体与图标来自小米电脑管家安装目录**（2026-11-18 提取复用，2026-12-16 起走 AwAUI 加载）：
+  `Assets/font/misans-*.ttf` 以 Content 随产物复制，启动时在 `AwAUI` 字体系统注册并设为 `sans-serif`
+  （CSS 里的 `MiSans` 家族）；`Assets/icons/**/*.svg` 以 Content 随产物复制，由 `Services/IconLoader`
+  （AwAUI.Svg）按 `btnicon/xxx` 读取，`btnicon` 有 `Light` / `Dark` 两套，深色主题自动换白色变体；
+  页面里用 `<Icon Document="@IconLoader.Load(...)" />`。自绘线性图标在 `Services/LineIcons.cs`
+  （24×24 `currentColor`）。新增 SVG 图标要剔除 `width="auto"` / `height="auto"`，AwAUI.Svg 解析不了。
+- **窗口外框也自绘，不再用系统标题栏**：`MainWindow` 用 AwAUI 的 `Window`（`WindowDecorations.None`，
+  启动前按保存尺寸设置位置），标题栏拖动与双击最大化由 `MainShell` 调 `Window.BeginDragMove()` /
+  `ToggleMaximize()` 处理；外观是 1px 外框 + 圆角 8，最大化时去掉圆角与描边；标题栏左侧是应用名，
+  右侧按钮区里是三枚窗口按钮。AwAUI 的 `Window` 是 sealed，`MainWindow` / `ControlCenterWindow`
+  都是持有窗口的组合包装。
 - **窗口默认居中打开**：落位一律走 `Services/WindowPlacement.cs`（按显示器工作区居中），
-  不要依赖系统给的默认位置。独立浮层只保留托盘控制中心（`Views/ControlCenterWindow.xaml`，328×568），
-  不要再加别的独立浮层窗口。
+  不要依赖系统给的默认位置。独立浮层只保留托盘控制中心（`Views/ControlCenterWindow.cs`，328×568，
+  Topmost + 失焦自动收起），不要再加别的独立浮层窗口。
 - **账号身份统一到小米账号，登录走官方网页窗**（2026-11-18 按用户决策）：
   - 唯一账号是小米账号（电脑管家那个 uid）；**不自建账号体系，也不做登录页**。
   - **登录环节允许使用网页，但只允许官方的那个窗**：电脑管家侧调用 `mi_pc_business_thrift` 的

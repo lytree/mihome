@@ -55,7 +55,7 @@ public sealed class NotificationEntry : ObservableObject
                 return;
             }
 
-            OnPropertyChanged(nameof(UnreadVisibility));
+            OnPropertyChanged(nameof(HasUnread));
         }
     }
 
@@ -90,9 +90,9 @@ public sealed class NotificationEntry : ObservableObject
         }
     }
 
-    /// <summary>未读圆点是否可见。</summary>
+    /// <summary>是否未读（通知页据此显示未读圆点）。</summary>
     [JsonIgnore]
-    public Visibility UnreadVisibility => IsRead ? Visibility.Collapsed : Visibility.Visible;
+    public bool HasUnread => !IsRead;
 }
 
 /// <summary>

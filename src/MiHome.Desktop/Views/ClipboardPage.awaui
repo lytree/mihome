@@ -1,0 +1,53 @@
+<div class="page-root" style="@UiTheme.CssVariables" data-rev="@_rev.Value">
+    <div class="page-scroll">
+        <div class="page-body">
+            <div class="page-head">
+                <div class="page-head-title">
+                    <Icon Document="@IconLoader.Load("btnicon/Clipboard_Normal")" Size="22px" />
+                    <text class="page-title">跨设备剪贴板</text>
+                </div>
+                <div class="row">
+                    <Button Class="btn" @onclick="e => { _ = OnOpenClipboardHistoryClickAsync(); }" title="打开小米电脑管家的剪贴板历史窗（内容保留 12 小时）">剪贴板历史</Button>
+                    <Button Class="btn-link" @onclick="OnRefreshClick" title="重新读取剪贴板内容与原生开关状态">刷新</Button>
+                </div>
+            </div>
+            <text class="caption" style="margin-top:4px">内容同步由小米电脑管家负责；这里只读显示本机剪贴板当前内容，不保存、不留历史。历史记录（官方保留 12 小时）在「剪贴板历史」里查看。</text>
+            @if (!string.IsNullOrWhiteSpace(_historyStatus))
+            {
+                <text class="caption wrap" style="margin-top:4px">@_historyStatus</text>
+            }
+
+            <div class="card card-pad-sm col-wide" style="margin-top:12px">
+                <div class="set-row">
+                    <div class="set-text">
+                        <text class="body">跨设备剪贴板同步</text>
+                        <text class="caption wrap">@ViewModel.ClipboardSyncStatusText</text>
+                    </div>
+                    <UiSwitch Checked="@ViewModel.ClipboardSyncOn" CheckedChanged="v => ViewModel.ClipboardSyncOn = v" />
+                </div>
+                <div class="hline" style="margin:4px 0"></div>
+                <div class="set-row">
+                    <div class="set-text">
+                        <text class="body">同步开关快捷键</text>
+                        <text class="caption wrap">@ViewModel.ClipboardHotkeyStatusText</text>
+                    </div>
+                    <Input class="input" style="width:160px" value="@_shortcutText" placeholder="例如 Ctrl+Alt+V"
+                           @oninput="e => _shortcutText = e.Value" @onchange="e => CommitShortcut(e.Value)" />
+                </div>
+                <div class="hline" style="margin:4px 0"></div>
+                <div class="set-row">
+                    <div class="set-text">
+                        <text class="body">托盘入口</text>
+                        <text class="caption wrap">@ViewModel.ClipboardTrayStatusText</text>
+                    </div>
+                    <Button Class="btn-link" @onclick="OnRefreshClick">刷新状态</Button>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(ViewModel.StatusMessage))
+            {
+                <text class="caption wrap" style="margin:2px 2px 0 2px">@ViewModel.StatusMessage</text>
+            }
+        </div>
+    </div>
+</div>

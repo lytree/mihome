@@ -90,10 +90,10 @@ jobs:
           PY
 
   desktop:
-    # 桌面端（WPF，设备控制 + 设备互联合并后的单一应用）只跑 Windows：
-    # net10.0-windows + WPF 的 XAML 编译器在 Linux 上没有，所以它不进 MiHome.sln，
-    # 单独在这里构建（2026-11-18 由 WinUI 3 换成 WPF，不再依赖 WinAppSDK 构建资产）
-    name: 桌面端构建（windows / WPF）
+    # 桌面端（AwAUI，只做设备互联的单一应用）只跑 Windows：
+    # net10.0-windows 的桌面工程不进 MiHome.sln，单独在这里构建
+    # （2026-12-16 由 WPF 整体换成 AwAUI，不再需要 WPF / WinAppSDK 构建资产）
+    name: 桌面端构建（windows / AwAUI）
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,7 +127,7 @@ jobs:
       - name: 构建
         run: dotnet run build/build.cs -- --target=BuildDesktop --app-version=${{ steps.version.outputs.version }}
 
-      # 「能 build」不等于「能 publish」：XAML 松散文件漏进发布清单时只有 publish 完才暴露；
+      # 「能 build」不等于「能 publish」：图标 / 字体 / 样式表漏进发布清单时只有 publish 完才暴露；
       # 同时它也是运行包（应用 + 单独的 host/ + shared/ 运行时）的唯一产出命令
       - name: 发布运行包（PublishDesktop）
         run: dotnet run build/build.cs -- --target=PublishDesktop --app-version=${{ steps.version.outputs.version }}
@@ -144,9 +144,10 @@ jobs:
           [[ -f "${dir}mihome-desktop.exe" ]] || { echo "::error::缺启动器"; exit 1; }
           [[ -f "${dir}mihome-desktop.dll" ]] || { echo "::error::缺应用 dll"; exit 1; }
           [[ -f "${dir}Assets/icons/btnicon/general-more.svg" ]] || { echo "::error::缺控制中心图标 Assets/icons"; exit 1; }
+          [[ -f "${dir}Assets/font/misans-regular.ttf" ]] || { echo "::error::缺字体 Assets/font"; exit 1; }
+          [[ -f "${dir}Styles/app.css" ]] || { echo "::error::缺全局样式 Styles/app.css"; exit 1; }
           compgen -G "${dir}host/fxr/*/hostfxr.dll" > /dev/null || { echo "::error::缺 host/fxr/<ver>/hostfxr.dll"; exit 1; }
           [[ -d "${dir}shared/Microsoft.NETCore.App" ]] || { echo "::error::缺 shared/Microsoft.NETCore.App"; exit 1; }
-          [[ -d "${dir}shared/Microsoft.WindowsDesktop.App" ]] || { echo "::error::缺 shared/Microsoft.WindowsDesktop.App"; exit 1; }
           for leak in hostfxr.dll hostpolicy.dll coreclr.dll System.Private.CoreLib.dll PresentationFramework.dll; do
             if [[ -f "${dir}${leak}" ]]; then
               echo "::error::运行时漏回根目录：${leak}"

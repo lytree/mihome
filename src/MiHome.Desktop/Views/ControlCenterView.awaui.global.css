@@ -1,0 +1,223 @@
+/* 托盘控制中心浮层（328×568）：首页设备行 + 四项能力宫格 + 各子页 */
+
+.cc-root {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--window-frame-border);
+    border-radius: 8px;
+    background-color: var(--window-bg);
+    color: var(--text-primary);
+    font-family: "MiSans", sans-serif;
+    font-size: 13px;
+}
+
+.cc-header {
+    height: 44px;
+    flex: none;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 0 10px;
+}
+
+.cc-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 180px;
+}
+
+.cc-section-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin: 2px 2px 6px 2px;
+}
+
+.cc-device-strip {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 0 4px 0;
+}
+
+.cc-device-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    width: 72px;
+    flex: none;
+    padding: 6px 2px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.cc-device-tile:hover {
+    background-color: var(--cc-device-hover);
+}
+
+.cc-device-tile.selected {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+}
+
+.cc-device-circle {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background-color: var(--device-icon-fill);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+
+.cc-device-name {
+    font-size: 11px;
+    color: var(--text-primary);
+    max-width: 68px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+}
+
+.cc-device-state {
+    font-size: 10px;
+    color: var(--text-secondary);
+    max-width: 68px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+}
+
+.cc-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 16px 12px;
+    border-radius: 12px;
+    border: 1px dashed var(--card-border);
+    background-color: var(--icon-bg);
+}
+
+.cc-status {
+    margin: 4px 2px 0 2px;
+}
+
+.cc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.cc-cap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 4px;
+    min-height: 86px;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid var(--card-border);
+    background-color: var(--card-fill);
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+}
+
+.cc-cap:hover {
+    background-color: var(--card-hover);
+}
+
+.cc-cap-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.cc-cap-desc {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.4;
+    white-space: normal;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.cc-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.cc-transfer-card {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--card-border);
+    background-color: var(--midrop-device-card);
+}
+
+.cc-progress-text {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 5px;
+    text-align: center;
+    font-size: 9px;
+    color: var(--accent);
+}
+
+.cc-device-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--card-border);
+    background-color: var(--card-fill);
+    cursor: pointer;
+}
+
+.cc-device-row:hover {
+    background-color: var(--cc-device-hover);
+}
+
+.cc-device-row.selected {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+}

@@ -1,0 +1,110 @@
+<div class="page-root" style="@UiTheme.CssVariables" data-rev="@_rev.Value">
+    <div class="page-scroll">
+        <div class="page-body">
+            <div class="page-head">
+                <div class="page-head-title" style="flex-direction:column;align-items:flex-start;gap:4px">
+                    <div class="row">
+                        <Icon Document="@IconLoader.Load("btnicon/xiaomi_pc_host_information")" Size="20px" />
+                        <text class="page-title">运行环境</text>
+                    </div>
+                    <text class="caption wrap">只读检测小米电脑管家的安装、宿主进程与互联核心服务；运行管理只改服务运行状态，防火墙只增删互联程序的入向规则，需要管理员权限的动作各弹一次 UAC。</text>
+                </div>
+                <Button Class="btn" IsEnabled="@ViewModel.RefreshEnvironmentCommand.CanExecute(null)" @onclick="e => RunCommand(ViewModel.RefreshEnvironmentCommand)" title="重新检测管家、宿主、服务与防火墙（只读，不修改系统状态）">刷新环境</Button>
+            </div>
+
+            <text class="caption wrap" style="margin-top:6px">@ViewModel.EnvironmentStatusText</text>
+
+            <!-- 小米电脑管家 + 互联核心服务 -->
+            <div class="grid-2" style="margin-top:8px">
+                <div class="card col">
+                    <text class="section-title">小米电脑管家</text>
+                    <text class="body wrap" style="margin-top:6px">@ViewModel.XpmInstallText</text>
+                    <text class="caption wrap">@ViewModel.XpmAccountText</text>
+                    <Button Class="btn" Style="align-self:flex-start;margin-top:4px" IsEnabled="@ViewModel.LoginPcAccountCommand.CanExecute(null)" @onclick="e => RunCommand(ViewModel.LoginPcAccountCommand)">登录小米账号</Button>
+                    <text class="caption wrap" style="margin-top:4px">@ViewModel.HostProcessText</text>
+                    <div class="hline"></div>
+                    <text class="caption wrap">安装路径由小米电脑管家自身管理，本页只读版本与宿主状态。未检测到时先安装小米电脑管家，再点「刷新环境」；宿主 MiSmartShareHost 空闲会自行退出，连接时由 MiHome 拉起。</text>
+                </div>
+                <div class="card col">
+                    <text class="section-title">互联核心服务</text>
+                    <text class="body wrap" style="margin-top:6px">@ViewModel.ServiceStatusText</text>
+                    <text class="caption wrap">@ViewModel.ServiceDetailText</text>
+                    <text class="caption wrap">@ViewModel.MiServiceText</text>
+                </div>
+            </div>
+
+            <!-- 运行管理 -->
+            <div class="card col" style="margin-top:4px">
+                <text class="section-title">运行管理</text>
+                <div class="wrap-row" style="margin-top:8px">
+                    <Button Class="btn" IsEnabled="@ViewModel.StartServicesCommand.CanExecute(null)" @onclick="e => RunCommand(ViewModel.StartServicesCommand)">启动核心服务</Button>
+                    <Button Class="btn" IsEnabled="@ViewModel.StopServicesCommand.CanExecute(null)" @onclick="e => RunCommand(ViewModel.StopServicesCommand)">停止核心服务</Button>
+                    <Button Class="btn" IsEnabled="@ViewModel.ReconnectHostCommand.CanExecute(null)" @onclick="e => RunCommand(ViewModel.ReconnectHostCommand)" title="重建互联会话，并让 MiSmartShareHost 按需拉起">重新拉起宿主</Button>
+                    <Button Class="btn" IsEnabled="@ViewModel.CanElevateServices" @onclick="e => RunCommand(ViewModel.ElevateServicesCommand)" title="只重试上一轮因权限被拒的服务启停，会弹一次 UAC">以管理员权限执行</Button>
+                </div>
+                <text class="caption wrap">只启动 / 停止互联核心服务与管家主服务，不改服务注册、不删安装文件。这些服务是 SYSTEM 身份，普通权限下停止会被拒绝：此时点「以管理员权限执行」，按一次 UAC 后由提权实例只重试刚才失败的那几项。</text>
+            </div>
+
+            <!-- 防火墙放行 -->
+            <div class="card col" style="margin-top:4px">
+                <text class="section-title">防火墙放行</text>
+                <div class="wrap-row" style="margin-top:8px">
+                    <Button Class="btn" IsEnabled="@ViewModel.RefreshFirewallCommand.CanExecute(null)" @onclick="e => RunCommand(ViewModel.RefreshFirewallCommand)">刷新状态</Button>
+                    <Button Class="btn" IsEnabled="@ViewModel.CanAllowFirewall" @onclick="e => RunCommand(ViewModel.AllowFirewallCommand)">放行入向流量</Button>
+                    <Button Class="btn" IsEnabled="@ViewModel.CanRemoveFirewallBlocks" @onclick="e => RunCommand(ViewModel.RemoveFirewallBlocksCommand)">清除阻止规则</Button>
+                    <Button Class="btn" IsEnabled="@ViewModel.CanRevokeFirewall" @onclick="e => RunCommand(ViewModel.RevokeFirewallCommand)">撤销放行规则</Button>
+                    <Button Class="btn" IsEnabled="@ViewModel.CanElevateFirewall" @onclick="e => RunCommand(ViewModel.ElevateFirewallCommand)" title="一次 UAC 同时补放行并清理拦截规则">一次授权全部处理</Button>
+                </div>
+                <text class="caption wrap" style="margin-top:4px">@ViewModel.FirewallStatusText</text>
+                <text class="caption wrap" style="margin-top:4px">@ViewModel.FirewallProgramText</text>
+                <text class="caption wrap" style="margin-top:4px">只改本应用自己的规则：给互联程序补一条带「MiHome.NET 互联放行」前缀的入向放行、删除指向它们的入向阻止规则、撤销本应用建过的放行规则；不改防火墙开关、不动别人的规则。</text>
+            </div>
+
+            <!-- 提权执行 -->
+            <div class="card col" style="margin-top:4px">
+                <text class="section-title">提权执行（UAC）</text>
+                <text class="caption wrap" style="margin-top:4px">@ViewModel.PrivilegeText</text>
+                <div class="set-row" style="margin-top:6px">
+                    <div class="set-text">
+                        <text class="body">以后默认以管理员权限运行</text>
+                        <text class="caption wrap">@ViewModel.RunElevatedHint</text>
+                    </div>
+                    <UiSwitch Checked="@ViewModel.RunElevated" CheckedChanged="v => ViewModel.RunElevated = v" />
+                </div>
+                <Button Class="btn" Style="align-self:flex-start;margin-top:4px" IsEnabled="@ViewModel.CanRestartElevated" @onclick="e => { _ = OnRestartElevatedClickAsync(); }" title="拉起一份提权实例后当前进程退出，会弹一次 UAC">以管理员权限重启</Button>
+            </div>
+
+            <!-- 管家更新 -->
+            <div class="card col" style="margin-top:4px">
+                <text class="section-title">小米电脑管家更新</text>
+                <text class="caption wrap" style="margin-top:4px">@ViewModel.HostUpdateStatusText</text>
+                <div class="row" style="margin-top:4px">
+                    <Button Class="btn" IsEnabled="@ViewModel.CheckHostUpdateCommand.CanExecute(null)" @onclick="e => RunCommand(ViewModel.CheckHostUpdateCommand)">检查更新</Button>
+                    <Button Class="btn" IsEnabled="@ViewModel.CanDownloadHostUpdate" @onclick="e => RunCommand(ViewModel.DownloadHostUpdateCommand)">下载更新</Button>
+                </div>
+                <text class="caption wrap">更新检查与下载都交给小米电脑管家自身完成，安装同样走官方流程。</text>
+            </div>
+
+            <!-- 官方组件清理 -->
+            <div class="card col" style="margin-top:4px">
+                <text class="section-title">官方组件</text>
+                <div class="set-row" style="margin-top:4px">
+                    <div class="set-text">
+                        <text class="body">小米互联服务（HyperConnect）</text>
+                        <text class="caption wrap">@ViewModel.HyperConnectText</text>
+                    </div>
+                    <Button Class="btn btn-danger" IsEnabled="@ViewModel.CanUninstallHyperConnect" @onclick="e => { _ = OnUninstallHyperConnectClickAsync(); }">卸载</Button>
+                </div>
+                <div class="hline" style="margin:4px 0"></div>
+                <div class="set-row">
+                    <div class="set-text">
+                        <text class="body">AIService</text>
+                        <text class="caption wrap">@ViewModel.AiServiceText</text>
+                    </div>
+                    <Button Class="btn btn-danger" IsEnabled="@ViewModel.CanUninstallAiService" @onclick="e => { _ = OnUninstallAiServiceClickAsync(); }">卸载</Button>
+                </div>
+                <text class="caption wrap">只调用独立产品自带的官方卸载程序，不删除小米电脑管家安装目录、不修改服务注册、不做通用系统清理。</text>
+            </div>
+        </div>
+    </div>
+</div>

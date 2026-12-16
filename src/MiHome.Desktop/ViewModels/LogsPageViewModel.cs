@@ -285,8 +285,6 @@ public sealed class LogEntryItem
 
     public bool IsError => Level is "ERR" or "FTL";
 
-    public Visibility DetailsVisibility => HasDetails ? Visibility.Visible : Visibility.Collapsed;
-
     internal void AppendDetail(string line)
     {
         if (_details.Length > 0)

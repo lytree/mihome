@@ -84,7 +84,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # 桌面端不进 sln：WPF 界面工程只在 Windows 上构建（且需要单独的桌面端作业验证）。
+      # 桌面端不进 sln：AwAUI 界面工程只在 Windows 上构建（且需要单独的桌面端作业验证）。
       # 2026-11-21 起发布只保留 PublishDesktop 一个 target：产物目录本身就是运行包
       # （应用 + 单独的 host/ + shared/ 运行时），不再往 publish/windows/<版本> 再复制一份。
       - name: 发布运行包（PublishDesktop）

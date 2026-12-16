@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows;
-using System.Windows.Media.Imaging;
+using AwAUI.UI;
 
 namespace MiHome.Desktop.Services;
 
@@ -10,13 +9,13 @@ namespace MiHome.Desktop.Services;
 /// <param name="Text">给界面直接显示的预览文本（已按行数与长度裁剪）。</param>
 /// <param name="Meta">类型与规模，例如「文本 · 128 字」「文件 · 2 个」。</param>
 /// <param name="HasContent">剪贴板里是否有可展示的内容。</param>
-/// <param name="Image">剪贴板里是图片时的缩略图（已 Freeze，可跨线程读）；其它类型为 <c>null</c>。</param>
+/// <param name="Image">剪贴板里是图片时的缩略图；其它类型为 <c>null</c>。</param>
 public readonly record struct ClipboardContentPreview(
     string Kind,
     string Text,
     string Meta,
     bool HasContent,
-    BitmapSource? Image = null);
+    ImageSource? Image = null);
 
 /// <summary>
 /// 读取**当前**系统剪贴板内容用于界面展示。
@@ -24,7 +23,7 @@ public readonly record struct ClipboardContentPreview(
 /// <remarks>
 /// 只读：不监听变化、不留历史、不落盘，也不参与跨设备同步（同步本身由小米电脑管家负责）。
 /// 手机复制的内容由原生宿主写进本机剪贴板，所以这里读到的就是「跨设备剪贴板」到手的内容。
-/// 必须在 STA（界面）线程调用；剪贴板被别的程序独占时返回 <c>busy</c> 而不是抛异常。
+/// 走 AwAUI 平台剪贴板服务；读取失败时返回 <c>busy</c> 而不是抛异常。
 /// </remarks>
 public static class ClipboardContentReader
 {
@@ -39,13 +38,13 @@ public static class ClipboardContentReader
     private static int _cachedLines;
     private static ClipboardContentPreview _cached;
 
-    /// <summary>读一次当前剪贴板；调用方线程需为 STA。</summary>
+    /// <summary>读一次当前剪贴板；需在 UI 线程调用。</summary>
     /// <param name="maxLines">预览最多显示几行（由调用方按控件高度决定，避免文字被裁掉半行）。</param>
     /// <remarks>
     /// 用 <c>GetClipboardSequenceNumber</c> 做缓存：界面每 2 秒回读一次，
     /// 内容没变时直接返回上次结果，不会反复解码那张图片（大图解码一次要几十毫秒）。
     /// </remarks>
-    public static ClipboardContentPreview Read(int maxLines = DefaultPreviewLines)
+    public static async Task<ClipboardContentPreview> ReadAsync(int maxLines = DefaultPreviewLines)
     {
         var lines = Math.Max(1, maxLines);
         var sequence = GetClipboardSequenceNumber();
@@ -60,7 +59,7 @@ public static class ClipboardContentReader
             }
         }
 
-        var preview = ReadCore(lines);
+        var preview = await ReadCoreAsync(lines).ConfigureAwait(true);
 
         // 「被占用」是一次性失败，不写进缓存：下一次回读要重新尝试
         if (sequence != 0 && preview.Kind != "busy")
@@ -76,64 +75,63 @@ public static class ClipboardContentReader
         return preview;
     }
 
-    private static ClipboardContentPreview ReadCore(int maxLines)
+    private static async Task<ClipboardContentPreview> ReadCoreAsync(int maxLines)
     {
+        var clipboard = App.Current?.Platform.Clipboard;
+        if (clipboard is null)
+        {
+            return new ClipboardContentPreview("empty", "剪贴板不可用", "不可用", false);
+        }
+
         try
         {
-            if (Clipboard.ContainsText(TextDataFormat.UnicodeText))
+            var raw = await clipboard.GetTextAsync().ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(raw))
             {
-                var raw = Clipboard.GetText(TextDataFormat.UnicodeText);
-                if (!string.IsNullOrWhiteSpace(raw))
-                {
-                    var text = Trim(raw, maxLines);
-                    return new ClipboardContentPreview(
-                        "text",
-                        text,
-                        $"文本 · {raw.Length} 字",
-                        true);
-                }
+                var text = Trim(raw, maxLines);
+                return new ClipboardContentPreview(
+                    "text",
+                    text,
+                    $"文本 · {raw.Length} 字",
+                    true);
             }
 
-            if (Clipboard.ContainsFileDropList())
+            var files = await clipboard.GetFilesAsync().ConfigureAwait(true);
+            if (files.Count > 0)
             {
-                var files = Clipboard.GetFileDropList();
-                if (files.Count > 0)
+                var names = files
+                    .Select(file => file.Name)
+                    .Where(name => !string.IsNullOrWhiteSpace(name))
+                    .Take(3)
+                    .ToArray();
+
+                var text = string.Join("\n", names);
+                if (files.Count > names.Length)
                 {
-                    var names = files.Cast<string>()
-                        .Select(path => Path.GetFileName(path))
-                        .Where(name => !string.IsNullOrWhiteSpace(name))
-                        .Take(3)
-                        .ToArray();
-
-                    var text = string.Join("\n", names);
-                    if (files.Count > names.Length)
-                    {
-                        text += $"\n…另有 {files.Count - names.Length} 个文件";
-                    }
-
-                    return new ClipboardContentPreview(
-                        "files",
-                        text,
-                        $"文件 · {files.Count} 个",
-                        true);
+                    text += $"\n…另有 {files.Count - names.Length} 个文件";
                 }
+
+                return new ClipboardContentPreview(
+                    "files",
+                    text,
+                    $"文件 · {files.Count} 个",
+                    true);
             }
 
-            if (Clipboard.ContainsImage())
+            var image = await clipboard.GetImageAsync().ConfigureAwait(true);
+            if (image is not null)
             {
-                var image = Clipboard.GetImage();
-                image?.Freeze();
                 return new ClipboardContentPreview(
                     "image",
                     "剪贴板里是一张图片",
-                    image is null ? "图片" : $"图片 · {image.PixelWidth}×{image.PixelHeight}",
+                    $"图片 · {image.Width}×{image.Height}",
                     true,
-                    image);
+                    ImageSource.FromBitmap(image));
             }
 
             return new ClipboardContentPreview("empty", "剪贴板为空", "空", false);
         }
-        catch (ExternalException)
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException)
         {
             // 剪贴板同一时刻只允许一个占用者：别的程序正在写入时先给一句可读的提示
             return new ClipboardContentPreview("busy", "剪贴板正被其他程序占用", "读取失败", false);

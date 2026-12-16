@@ -1,31 +1,24 @@
 using Microsoft.Win32;
-using System.Windows;
 
 namespace MiHome.Desktop.Services;
 
 /// <summary>
-/// 浅色 / 深色主题切换：整套替换 App.xaml 合并字典里的第 0 本（色板）。
+/// 浅色 / 深色主题切换：更新 AwAUI 界面的 CSS 变量色板，并通知页面与图标刷新。
 /// </summary>
-/// <remarks>
-/// 页面只写 <c>{DynamicResource ...}</c>，切换时不需要重建界面；SVG 图标有明暗两套变体，
-/// 由 <see cref="ThemeChanged"/> 通知 <c>SvgIcon</c> 重新取图。
-/// </remarks>
 public static class ThemeService
 {
-    private const string LightUri = "Themes/Colors.Light.xaml";
-    private const string DarkUri = "Themes/Colors.Dark.xaml";
-
-    private static bool _applied;
-
     /// <summary>当前是否为深色。</summary>
-    public static bool IsDark { get; private set; } = true;
+    public static bool IsDark => UiTheme.IsDark;
 
-    /// <summary>主题变化后触发（图标等非画刷资源需要主动刷新）。</summary>
+    /// <summary>主题变化后触发（AccentColorService 也走同一条刷新链路）。</summary>
     public static event EventHandler? ThemeChanged;
+
+    private static bool _wired;
 
     /// <summary>按设置值（<c>system</c> / <c>light</c> / <c>dark</c>）应用主题。</summary>
     public static void Apply(string theme)
     {
+        EnsureWired();
         var dark = theme switch
         {
             "light" => false,
@@ -33,32 +26,19 @@ public static class ThemeService
             _ => IsSystemDark(),
         };
 
-        if (_applied && dark == IsDark)
-        {
-            return;
-        }
-
-        var dictionaries = Application.Current?.Resources.MergedDictionaries;
-        if (dictionaries is null || dictionaries.Count == 0)
-        {
-            return;
-        }
-
-        dictionaries[0] = new ResourceDictionary
-        {
-            Source = new Uri(dark ? DarkUri : LightUri, UriKind.Relative),
-        };
-
-        IsDark = dark;
-        _applied = true;
-        ThemeChanged?.Invoke(null, EventArgs.Empty);
+        UiTheme.SetDark(dark);
     }
 
-    /// <summary>强制重放一次（启动时第一次调用就走完整的替换流程）。</summary>
+    /// <summary>强制重放一次（启动时第一次调用就应用设置）。</summary>
     public static void ApplyInitial(string theme)
     {
-        _applied = false;
-        Apply(theme);
+        EnsureWired();
+        UiTheme.SetDark(theme switch
+        {
+            "light" => false,
+            "dark" => true,
+            _ => IsSystemDark(),
+        });
     }
 
     /// <summary>读注册表判断系统是否为深色（读不到时按浅色）。</summary>
@@ -75,5 +55,16 @@ public static class ThemeService
             AppLog.Warn($"读取系统主题失败：{ex.Message}");
             return false;
         }
+    }
+
+    private static void EnsureWired()
+    {
+        if (_wired)
+        {
+            return;
+        }
+
+        _wired = true;
+        UiTheme.Changed += (_, e) => ThemeChanged?.Invoke(null, e);
     }
 }
