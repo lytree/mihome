@@ -25,6 +25,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     private InterconnectEnvironment? _environment;
     private string _hostProductTitle = "互联服务";
     private string _hostHintText = string.Empty;
+    private string _hostHintShortText = string.Empty;
     private string _reconnectHostToolTip = "重建互联会话，并让宿主按需拉起";
     private bool _canLoginPcAccount;
     private string _xpmInstallText = "尚未检测";
@@ -282,6 +283,13 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     {
         get => _hostHintText;
         private set => SetProperty(ref _hostHintText, value);
+    }
+
+    /// <summary>窄版（控制中心浮层）用的短说明，只保留「装什么、装路径谁管」。</summary>
+    public string HostHintShortText
+    {
+        get => _hostHintShortText;
+        private set => SetProperty(ref _hostHintShortText, value);
     }
 
     /// <summary>「重新拉起宿主」按钮的提示，跟随当前后端换宿主名。</summary>
@@ -869,6 +877,9 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
             : "安装路径由小米互联服务自身管理，本页只读版本与宿主状态。未检测到时先安装小米互联服务，"
               + "再点「刷新环境」；宿主 MiPcContinuity 空闲会自行退出，连接时由 MiHome 拉起。"
               + "宿主是全局单实例：官方客户端在本机运行时，MiHome 连不上，反之亦然。";
+        HostHintShortText = isXpm
+            ? "未检测到时先安装小米电脑管家，再点「刷新」重新检测；安装路径由管家自身管理。"
+            : "未检测到时先安装小米互联服务，再点「刷新」重新检测；安装路径由互联服务自身管理。";
 
         EnvironmentStatusText = environment.AllCoreServicesRunning
             ? "核心服务齐全（连接时会由宿主按需修复缺失项）"

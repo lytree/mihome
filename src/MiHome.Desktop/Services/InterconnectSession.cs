@@ -58,6 +58,12 @@ public sealed class InterconnectSession : IAsyncDisposable
         _ => "—",
     };
 
+    /// <summary>
+    /// 本端能否代用户打开小米账号登录窗：只有小米电脑管家的 <c>mi_pc_business_thrift</c> 提供
+    /// <c>request_login</c>；互联服务的账号由官方客户端自己管，本端只能读宿主回报的登录态。
+    /// </summary>
+    public bool CanRequestPcLogin => Backend == InterconnectBackend.Xpm;
+
     /// <summary>宿主的路径与定位来源；未连接 / 未定位时给出原因。</summary>
     public string HostLocationDescription => Backend switch
     {

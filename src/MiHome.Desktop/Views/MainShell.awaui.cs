@@ -479,7 +479,7 @@ public partial class MainShell : Component
             PcAccountInfo? account = null;
             try
             {
-                account = await AppServices.Interconnect.GetPcAccountAsync().ConfigureAwait(true);
+                account = (await AppServices.Interconnect.ReadAccountAsync().ConfigureAwait(true)).Account;
             }
             catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException)
             {

@@ -123,6 +123,19 @@ public sealed class App : Application
         base.OnExit(exitCode);
     }
 
+    /// <summary>结束本进程拉起过的 HC 原生宿主；异常（未初始化 / 非 Windows）不影响退出。</summary>
+    private static void KillOwnedNativeHosts()
+    {
+        try
+        {
+            MiHome.Interconnect.Hosting.NativeInterconnectHost.KillOwnedHosts();
+        }
+        catch
+        {
+            // 退出路径上任何异常都不上抛。
+        }
+    }
+
     private void OnMainWindowOpened()
     {
         if (_window is null)

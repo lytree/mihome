@@ -226,7 +226,7 @@ static string TrimVersionRange(string version)
 
 // 只读需要的框架：AwAUI 桌面端的 runtimeconfig 里只有 Microsoft.NETCore.App。
 // （自包含还原还会顺手带上 WindowsDesktop / AspNetCore 的 pack，本项目不再引用，不往包里放。）
-(string Core, string? WindowsDesktop) ReadRuntimePackVersions(string assetsPath, JsonDocument doc)
+string ReadRuntimePackVersions(string assetsPath, JsonDocument doc)
 {
     if (!doc.RootElement.TryGetProperty("project", out var project) ||
         !project.TryGetProperty("frameworks", out var frameworks))
@@ -234,7 +234,7 @@ static string TrimVersionRange(string version)
         throw new CakeException($"{assetsPath} 里没有 project.frameworks 段");
     }
 
-    string core = string.Empty, desktop = string.Empty;
+    string core = string.Empty;
     foreach (var framework in frameworks.EnumerateObject())
     {
         if (!framework.Value.TryGetProperty("downloadDependencies", out var deps)) continue;
@@ -244,7 +244,6 @@ static string TrimVersionRange(string version)
             var version = dep.TryGetProperty("version", out var v) ? TrimVersionRange(v.GetString() ?? string.Empty) : string.Empty;
             if (string.IsNullOrEmpty(version)) continue;
             if (name == $"Microsoft.NETCore.App.Runtime.{runtime}") core = version;
-            if (name == $"Microsoft.WindowsDesktop.App.Runtime.{runtime}") desktop = version;
         }
     }
 
@@ -255,7 +254,7 @@ static string TrimVersionRange(string version)
             "自包含还原没跑或 RID 写错了");
     }
 
-    return (core, string.IsNullOrEmpty(desktop) ? null : desktop);
+    return core;
 }
 
 // 把一个 runtime pack 的 runtimes/<rid> 摊成安装布局：
@@ -305,8 +304,8 @@ void BuildRuntimeRoot(string destDir)
 {
     Information($"布置共享 .NET 运行时（{runtime}）→ {destDir}");
 
-    // 自包含还原：只有它会把 Microsoft.NETCore.App.Runtime.<rid> / Microsoft.WindowsDesktop.App.Runtime.<rid>
-    // 拉进包缓存，并把 SDK 选定的版本写进 assets 的 downloadDependencies。
+    // 自包含还原：只有它会把 Microsoft.NETCore.App.Runtime.<rid> 拉进包缓存，
+    // 并把 SDK 选定的版本写进 assets 的 downloadDependencies。
     DotNetRestore(DesktopProject, new DotNetRestoreSettings
     {
         MSBuildSettings = new DotNetMSBuildSettings()
@@ -316,11 +315,9 @@ void BuildRuntimeRoot(string destDir)
 
     var assetsPath = $"{System.IO.Path.GetDirectoryName(DesktopProject)?.Replace('\\', '/')}/obj/project.assets.json";
     using var assets = JsonDocument.Parse(System.IO.File.ReadAllText(assetsPath));
-    var (coreVer, desktopVer) = ReadRuntimePackVersions(assetsPath, assets);
+    var coreVer = ReadRuntimePackVersions(assetsPath, assets);
     var nuget = PackageRootFromAssets(assets);
-    Information($"运行时包：Microsoft.NETCore.App {coreVer}"
-        + (desktopVer is null ? string.Empty : $"、Microsoft.WindowsDesktop.App {desktopVer}")
-        + $"（{nuget}）");
+    Information($"运行时包：Microsoft.NETCore.App {coreVer}（{nuget}）");
 
     // 只清 host/ 与 shared/ 两个子目录——destDir 里还躺着刚发布的应用本体。
     System.IO.Directory.CreateDirectory(destDir);
@@ -330,23 +327,13 @@ void BuildRuntimeRoot(string destDir)
         if (System.IO.Directory.Exists(sub)) CleanDirectory(sub);
     }
 
-    var packs = desktopVer is null
-        ? new[] { (Name: "Microsoft.NETCore.App", Version: coreVer) }
-        : new[]
-        {
-            (Name: "Microsoft.NETCore.App", Version: coreVer),
-            (Name: "Microsoft.WindowsDesktop.App", Version: desktopVer!),
-        };
-    foreach (var (name, version) in packs)
+    var pack = System.IO.Path.Combine(nuget, $"microsoft.netcore.app.runtime.{runtime}", coreVer);
+    if (!System.IO.Directory.Exists(pack))
     {
-        var pack = System.IO.Path.Combine(nuget, $"{name.ToLowerInvariant()}.runtime.{runtime}", version);
-        if (!System.IO.Directory.Exists(pack))
-        {
-            throw new CakeException($"找不到 {name}/{runtime} 的运行时包：{pack}（还原没把它拉下来？）");
-        }
-
-        CopyRuntimePack(pack, name, version, destDir);
+        throw new CakeException($"找不到 Microsoft.NETCore.App/{runtime} 的运行时包：{pack}（还原没把它拉下来？）");
     }
+
+    CopyRuntimePack(pack, "Microsoft.NETCore.App", coreVer, destDir);
 
     var hostFiles = System.IO.Directory.GetFiles(System.IO.Path.Combine(destDir, "host"), "*", System.IO.SearchOption.AllDirectories).Length;
     var sharedFiles = System.IO.Directory.GetFiles(System.IO.Path.Combine(destDir, "shared"), "*", System.IO.SearchOption.AllDirectories).Length;

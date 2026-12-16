@@ -613,16 +613,16 @@ git push origin v0.3.0
 - Windows 运行包**与本地跑的是同一份产物**（2026-11-21 起发布只有 `PublishDesktop` 一个 target）：
   `artifacts/publish/desktop/`，没有 `publish/windows/<版本>` 那一层复制。
   `mihome-desktop.exe`、`mihome-desktop.dll` 与其余应用 dll 同级，
-  界面资源（`Assets/`：SVG 图标与 ico；字体已打进程序集）也在根目录，
-  **.NET 运行时单独放在** `host/`（hostfxr）与 `shared/`（Microsoft.NETCore.App +
-  Microsoft.WindowsDesktop.App）里，apphost 内嵌 `AppHostRelativeDotNet="."` 指过去；
+  界面资源（`Assets/`：SVG 图标、字体、背景与 ico，以及 `Styles/app.css`）也在根目录，
+  **.NET 运行时单独放在** `host/`（hostfxr）与 `shared/`（Microsoft.NETCore.App）里，
+  apphost 内嵌 `AppHostRelativeDotNet="."` 指过去；
   另带 `LICENSE` 与 `README-WINDOWS.txt`。构建时会校验运行时布局、
   **反向断言运行时没有漏回根目录**（出现 `coreclr.dll` / `System.Private.CoreLib.dll` 即失败）、
   拒绝根目录出现 `.cmd` / `.ps1` 中转脚本、拒绝残留 `bin/` 与 `native-interconnect/`；
   **脚本不产 zip**（2026-11-17），Release 附件里的 `mihome-windows-<版本>-x64.zip`
   由 release 作业从这份目录现打。
-- 运行包**自带 .NET 运行时**（`host/` + `shared/`，约 155 MB），目标机不再需要装
-  .NET 10 桌面运行时或 Windows App Runtime；互联 / 妙享桌面仍需另行安装**小米电脑管家**，
+- 运行包**自带 .NET 运行时**（`host/` + `shared/`，约 80 MB），目标机不再需要装
+  .NET 10 运行时或 Windows App Runtime；互联 / 妙享桌面仍需另行安装**小米电脑管家**，
   缺失时**不回退进程内 Mock**，界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。
 - 流水线会用桌面端程序集的 `ProductVersion`（形如 `0.4.0+<sha>`）自检产物版本是否等于 tag，
   避免「发出去的包还是上个版本」。
