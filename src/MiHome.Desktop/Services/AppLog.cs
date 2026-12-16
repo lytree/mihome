@@ -4,7 +4,7 @@ using Serilog.Events;
 namespace MiHome.Desktop.Services;
 
 /// <summary>
-/// 运行日志门面：所有日志统一走 Serilog，控制台与文件双输出，按天滚动落到
+/// 运行日志门面：所有日志统一走 Serilog，落盘到
 /// <c>%LOCALAPPDATA%\MiHome.NET\logs\desktop-.log</c>。
 /// </summary>
 /// <remarks>
@@ -88,10 +88,10 @@ public static class AppLog
         try
         {
             Directory.CreateDirectory(LogDirectory);
+            // GUI 进程没有控制台，Console sink 纯属白载一个 DLL；只留文件输出。
             var logger = new LoggerConfiguration()
-                .MinimumLevel.Debug()
+                .MinimumLevel.Information()
                 .Enrich.WithProperty("module", "desktop")
-                .WriteTo.Console(outputTemplate: OutputTemplate)
                 .WriteTo.File(
                     LogFilePath,
                     rollingInterval: RollingInterval.Day,
