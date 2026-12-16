@@ -37,7 +37,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     private string _hyperConnectText = "尚未检测";
     private string _aiServiceText = "尚未检测";
     private string _environmentStatusText = "正在检测互联运行环境…";
-    private string _hostUpdateStatus = "尚未检查小米电脑管家更新";
+    private string _hostUpdateStatus = "尚未检查 HyperConnect 更新";
     private bool _hasHostUpdate;
     private string _latestHostVersion = string.Empty;
     private bool _isCleaningUp;
@@ -626,10 +626,10 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         return $"{label}：{name}{suffix}";
     }
 
-    /// <summary>触发小米电脑管家更新检查；最新版本异步从会话的 HostUpdateChecked 回来。</summary>
+    /// <summary>触发 HyperConnect 更新检查；最新版本异步从会话的 HostUpdateChecked 回来。</summary>
     private async Task CheckHostUpdateAsync()
     {
-        HostUpdateStatusText = "正在检查小米电脑管家更新…";
+        HostUpdateStatusText = "正在检查 HyperConnect 更新…";
         HasHostUpdate = false;
         _latestHostVersion = string.Empty;
 
@@ -640,10 +640,10 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         }
 
         await AppServices.Interconnect.CheckHostUpdateAsync().ConfigureAwait(true);
-        HostUpdateStatusText = "已发起更新检查，等待小米电脑管家返回最新版本…";
+        HostUpdateStatusText = "已发起更新检查，等待 HyperConnect 返回最新版本…";
     }
 
-    /// <summary>请求官方下载更新包；下载与安装都由小米电脑管家自己完成。</summary>
+    /// <summary>请求官方下载更新包；下载与安装都由 HyperConnect 自己完成。</summary>
     private async Task DownloadHostUpdateAsync()
     {
         if (!HasHostUpdate)
@@ -652,10 +652,10 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         }
 
         var version = _latestHostVersion;
-        HostUpdateStatusText = $"正在请求小米电脑管家下载 {version}…";
+        HostUpdateStatusText = $"正在请求 HyperConnect 下载 {version}…";
         await AppServices.Interconnect.RequestHostUpdatePackageAsync().ConfigureAwait(true);
         HasHostUpdate = false;
-        HostUpdateStatusText = $"已请求小米电脑管家下载 {version}，下载与安装由官方流程完成";
+        HostUpdateStatusText = $"已请求 HyperConnect 下载 {version}，下载与安装由官方流程完成";
     }
 
     private void OnHostUpdateChecked(JsonNode? parameters)
@@ -665,7 +665,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     {
         if (XpmCallbackServer.ParseHostUpdate(parameters) is not { } update)
         {
-            HostUpdateStatusText = "更新检查超时，小米电脑管家未返回版本信息";
+            HostUpdateStatusText = "更新检查超时，HyperConnect 未返回版本信息";
             return;
         }
 

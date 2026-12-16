@@ -508,7 +508,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         {
             throw new InterconnectException(
                 InterconnectErrors.NativeHostNotFound,
-                "未连接小米电脑管家（更新检查只在管家后端可用）");
+                "未连接 HyperConnect（更新检查只在 HyperConnect 后端可用）");
         }
 
         await xpm.InvokeAsync(
@@ -526,7 +526,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         {
             throw new InterconnectException(
                 InterconnectErrors.NativeHostNotFound,
-                "未连接小米电脑管家（更新下载只在管家后端可用）");
+                "未连接 HyperConnect（更新下载只在 HyperConnect 后端可用）");
         }
 
         await xpm.InvokeAsync(

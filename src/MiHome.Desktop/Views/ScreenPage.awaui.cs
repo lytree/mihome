@@ -1,4 +1,3 @@
-using System.Collections.Specialized;
 using System.ComponentModel;
 using AwAUI.UI;
 using MiHome.Desktop.Services;
@@ -6,7 +5,7 @@ using MiHome.Desktop.ViewModels;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>妙享桌面页：目标设备设置、快捷键与最近应用（共享控制在控制中心里）。</summary>
+/// <summary>妙享桌面页：目标设备设置与快捷键（最近应用与共享控制在概览 / 控制中心里）。</summary>
 public partial class ScreenPage : AwAUI.UI.Component, IRefreshablePage
 {
     private readonly State<int> _rev = new(0);
@@ -26,11 +25,6 @@ public partial class ScreenPage : AwAUI.UI.Component, IRefreshablePage
         SyncShortcuts();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Settings.PropertyChanged += OnSettingsPropertyChanged;
-        ViewModel.RecentApps.CollectionChanged += OnRecentAppsChanged;
-        foreach (var item in ViewModel.RecentApps)
-        {
-            item.PropertyChanged += OnRecentAppPropertyChanged;
-        }
 
         ViewModel.ToastRequested += OnToastRequested;
         UiTheme.Changed += OnThemeChanged;
@@ -57,11 +51,6 @@ public partial class ScreenPage : AwAUI.UI.Component, IRefreshablePage
     {
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         ViewModel.Settings.PropertyChanged -= OnSettingsPropertyChanged;
-        ViewModel.RecentApps.CollectionChanged -= OnRecentAppsChanged;
-        foreach (var item in ViewModel.RecentApps)
-        {
-            item.PropertyChanged -= OnRecentAppPropertyChanged;
-        }
 
         ViewModel.ToastRequested -= OnToastRequested;
         UiTheme.Changed -= OnThemeChanged;
@@ -83,30 +72,6 @@ public partial class ScreenPage : AwAUI.UI.Component, IRefreshablePage
         SyncShortcuts();
         _rev.Value++;
     }
-
-    private void OnRecentAppsChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (e.OldItems is not null)
-        {
-            foreach (RecentAppItem item in e.OldItems)
-            {
-                item.PropertyChanged -= OnRecentAppPropertyChanged;
-            }
-        }
-
-        if (e.NewItems is not null)
-        {
-            foreach (RecentAppItem item in e.NewItems)
-            {
-                item.PropertyChanged -= OnRecentAppPropertyChanged;
-                item.PropertyChanged += OnRecentAppPropertyChanged;
-            }
-        }
-
-        _rev.Value++;
-    }
-
-    private void OnRecentAppPropertyChanged(object? sender, PropertyChangedEventArgs e) => _rev.Value++;
 
     private void OnToastRequested(string text)
     {
@@ -150,14 +115,5 @@ public partial class ScreenPage : AwAUI.UI.Component, IRefreshablePage
         _shortcutRecentTask = value ?? string.Empty;
         ViewModel.ShortcutRecentTask = _shortcutRecentTask;
         _rev.Value++;
-    }
-
-    private void RunRecentApp(RecentAppItem item, bool open)
-    {
-        var command = open ? item.OpenCommand : item.DisconnectCommand;
-        if (command.CanExecute(null))
-        {
-            command.Execute(null);
-        }
     }
 }

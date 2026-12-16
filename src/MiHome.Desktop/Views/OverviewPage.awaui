@@ -149,6 +149,43 @@
                         }
                     </div>
 
+                    <!-- 最近应用 -->
+                    <div class="card col" style="gap:8px">
+                        <div class="row-between">
+                            <div class="row">
+                                <Icon Document="@IconLoader.Load("btnicon/MiDrop_Opened")" Size="18px" />
+                                <text class="section-title">最近应用</text>
+                            </div>
+                            <Button Class="btn-link" @onclick="e => { if (ViewModel.Screen.RefreshRecentAppsCommand.CanExecute(null)) ViewModel.Screen.RefreshRecentAppsCommand.Execute(null); }">刷新</Button>
+                        </div>
+
+                        @if (!ViewModel.Screen.HasRecentApps)
+                        {
+                            <text class="caption wrap">@ViewModel.Screen.RecentAppsStatus</text>
+                        }
+                        else
+                        {
+                            @foreach (var app in ViewModel.Screen.RecentApps.ToArray())
+                            {
+                                <div class="row" @key="app.Id" style="margin-top:2px">
+                                    <div style="position:relative;width:32px;height:32px;flex:none;border-radius:8px;background-color:var(--icon-bg)">
+                                        <text class="secondary-text" style="position:absolute;left:10px;top:7px">@app.Initial</text>
+                                        @if (app.Icon is not null)
+                                        {
+                                            <img src="@app.Icon" alt="" style="position:absolute;left:1px;top:1px;width:30px;height:30px;object-fit:contain" />
+                                        }
+                                    </div>
+                                    <div class="col grow" style="gap:1px">
+                                        <text class="card-title ellipsis">@app.Title</text>
+                                        <text class="caption ellipsis">@app.Id</text>
+                                    </div>
+                                    <Button Class="btn-link" IsEnabled="@app.OpenCommand.CanExecute(null)" @onclick="e => RunRecentApp(app, true)">打开</Button>
+                                    <Button Class="btn-link" IsEnabled="@app.DisconnectCommand.CanExecute(null)" @onclick="e => RunRecentApp(app, false)">断开</Button>
+                                </div>
+                            }
+                        }
+                    </div>
+
                     <!-- 跨设备剪贴板 -->
                     <div class="card col" style="gap:8px">
                         <div class="row-between">

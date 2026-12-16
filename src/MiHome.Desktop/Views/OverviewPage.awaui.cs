@@ -10,7 +10,7 @@ using MiHome.Interconnect.Client;
 
 namespace MiHome.Desktop.Views;
 
-/// <summary>「概览」页：当前设备大卡片 + 互传 / 妙享桌面 / 剪贴板 / 设备互联四张能力卡。</summary>
+/// <summary>「概览」页：当前设备大卡片 + 互传 / 妙享桌面 / 最近应用 / 剪贴板 / 设备互联五张能力卡。</summary>
 /// <remarks>
 /// 互传卡片同时是拖放区：拖文件进来发给当前选中设备；管理员权限下系统会拦掉拖拽，
 /// 卡片上直接说明原因并保留「选择文件发送」。剪贴板卡片只显示内容预览，每 2 秒回读一次。
@@ -45,6 +45,11 @@ public partial class OverviewPage : AwAUI.UI.Component, IRefreshablePage
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Devices.CollectionChanged += OnDevicesChanged;
         ViewModel.Screen.PropertyChanged += OnScreenPropertyChanged;
+        ViewModel.Screen.RecentApps.CollectionChanged += OnRecentAppsChanged;
+        foreach (var item in ViewModel.Screen.RecentApps)
+        {
+            item.PropertyChanged += OnRecentAppPropertyChanged;
+        }
         ViewModel.Transfers.PropertyChanged += OnTransfersPropertyChanged;
         ViewModel.Transfers.Transfers.CollectionChanged += OnTransfersCollectionChanged;
         ViewModel.ToastRequested += OnToastRequested;
@@ -79,6 +84,11 @@ public partial class OverviewPage : AwAUI.UI.Component, IRefreshablePage
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         ViewModel.Devices.CollectionChanged -= OnDevicesChanged;
         ViewModel.Screen.PropertyChanged -= OnScreenPropertyChanged;
+        ViewModel.Screen.RecentApps.CollectionChanged -= OnRecentAppsChanged;
+        foreach (var item in ViewModel.Screen.RecentApps)
+        {
+            item.PropertyChanged -= OnRecentAppPropertyChanged;
+        }
         ViewModel.Transfers.PropertyChanged -= OnTransfersPropertyChanged;
         ViewModel.Transfers.Transfers.CollectionChanged -= OnTransfersCollectionChanged;
         ViewModel.Transfers.Settings.PropertyChanged -= OnSettingsPropertyChanged;
@@ -102,6 +112,30 @@ public partial class OverviewPage : AwAUI.UI.Component, IRefreshablePage
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e) => _rev.Value++;
 
     private void OnScreenPropertyChanged(object? sender, PropertyChangedEventArgs e) => _rev.Value++;
+
+    private void OnRecentAppsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems is not null)
+        {
+            foreach (RecentAppItem item in e.OldItems)
+            {
+                item.PropertyChanged -= OnRecentAppPropertyChanged;
+            }
+        }
+
+        if (e.NewItems is not null)
+        {
+            foreach (RecentAppItem item in e.NewItems)
+            {
+                item.PropertyChanged -= OnRecentAppPropertyChanged;
+                item.PropertyChanged += OnRecentAppPropertyChanged;
+            }
+        }
+
+        _rev.Value++;
+    }
+
+    private void OnRecentAppPropertyChanged(object? sender, PropertyChangedEventArgs e) => _rev.Value++;
 
     private void OnTransfersPropertyChanged(object? sender, PropertyChangedEventArgs e) => _rev.Value++;
 
@@ -225,6 +259,15 @@ public partial class OverviewPage : AwAUI.UI.Component, IRefreshablePage
     private static void RunCommand(ICommand? command)
     {
         if (command?.CanExecute(null) == true)
+        {
+            command.Execute(null);
+        }
+    }
+
+    private static void RunRecentApp(RecentAppItem item, bool open)
+    {
+        var command = open ? item.OpenCommand : item.DisconnectCommand;
+        if (command.CanExecute(null))
         {
             command.Execute(null);
         }

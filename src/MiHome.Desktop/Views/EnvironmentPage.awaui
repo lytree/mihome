@@ -76,13 +76,13 @@
 
             <!-- 管家更新 -->
             <div class="card col" style="margin-top:4px">
-                <text class="section-title">小米电脑管家更新</text>
+                <text class="section-title">HyperConnect 更新</text>
                 <text class="caption wrap" style="margin-top:4px">@ViewModel.HostUpdateStatusText</text>
                 <div class="row" style="margin-top:4px">
                     <Button Class="btn" IsEnabled="@ViewModel.CheckHostUpdateCommand.CanExecute(null)" @onclick="e => RunCommand(ViewModel.CheckHostUpdateCommand)">检查更新</Button>
                     <Button Class="btn" IsEnabled="@ViewModel.CanDownloadHostUpdate" @onclick="e => RunCommand(ViewModel.DownloadHostUpdateCommand)">下载更新</Button>
                 </div>
-                <text class="caption wrap">更新检查与下载都交给小米电脑管家自身完成，安装同样走官方流程。</text>
+                <text class="caption wrap">更新检查与下载都交给 HyperConnect 自身完成，安装同样走官方流程。</text>
             </div>
 
             <!-- 官方组件清理 -->
