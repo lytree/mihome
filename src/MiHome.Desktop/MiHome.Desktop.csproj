@@ -32,8 +32,6 @@
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
-    <!-- 设置落盘：EF Core + SQLite（只在桌面端引入，MiHome.Interconnect 保持零第三方依赖） -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
     <!-- AwAUI 运行时、标准控件与 .awaui 标记编译器 -->
     <PackageReference Include="AwAUI" Version="0.2.19" />
     <PackageReference Include="AwAUI.Markup" Version="0.2.19" />
