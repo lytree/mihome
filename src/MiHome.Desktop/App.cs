@@ -97,7 +97,7 @@ public sealed class App : Application
         NotificationCenter = new NotificationCenter(Ui);
 
         // 互联域的组合根：必须在任何互联页面创建之前初始化
-        AppServices.Initialize(Settings, Ui, NotificationCenter);
+        AppServices.Initialize(Settings, Ui, NotificationCenter, Platform.Notifications);
         AppServices.TransferInbox.ArrivalPending += OnTransferArrivalPending;
         _ = StartInterconnectAsync();
     }

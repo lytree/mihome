@@ -43,7 +43,7 @@ MiHome/
    └─ HyperConnect/2.0.3.566/  8,650 文件 / 1,056.32 MB；资产索引见 docs/hyperconnect/00-re-index.md
 ```
 
-不进 sln 的 Windows 专用工程：`MiHome.Desktop`（只做设备互联的单一应用；`net10.0-windows` + AwAUI 界面栈，
+不进 sln 的 Windows 专用工程：`MiHome.Desktop`（只做设备互联的单一应用；`net10.0` + AwAUI 界面栈，
 进了 sln 会让 Linux CI 红；CI 里单独设桌面端作业）。
 
 ---

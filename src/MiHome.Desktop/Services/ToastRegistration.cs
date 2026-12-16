@@ -20,6 +20,40 @@ internal static class ToastRegistration
     private const string ShortcutName = "小米互联.lnk";
 
     private static bool _done;
+    private static bool _processIdSet;
+
+    /// <summary>
+    /// 把进程 AppUserModelID 固定为 <see cref="AppUserModelId"/>。
+    /// AwAUI 的 Win32 通知服务按进程 AUMID 调用 <c>CreateToastNotifierWithId</c>；
+    /// 不设的话它会退回 <c>AppDomain.FriendlyName</c>，与快捷方式里注册的 AUMID 对不上，原生 Toast 会失败。
+    /// </summary>
+    public static void EnsureProcessAppUserModelId()
+    {
+        if (_processIdSet)
+        {
+            return;
+        }
+
+        try
+        {
+            var hr = SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
+            if (hr == 0)
+            {
+                _processIdSet = true;
+                return;
+            }
+
+            AppLog.Warn($"设置进程 AppUserModelID 失败：0x{hr:X8}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"设置进程 AppUserModelID 失败：{ex.Message}");
+        }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(
+        [MarshalAs(UnmanagedType.LPWStr)] string appId);
 
     /// <summary>保证开始菜单里有带 AUMID 的快捷方式；返回是否可用。</summary>
     public static bool Ensure()

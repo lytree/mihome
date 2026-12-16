@@ -145,6 +145,11 @@
 > 而那份附件只是跨作业搬一次文件。`permissions` 相应只剩 `contents: write`（附件走 Release API，
 > 不占 Actions 额度），**别再往发布路径上加 `upload-artifact` / `download-artifact`**。
 
+> **2026-12-16 发版必写中文变更说明**：每次打 `v*` tag 前，在仓库根 `CHANGELOG.md` 顶部追加
+> `## <版本> — <日期>` 中文条目（变更 / 修复分条），并把 `Directory.Build.props` 的 `<Version>` 同步到该版本。
+> `release.yml` 优先取 `CHANGELOG.md` 对应版本小节作为 GitHub Release 说明（`--notes-file`），
+> 找不到小节才退回 `--generate-notes`；**不要把发版说明只写在提交信息里**。
+
 > **2026-11-04 互联口径收敛（6 → 4 项）**：互联侧只保留 4 项（小米互传、妙享桌面、设备互联、跨设备剪贴板）。
 > **屏幕镜像 / 键鼠共享**整项移出：HC 没有独立 RPC，旧 Thrift 门面与随包原生宿主已于 2026-11-04 整栈删除。
 > **屏幕扩展**整项移出（2026-11-04，驱动层风险优先）：要加载 / 依赖 UMDF / IddCx 虚拟显示驱动，存在引发电脑崩溃（蓝屏）的风险，
@@ -152,10 +157,11 @@
 
 ## 3. 其他硬约束（改动时会踩到）
 
-- **界面栈是 AwAUI，不是 WPF / WinUI 3**（2026-12-16 由 WPF 整体替换）：`MiHome.Desktop` 用 `net10.0-windows10.0.19041.0`，
+- **界面栈是 AwAUI，不是 WPF / WinUI 3**（2026-12-16 由 WPF 整体替换）：`MiHome.Desktop` 用 `net10.0`，
   不再设 `UseWPF`、不引用 WPF / WindowsAppSDK；界面由 AwAUI 0.2.19（`AwAUI` / `AwAUI.Markup` /
   `AwAUI.Desktop.Windows`）纯 C# 自绘：页面是 `Views/*.awaui` 标记 + 配套 `.awaui.cs` 与 `.awaui.css`，
-  全局样式在 `Styles/app.css`；`Windows.*`（Toast 等）仍由 TFM 的 Windows SDK 投影提供。
+  全局样式在 `Styles/app.css`；系统通知走 AwAUI 平台通知服务（`Platform.Notifications`），
+  **不引用 Windows SDK 投影**（产物不含 `Microsoft.Windows.SDK.NET.dll` / `WinRT.Runtime.dll`）。
   布局与视觉以反编译的小米电脑管家壳为准：**主窗口 1160×756（48 顶栏 + 96 图标导航栏）+ 托盘控制中心浮层 328×568**
   （四层亚克力叠加、MiSans、强调色 `#3482FF`、卡片圆角 16）。壳里与互联无关的功能项不实现。
   **主窗口本体是 WebView2 + 网页 UI**：官方 C# 侧只有窗口外壳，左栏是 96 宽图标导航（`dist/static/css` 里
@@ -166,7 +172,7 @@
 - **无 WebView**：界面只用 AwAUI 自绘，不引 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥；
   上游 Electron 侧只接协议层，不搬它的网页界面。
 - **`MiHome.Interconnect` 保持零第三方依赖**（仅 BCL）且跨平台可构建；它进 `MiHome.sln`，
-  而 `MiHome.Desktop`（只有设备互联界面）是 `net10.0-windows`，**不进 sln**。
+  而 `MiHome.Desktop`（只有设备互联界面）是 `net10.0`，**不进 sln**。
 - **桌面端不引用米家 SDK**：`MiHome.Desktop` 不引用 `MiHome.Core` / `MiHome.Ble`，也没有米家页面、
   导航、托盘入口与设置项；这两个项目仍进 sln 并可独立构建（给未来的 SDK 使用方）。
 - **没有原生服务就不能跑**：找不到原生宿主时**不回退进程内 Mock**，界面保持未连接并显示原因。

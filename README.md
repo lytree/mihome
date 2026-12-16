@@ -189,7 +189,7 @@ Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自�
 小米互传、妙享桌面、设备互联、跨设备剪贴板，外加运行环境、通知、日志与设置。
 米家设备控制不再进桌面端（`MiHome.Core` / `MiHome.Ble` 保留为 SDK，见 §1.1）。
 
-> 2026-12-16 起界面栈由 WPF 整体换成 **AwAUI 0.2.19**（`net10.0-windows10.0.19041.0`，不再设 `UseWPF`），
+> 2026-12-16 起界面栈由 WPF 整体换成 **AwAUI 0.2.19**（`net10.0`，不再设 `UseWPF`、不引 Windows SDK 投影），
 > 布局与视觉以反编译的小米电脑管家壳为准：1160×756 主窗口（48 顶栏 + 96 图标导航栏，按官方
 > `dist` 网页的骨架用 AwAUI 自绘重画，不引 WebView）+ 328×568 托盘控制中心浮层，
 > MiSans 字体、SVG 图标与亚克力底板都来自壳的安装目录（字体 / 图标 / 背景 / `Styles/app.css` 随产物复制）。
@@ -258,7 +258,7 @@ dotnet run build/build.cs -- --target=PublishDesktop --app-version=0.3.0
 
 - `.awaui` 标记编译进程序集；但 `Assets/icons/**/*.svg`、`Assets/font/*.ttf` 与 `Styles/app.css`
   是按文件路径加载的 Content，漏拷会让界面降级成「只剩文字」或丢失样式，`PublishDesktop` / CI 因此守着它们是否在产物里
-- 桌面工程**不进 `MiHome.sln`**：`net10.0-windows` 桌面工程只在 Windows 上构建，
+- 桌面工程**不进 `MiHome.sln`**：`net10.0` 桌面工程（AwAUI，只在 Windows 上构建），
   进了 sln 会让 Linux 那条 CI 直接红。CI 里单独有一个 `desktop` 作业在 windows-latest 上构建它
 
 **数据文件**（`%LOCALAPPDATA%\MiHome.NET`）：
@@ -298,10 +298,10 @@ dotnet run build/build.cs -- --target=PublishDesktop
 | 页面 | 内容 |
 | --- | --- |
 | **首页** | 本机名 + 小米互传 / 妙享桌面两张卡片（纯跳转，无通讯） |
-| **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（设备列表：每台一张小卡、当前设备整行强调色、行内 hover 出「设为常用」、刷新、移除、扫码添加、**响铃查找 / 停止响铃**、**电量（列表或 `deviceInfo.getDeviceBatteryLevel` 回读）**）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转） |
+| **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（设备列表：每台一张小卡、当前设备整行强调色、行内 hover 出「设为常用」、刷新、移除、扫码添加、**响铃查找 / 停止响铃**、**电量（列表或 `deviceInfo.getDeviceBatteryLevel` 回读）**）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转，**最近应用**：`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
 | **设备互联** | 只读的能力清单（设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板）+ 互联会话状态。~~五个本地开关~~ 已于 2026-11-04 移除：原生侧没有对应 `setFeatureSetting` 键，拨了不起作用 |
 | **小米互传** | 接收范围、保存位置、目标设备、传输列表与进度（真实 `count/transfers` 形状：文件名/文件数/体积/失败原因）、**发送（文件选择器或窗口拖拽）**、取消传输、收件接受/拒绝/取消接收、到达与完成弹系统通知 |
-| **妙享桌面** | 任务栏入口（`desktop.get/setTaskbarSwitch`）、**优先局域网互联（`get/setCanSupportWlan`）**、**投屏标题栏显示（`get/setTitleState`）**、**三个快捷键可编辑 / 回读 / 恢复默认（`get/updateShortcutKey{state:1/2/3}` + `checkShortcut` 冲突校验 + `resetShortcuts`）**、自动隐藏标题栏、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口）、**最近应用**（`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
+| **妙享桌面** | 任务栏入口（`desktop.get/setTaskbarSwitch`）、**优先局域网互联（`get/setCanSupportWlan`）**、**投屏标题栏显示（`get/setTitleState`）**、**三个快捷键可编辑 / 回读 / 恢复默认（`get/updateShortcutKey{state:1/2/3}` + `checkShortcut` 冲突校验 + `resetShortcuts`）**、自动隐藏标题栏、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口） |
 | **跨设备剪贴板** | 精简单页：剪贴板开关 + `getFeatureSettings` 回读的生效状态、同步开关快捷键、托盘入口状态、**原生「打开剪贴板」快捷键（`get/updateShortcutKey{state:10}` + `checkShortcut` 冲突校验）**；状态以原生回读为准，不以请求值为准 |
 | **设置** | 账号登录/退出、外观（跟随系统/浅色/深色）、**系统通知（测试通知）**；「设备互联」区块：小米电脑管家连接状态与宿主位置 + 重新连接、互传保存目录；诊断信息（平台 / 日志目录）、检查更新 |
 | **运行环境** | 只读检测互联宿主（`MiSmartShareHost` / `MiPcContinuity`）与安装版本 / 6 个核心服务、检查管家自身更新，以及官方组件（小米互联服务、AIService）的卸载入口 |
@@ -358,7 +358,7 @@ dotnet run build/build.cs -- --target=PublishDesktop
 | Agent 平台 | `packages/engine*`（≈900 个模块） | 不做（端侧 AI Agent 与互联无关） |
 | Mock | JS 版测试替身 | 不提供：找不到小米电脑管家时界面保持未连接并显示原因 |
 
-> `MiHome.Desktop`（只做设备互联）**不进 `MiHome.sln`**（`net10.0-windows` 桌面工程只在 Windows 构建），
+> `MiHome.Desktop`（只做设备互联）**不进 `MiHome.sln`**（`net10.0` 桌面工程只在 Windows 构建），
 > CI 里单独有一个 `desktop` 作业；契约层 `MiHome.Interconnect` 在 sln 里，Linux 也能构建与跑测试。
 
 ---

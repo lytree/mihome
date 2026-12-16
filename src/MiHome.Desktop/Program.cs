@@ -51,6 +51,9 @@ if (!MiHome.Desktop.Services.SingleInstanceGuard.TryAcquire())
 ThemeService.ApplyInitial(settings.Theme);
 AccentColorService.Apply(settings.AccentColor);
 
+// 进程 AUMID 必须在任何窗口 / 通知之前设好，AwAUI 通知服务按它找开始菜单快捷方式
+MiHome.Desktop.Services.ToastRegistration.EnsureProcessAppUserModelId();
+
 var platform = DesktopPlatform.Create();
 var app = new App(platform, settings);
 var builder = AwAppBuilder.Create()
