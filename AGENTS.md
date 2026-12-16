@@ -162,6 +162,15 @@
 > 通知中心已有界（200 条 + JSON 落盘）、设置是纯 JSON 文件，当前没有需要 SQLite / linq2db
 > 承接的内存集合；引入数据库只会加大产物与常驻内存。
 
+> **控制中心图标（2026-12-16 起）**：图标构建期由 `tools/SvgIconGen`（SharpVectors 只进这个
+> 工具，不进桌面端）转成 `Themes/Icons.generated.xaml` 的 DrawingImage 资源，内嵌 base64
+> 位图落 `Assets/genicons/*.png`（内容哈希命名 + 去重）。运行时 `SvgIcon` 继承 `Image`，
+> `IconLoader` 只查程序集内目录，**不读 SVG 文件、不引用 SharpVectors**；`build/build.cs`
+> 与产物断言因此不含 `Assets/icons`。图标随小米电脑管家升级变化后重跑
+> `dotnet run --project tools/SvgIconGen` 重新生成。运行时内存开关实测结论（csproj 注释有详情）：
+> `InvariantGlobalization` 击穿 WPF 字体缓存不能开，`ConcurrentGarbageCollection=false`
+> 反升 ~18 MB——**别再往 csproj / runtimeconfig 里加这类「优化」**。
+
 > **2026-12-16 发版必写中文变更说明**：每次打 `v*` tag 前，在仓库根 `CHANGELOG.md` 顶部追加
 > `## <版本> — <日期>` 中文条目（变更 / 修复分条），并把 `Directory.Build.props` 的 `<Version>` 同步到该版本。
 > `release.yml` 优先取 `CHANGELOG.md` 对应版本小节作为 GitHub Release 说明（`--notes-file`），

@@ -77,8 +77,7 @@ string WindowsReadmeText(string version) => string.Join(Environment.NewLine, new
     "- host/ shared/          .NET 运行时本体（hostfxr + 框架），单独放在这两个目录里；",
     "                          apphost 已内嵌「运行时在本目录下」的路径，不需要 PATH / DOTNET_ROOT，",
     "                          也**不需要**预装 .NET（2026-11-21 起随包，形状与 dotnet-install 装出来的一致）。",
-    "- Assets/icons            控制中心 SVG 图标（按当前主题选 Light / Dark 变体）。",
-    "- Assets/mihome.ico       窗口与托盘图标；字体与背景已打进程序集（Themes/*.xaml 里按 pack:// 引用）。",
+    "- Assets/mihome.ico       窗口与托盘图标；字体、背景与控制中心图标已打进程序集。",
     "",
     "exe / dll / Assets / host / shared 必须保持相对位置：只把 mihome-desktop.exe 单独拷出去是跑不起来的。",
     "根目录不提供 .cmd / .ps1 之类的中转启动脚本：双击 mihome-desktop.exe 即可运行。",
@@ -407,7 +406,7 @@ int PruneEmptyDirectories(string directory)
 //   artifacts/publish/desktop/
 //     mihome-desktop.exe               启动器
 //     mihome-desktop.dll / *.dll       应用自己的程序集（框架依赖，里面没有 .NET 运行时）
-//     Assets/                          SVG 图标、ico（字体已打进程序集）
+//     Assets/                          ico（图标已构建期转 DrawingImage 打进程序集）
 //     host/ shared/                    .NET 运行时，单独放在这两个目录里
 //     LICENSE / README-WINDOWS.txt
 //
@@ -441,15 +440,14 @@ Task("PublishDesktop")
         BuildRuntimeRoot(output);
 
         // 3) 发布清单必须带启动器、应用 dll 与图标资源：
-        //    WPF 的 XAML 已编译进程序集（不再有 xbf 松散文件），但 SVG 图标是按文件路径加载的，
-        //    少了 Assets/icons 界面会降级成「只剩文字」，所以这里守住它们。
+        //    WPF 的 XAML 已编译进程序集；控制中心图标 2026-12-16 起也构建期转成了
+        //    DrawingImage（Themes/Icons.generated.xaml），运行包不再携带 Assets/icons SVG。
         var required = new[]
         {
             "mihome-desktop.exe",
             "mihome-desktop.dll",
             "mihome-desktop.runtimeconfig.json",
             "Assets/mihome.ico",
-            "Assets/icons/btnicon/general-more.svg",
             "MiHome.Interconnect.dll",
         };
         var missing = required

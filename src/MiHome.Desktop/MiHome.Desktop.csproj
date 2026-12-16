@@ -33,6 +33,17 @@
 
     <!-- 生成目录默认带 TFM/RID 子目录，坑在窗口图标与 IO 路径上，这里压平（沿用原布局） -->
     <UseArtifactsOutput>false</UseArtifactsOutput>
+
+    <!--
+      运行时内存开关试过两轮（2026-12-16 实测后撤掉，结论记在这里防止再踩）：
+      - InvariantGlobalization=true：WPF 字体缓存（MS.Internal.FontCache.MajorLanguages 静态构造器）
+        要 new CultureInfo("en")，invariant 模式直接 TypeInitializationException，字体缓存带病启动
+        （Private 假降到 45 MB），不能开；
+      - ConcurrentGarbageCollection=false：实测 Private 反升 ~18 MB（89.6 -> 107），撤；
+      - ServerGarbageCollection=false / TieredPGO：本就是默认值，写了无收益。
+      真正省内存的手段在别处：Toast 走纯 COM（SDK 投影整体退出）、图标构建期转 DrawingImage
+      （SharpVectors 退出产物，运行时零 SVG 解析）。
+    -->
   </PropertyGroup>
 
   <ItemGroup>
@@ -43,8 +54,8 @@
     </PackageReference>
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
-    <!-- 控制中心图标是 SVG：与小米电脑管家的渲染方式一致（SharpVectors） -->
-    <PackageReference Include="SharpVectors.Reloaded" Version="1.8.6" />
+    <!-- 控制中心图标构建期由 tools/SvgIconGen 转成 DrawingImage（Themes/Icons.generated.xaml），
+         运行时不再引用 SharpVectors -->
   </ItemGroup>
 
   <ItemGroup>
@@ -54,8 +65,9 @@
          标题栏的 pack://application:,,,/Assets/mihome.ico 才取得到（Content 不进资源流） -->
     <Content Include="Assets\mihome.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\mihome.ico" />
-    <!-- 控制中心 SVG 图标：SharpVectors 按文件路径加载，随产物复制 -->
-    <Content Include="Assets\icons\**\*.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 图标源文件 Assets/icons/** 只作 tools/SvgIconGen 的输入留在仓库里，不复制进产物 -->
+    <!-- 图标里内嵌的 base64 位图（SvgIconGen 落盘，内容哈希命名） -->
+    <Resource Include="Assets\genicons\*.png" />
     <!-- 字体与背景：打进程序集，pack://application 直接取（与 XPM 一致，避免散落一堆 ttf） -->
     <Resource Include="Assets\font\*.ttf" />
     <Resource Include="Assets\background\*.png" />
