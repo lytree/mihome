@@ -19,13 +19,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 纯 BCL 的桌面端状态组件：链接源码验证，避免让跨平台测试引用 WPF 程序集。 -->
-    <Compile Include="..\..\src\MiHome.Desktop\Controls\WeakReferenceRegistry.cs" Link="WeakReferenceRegistry.cs" />
-    <Compile Include="..\..\src\MiHome.Desktop\Services\BoundedOperationIdSet.cs" Link="BoundedOperationIdSet.cs" />
-    <Compile Include="..\..\src\MiHome.Desktop\Services\TransferOperationMetadata.cs" Link="TransferOperationMetadata.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

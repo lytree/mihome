@@ -2,25 +2,32 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>MiHome.Desktop</RootNamespace>
     <AssemblyName>mihome-desktop</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\mihome.ico</ApplicationIcon>
-    <Description>小米互联的 Windows 桌面端（AwAUI）：小米互传、妙享桌面、设备互联、跨设备剪贴板与运行环境。</Description>
+    <Description>小米互联的 Windows 桌面端（WPF）：小米互传、妙享桌面、设备互联、跨设备剪贴板与运行环境。</Description>
 
     <!--
-      界面栈：AwAUI（2026-12-16 由 WPF 整体替换）。
-      纯 C# 自绘 UI 引擎：.awaui 标记编译 + CSS 主题，不再使用 WPF / WinUI / WebView。
-      系统通知走 AwAUI 平台通知服务，不再引用 Windows SDK 投影（TFM 保持 net10.0）。
+      界面栈：WPF（2026-11-18 由 WinUI 3 整体替换）。
+      布局与视觉以反编译的小米电脑管家 WPF 壳为准：主窗口 1160×756 左导航壳 +
+      托盘控制中心浮层 328×568（亚克力四层叠加、MiSans、强调色 #3482FF、卡片圆角 16）。
+      不再引用 WindowsAppSDK：Windows.* 命名空间（Storage.Pickers / UI.Notifications）由 TFM 的
+      Windows SDK 投影提供，不需要 WinUI 运行时。
     -->
-    <AwAUIDesktopRuntime>win</AwAUIDesktopRuntime>
-    <AwAUICssMinify>false</AwAUICssMinify>
+    <UseWPF>true</UseWPF>
 
     <!-- 桌面端只发 x64 -->
     <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
 
+    <!--
+      隐式 using 关掉、改为 GlobalUsings.cs 显式声明：WPF 的 XAML 编译会生成一份临时工程
+      （*_wpftmp.csproj），那份工程拿不到隐式 using 的生成文件，整个源集都会报「找不到 Path」。
+      显式 global using 两边都成立。
+    -->
     <ImplicitUsings>disable</ImplicitUsings>
 
     <!-- 生成目录默认带 TFM/RID 子目录，坑在窗口图标与 IO 路径上，这里压平（沿用原布局） -->
@@ -32,23 +39,22 @@
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
-    <!-- AwAUI 运行时、标准控件与 .awaui 标记编译器 -->
-    <PackageReference Include="AwAUI" Version="0.2.19" />
-    <PackageReference Include="AwAUI.Markup" Version="0.2.19" />
-    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.19" />
+    <!-- 控制中心图标是 SVG：与小米电脑管家的渲染方式一致（SharpVectors） -->
+    <PackageReference Include="SharpVectors.Reloaded" Version="1.8.6" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 托盘与窗口图标：随产物复制到 Assets/，托盘用 LoadImage 读文件 -->
+    <!-- 托盘与窗口图标：随产物复制到 Assets/，托盘用 LoadImage 读文件；同时打进程序集，
+         标题栏的 pack://application:,,,/Assets/mihome.ico 才取得到（Content 不进资源流） -->
     <Content Include="Assets\mihome.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- SVG 图标：按主题目录从文件加载后交给 AwAUI.Svg 解析 -->
+    <Resource Include="Assets\mihome.ico" />
+    <!-- 控制中心 SVG 图标：SharpVectors 按文件路径加载，随产物复制 -->
     <Content Include="Assets\icons\**\*.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- 字体、背景与设备图：AwAUI 直接按输出目录里的文件加载 -->
-    <Content Include="Assets\font\*.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\background\*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\device\*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- AwAUI 全局样式表 -->
-    <Content Include="Styles\app.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 字体与背景：打进程序集，pack://application 直接取（与 XPM 一致，避免散落一堆 ttf） -->
+    <Resource Include="Assets\font\*.ttf" />
+    <Resource Include="Assets\background\*.png" />
+    <!-- 设备产品图（手机 / 平板）：取自电脑管家 dist 里的 device_connect_*，按设备类型切换 -->
+    <Resource Include="Assets\device\*.png" />
   </ItemGroup>
 
   <ItemGroup>

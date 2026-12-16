@@ -1,6 +1,4 @@
-using AwAUI;
-using AwAUI.Platform;
-using AwAUI.UI;
+using System.Windows;
 
 namespace MiHome.Desktop.Services;
 
@@ -10,20 +8,20 @@ public static class WindowPlacement
     /// <summary>把窗口设成指定尺寸并居中到工作区（尺寸超界时就地夹紧）。</summary>
     public static void Center(Window window, double width, double height)
     {
-        var area = App.Current?.Platform.Screens?.Primary.WorkingArea ?? new Rect(0, 0, 1920, 1080);
+        var area = SystemParameters.WorkArea;
         var targetWidth = Math.Clamp(width, 640, area.Width);
         var targetHeight = Math.Clamp(height, 420, area.Height);
 
-        window.Options.Size = new Size((float)targetWidth, (float)targetHeight);
-        window.Options.Position = new Point(
-            (float)(area.X + (area.Width - targetWidth) / 2),
-            (float)(area.Y + (area.Height - targetHeight) / 2));
-        window.StartupLocation = WindowStartupLocation.Manual;
+        window.Width = targetWidth;
+        window.Height = targetHeight;
+        window.Left = area.Left + (area.Width - targetWidth) / 2;
+        window.Top = area.Top + (area.Height - targetHeight) / 2;
     }
 
     /// <summary>把已有窗口摆到指定物理像素位置（控制中心贴托盘图标时用）。</summary>
     public static void PlaceAt(Window window, int x, int y)
     {
-        window.Position = new Point(x, y);
+        window.Left = x;
+        window.Top = y;
     }
 }

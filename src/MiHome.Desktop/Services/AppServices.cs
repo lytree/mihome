@@ -58,11 +58,7 @@ public static class AppServices
     public static DispatcherQueue? Dispatcher { get; private set; }
 
     /// <summary>注入应用设置、通知中心与 UI 调度器；必须在任何互联页面创建之前调用一次。</summary>
-    public static void Initialize(
-        AppSettings appSettings,
-        DispatcherQueue dispatcher,
-        NotificationCenter notificationCenter,
-        AwAUI.Platform.NotificationService? platformNotifications = null)
+    public static void Initialize(AppSettings appSettings, DispatcherQueue dispatcher, NotificationCenter notificationCenter)
     {
         if (_settings is not null)
         {
@@ -72,7 +68,7 @@ public static class AppServices
         Dispatcher = dispatcher;
         _notificationCenter = notificationCenter;
         _settings = new SettingsService(appSettings);
-        _notifications = new NotificationService(_settings, notificationCenter, platformNotifications);
+        _notifications = new NotificationService(_settings, notificationCenter);
         _interconnect = new InterconnectSession();
         _clipboard = new ClipboardSyncService(_interconnect, _settings);
         _clipboardHotkeys = new ClipboardHotkeyService();

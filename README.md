@@ -20,7 +20,7 @@
 - **模板引擎**：数据表里的表达式模板需要一个 Jinja 子集解释器
 - **蓝牙 BLE**（`MiHome.Ble`）：MiBeacon 广播解析（温湿度计 / 人体传感器 / 门锁 / 按键 / 体脂秤等），
   v4/v5 加密用平台 AES-CCM 校验 token，v2/v3 旧版手工 CCM-CTR；Mi Service GATT 客户端与平台抽象
-- **桌面端**（`MiHome.Desktop`）：**AwAUI** 自绘窗口（纯 C# 引擎 + `.awaui` 标记 + CSS），只做设备互联的 4 项能力（小米互传、妙享桌面、
+- **桌面端**（`MiHome.Desktop`）：**WPF** 原生窗口，只做设备互联的 4 项能力（小米互传、妙享桌面、
   设备互联、跨设备剪贴板）+ 运行环境、通知、日志与设置；主题 / 强调色、托盘常驻与更新检测
 - **互联服务重写**（`MiHome.Desktop` + `MiHome.Interconnect`）：用 .NET 接小米电脑管家的 SmartShare 宿主
   —— Thrift 管道、按方法名映射 `interconnect.*` 契约、
@@ -46,7 +46,7 @@ MiHome.sln
 │  └─ Json/               JSON 助手
 ├─ src/MiHome.Ble         蓝牙 BLE：MiBeacon 广播解析（v2–v5 加密）+ Mi Service GATT 客户端
 ├─ src/MiHome.Interconnect 互联 RPC 契约层：Thrift 编解码、命名管道传输、文件互传编解码、设备/传输/共享桌面模型（零依赖、跨平台，只对接小米电脑管家）
-├─ src/MiHome.Desktop     桌面端：AwAUI 单窗口承载设备互联（不进 sln，Windows 专用，见 1.2 / 1.3）
+├─ src/MiHome.Desktop     桌面端：WPF 单窗口承载设备互联（不进 sln，Windows 专用，见 1.4 / 1.5）
 ├─ tests/MiHome.Tests     xUnit 测试
 ├─ .github/workflows      CI（双平台构建+测试）与 tag 发布流水线
 ├─ build/build.cs         本地构建脚本（Cake.Sdk 单文件，需要 .NET 10 SDK）
@@ -183,23 +183,23 @@ Console.WriteLine(customize.ChunkProperties);
 Console.WriteLine(MiTranslations.ListDescriptions(property, "zh"));   // ["自动", "手动"]
 ```
 
-### 1.2 桌面端（AwAUI）
+### 1.2 桌面端（WPF）
 
-`src/MiHome.Desktop` 是 **原生 Windows 界面**（C# + AwAUI 自绘，`.awaui` 标记 + CSS），只承载**设备互联**：
+`src/MiHome.Desktop` 是 **原生 Windows 界面**（C# + WPF），只承载**设备互联**：
 小米互传、妙享桌面、设备互联、跨设备剪贴板，外加运行环境、通知、日志与设置。
 米家设备控制不再进桌面端（`MiHome.Core` / `MiHome.Ble` 保留为 SDK，见 §1.1）。
 
-> 2026-12-16 起界面栈由 WPF 整体换成 **AwAUI 0.2.19**（`net10.0`，不再设 `UseWPF`、不引 Windows SDK 投影），
+> 2026-11-18 起界面栈由 WinUI 3 整体换成 WPF（`net10.0-windows10.0.19041.0` + `UseWPF`），
 > 布局与视觉以反编译的小米电脑管家壳为准：1160×756 主窗口（48 顶栏 + 96 图标导航栏，按官方
-> `dist` 网页的骨架用 AwAUI 自绘重画，不引 WebView）+ 328×568 托盘控制中心浮层，
-> MiSans 字体、SVG 图标与亚克力底板都来自壳的安装目录（字体 / 图标 / 背景 / `Styles/app.css` 随产物复制）。
+> `dist` 网页的骨架用 WPF 重画，不引 WebView）+ 328×568 托盘控制中心浮层，
+> MiSans 字体、SVG 图标与四层亚克力底板都来自壳的安装目录（字体打进程序集，图标随产物复制）。
 > 壳的实测数值与映射见 [docs/hyperconnect/16-xpm-desktop-shell.md](docs/hyperconnect/16-xpm-desktop-shell.md)。
 
 ```bash
-# 运行（开发机需要 .NET 10 SDK / 运行时；不需要 Windows App Runtime / WebView2）
+# 运行（开发机需要 .NET 10 桌面运行时；WPF 不再需要 Windows App Runtime）
 dotnet run --project src/MiHome.Desktop
 
-# 直接 publish 出来的是「框架依赖」目录（不含运行时，目标机需装 .NET 10 运行时）；
+# 直接 publish 出来的是「框架依赖」目录（不含运行时，目标机需装 .NET 10 桌面运行时）；
 # 要拿到能直接双击运行的包，走下面的 PublishDesktop
 dotnet publish src/MiHome.Desktop -c Release -o out/desktop
 
@@ -220,8 +220,8 @@ dotnet run build/build.cs -- --target=PublishDesktop --app-version=0.3.0
 > ```
 > mihome-desktop.exe ─┐
 > mihome-desktop.dll  ├─→ host/fxr/<ver>/hostfxr.dll
-> Assets/ Styles/     │   shared/Microsoft.NETCore.App/<ver>/
-> MiHome.*.dll        └
+> Assets/             │   shared/Microsoft.NETCore.App/<ver>/
+> MiHome.*.dll        └   shared/Microsoft.WindowsDesktop.App/<ver>/
 > ```
 >
 > 于是目标机**不需要预装 .NET**，运行时也不再以「上百个 dll 平铺在根目录」的形式出现。
@@ -230,8 +230,8 @@ dotnet run build/build.cs -- --target=PublishDesktop --app-version=0.3.0
 > 发布产物**不随包任何原生互联运行时**：设备互联依赖目标机安装的小米电脑管家（`MiSmartShareHost.exe`）
 > 或小米互联服务（`MiPcContinuity.exe`）。两者都没装时界面保持未连接并显示原因，**不回退进程内 Mock**。
 
-> AwAUI 界面由源码生成 + SDK 编译，不走 WinUI 的 PRI / MRT 工具链，只装 dotnet SDK 的机器也能直接发布；
-> 应用程序集与 exe 同级，SVG 图标、MiSans 字体与 `Styles/app.css` 随产物复制，运行时单独在 `host/` + `shared/`。
+> WPF 不走 WinUI 的 PRI / MRT 工具链，只装 dotnet SDK 的机器也能直接发布；
+> 应用程序集与 exe 同级，SVG 图标随产物复制，字体已打进程序集，运行时单独在 `host/` + `shared/`。
 
 **页面与功能**
 
@@ -249,16 +249,16 @@ dotnet run build/build.cs -- --target=PublishDesktop --app-version=0.3.0
   `mi_pc_business_thrift` 的 `request_login`，由官方拉起 `MiUserLogon.exe`（独立 CEF 进程）
 - **托盘常驻但进程只有一个**：窗口 `Hide()` 后进程继续跑，`ShutdownMode=OnExplicitShutdown`，
   退出统一走 `ExitApplication`（摘托盘 → 关窗口 → 回收互联会话 → 落日志）
-- **强调色只覆盖主题变量**：`AccentColorService` / `UiTheme` 整套生成 CSS 变量，切换时所有页面跟着变，
-  页面标记与 CSS 里不写死颜色
+- **强调色只覆盖主题画刷**：`AccentColorService` 整套替换色板键，切换时所有页面跟着变，
+  页面 XAML 里不写死颜色
 - **更新检测**：`UpdateService` 读 GitHub Releases `latest`，比对程序集版本；启动时静默检查，
   手动检查才把网络错误弹出来
 
 **构建上的两个坑（都写进 csproj 了）**
 
-- `.awaui` 标记编译进程序集；但 `Assets/icons/**/*.svg`、`Assets/font/*.ttf` 与 `Styles/app.css`
-  是按文件路径加载的 Content，漏拷会让界面降级成「只剩文字」或丢失样式，`PublishDesktop` / CI 因此守着它们是否在产物里
-- 桌面工程**不进 `MiHome.sln`**：`net10.0` 桌面工程（AwAUI，只在 Windows 上构建），
+- WPF 的 XAML 编译进程序集，不再有 `.xbf` 松散文件；但 `Assets/icons/**/*.svg` 是按文件路径加载的
+  Content，漏拷会让界面降级成「只剩文字」，`PublishDesktop` / CI 因此守着图标文件是否在产物里
+- 桌面工程**不进 `MiHome.sln`**：`net10.0-windows` + WPF 的 XAML 编译器只存在于 Windows，
   进了 sln 会让 Linux 那条 CI 直接红。CI 里单独有一个 `desktop` 作业在 windows-latest 上构建它
 
 **数据文件**（`%LOCALAPPDATA%\MiHome.NET`）：
@@ -269,12 +269,12 @@ dotnet run build/build.cs -- --target=PublishDesktop --app-version=0.3.0
 | `notifications.json` | 应用内通知中心（互传 / 设备 / 系统，最多 200 条） |
 | `logs\desktop-YYYYMMDD.log` | Serilog 运行日志：启动关键路径、互联宿主拉起 / 连接、传输操作与未处理异常（按天滚动，保留 7 天，单文件超过 10 MB 再切） |
 
-> 界面相关的问题先看 `logs\desktop-*.log`：桌面程序崩在界面构建 / 渲染里时控制台什么都留不下，
+> 界面相关的问题先看 `logs\desktop-*.log`：桌面程序崩在 XAML 里时控制台什么都留不下，
 > 启动到哪一步、抛了什么异常、小米电脑管家宿主是否拉起并握手成功，只有这个文件里有。
 
-### 1.3 设备互联（AwAUI）
+### 1.3 设备互联（WPF）
 
-桌面端左侧导航的「设备互联」分区，是把设备互联这一层用 **C# + AwAUI** 实现的原生界面
+桌面端左侧导航的「设备互联」分区，是把设备互联这一层用 **C# + WPF** 实现的原生界面
 （与托盘控制中心共用同一份设置与同一个数据目录）。协议与业务语义在
 `src/MiHome.Interconnect`（`net10.0`、零第三方依赖、跨平台可构建）；逆向整理见
 [`docs/hyperconnect/`](docs/hyperconnect/README.md)，模块映射表见
@@ -298,10 +298,10 @@ dotnet run build/build.cs -- --target=PublishDesktop
 | 页面 | 内容 |
 | --- | --- |
 | **首页** | 本机名 + 小米互传 / 妙享桌面两张卡片（纯跳转，无通讯） |
-| **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（设备列表：每台一张小卡、当前设备整行强调色、行内 hover 出「设为常用」、刷新、移除、扫码添加、**响铃查找 / 停止响铃**、**电量（列表或 `deviceInfo.getDeviceBatteryLevel` 回读）**）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转，**最近应用**：`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
+| **概览** | 原「互联设备」页并入此处（导航不再单列）：设备面板（设备列表：每台一张小卡、当前设备整行强调色、行内 hover 出「设为常用」、刷新、移除、扫码添加、**响铃查找 / 停止响铃**、**电量（列表或 `deviceInfo.getDeviceBatteryLevel` 回读）**）+ 能力卡片（**小米互传卡可直接拖放或「选择文件」发送到当前设备**并显示卡内进度，妙享桌面卡跳转） |
 | **设备互联** | 只读的能力清单（设备互联 / 小米互传 / 妙享桌面 / 跨设备剪贴板）+ 互联会话状态。~~五个本地开关~~ 已于 2026-11-04 移除：原生侧没有对应 `setFeatureSetting` 键，拨了不起作用 |
 | **小米互传** | 接收范围、保存位置、目标设备、传输列表与进度（真实 `count/transfers` 形状：文件名/文件数/体积/失败原因）、**发送（文件选择器或窗口拖拽）**、取消传输、收件接受/拒绝/取消接收、到达与完成弹系统通知 |
-| **妙享桌面** | 任务栏入口（`desktop.get/setTaskbarSwitch`）、**优先局域网互联（`get/setCanSupportWlan`）**、**投屏标题栏显示（`get/setTitleState`）**、**三个快捷键可编辑 / 回读 / 恢复默认（`get/updateShortcutKey{state:1/2/3}` + `checkShortcut` 冲突校验 + `resetShortcuts`）**、自动隐藏标题栏、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口） |
+| **妙享桌面** | 任务栏入口（`desktop.get/setTaskbarSwitch`）、**优先局域网互联（`get/setCanSupportWlan`）**、**投屏标题栏显示（`get/setTitleState`）**、**三个快捷键可编辑 / 回读 / 恢复默认（`get/updateShortcutKey{state:1/2/3}` + `checkShortcut` 冲突校验 + `resetShortcuts`）**、自动隐藏标题栏、打开/激活/断开、投屏返回键（`sendNavigationCommand`，**当前宿主未实现，按钮保留并提示**）、**投屏画面**（原生 `MiScreenShare.exe` 窗口嵌入页面，可切回独立窗口）、**最近应用**（`getRecentApps{deviceId}`，图标解码自原生裸 base64，打开前 `checkAppIsValid` 校验、失效回退打开手机桌面，可单条断开） |
 | **跨设备剪贴板** | 精简单页：剪贴板开关 + `getFeatureSettings` 回读的生效状态、同步开关快捷键、托盘入口状态、**原生「打开剪贴板」快捷键（`get/updateShortcutKey{state:10}` + `checkShortcut` 冲突校验）**；状态以原生回读为准，不以请求值为准 |
 | **设置** | 账号登录/退出、外观（跟随系统/浅色/深色）、**系统通知（测试通知）**；「设备互联」区块：小米电脑管家连接状态与宿主位置 + 重新连接、互传保存目录；诊断信息（平台 / 日志目录）、检查更新 |
 | **运行环境** | 只读检测互联宿主（`MiSmartShareHost` / `MiPcContinuity`）与安装版本 / 6 个核心服务、检查管家自身更新，以及官方组件（小米互联服务、AIService）的卸载入口 |
@@ -315,12 +315,12 @@ dotnet run build/build.cs -- --target=PublishDesktop
 > 平台 / 私有网络 / 定位授权三项诊断已接到设置页「高级设置」。
 
 > **无 WebView**：原 Electron 客户端是 Web 技术栈（Electron + React），
-> 本重写的界面**全部是 AwAUI 自绘控件**——不引用 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥。
+> 本重写的界面**全部是 WPF 原生控件**——不引用 `Microsoft.Web.WebView2`、不内嵌浏览器、不走 JS 桥。
 
-> **界面形态照小米电脑管家的壳**（2026-11-18；2026-12-16 由 WPF 换成 AwAUI）：主窗口 1160×756（自绘标题栏 + 左侧导航 +
-> 内容区），托盘控制中心是 328×568 的独立浮层（AwAUI `WindowBackdrop.Acrylic`）；
-> 字体 MiSans、图标 SVG 与强调色 `#3482FF` 均取自壳的安装目录，色板由 `UiTheme` 生成 CSS 变量
-> （Light / Dark 两套，跟随系统实时切换），控件样式在 `Styles/app.css` 与各页 `.awaui.global.css`（全部自绘，不用系统默认边框）。
+> **界面形态照小米电脑管家的 WPF 壳**（2026-11-18）：主窗口 1160×756（自绘标题栏 + 左侧导航 +
+> 内容区），托盘控制中心是 328×568 的独立浮层（四层亚克力底板交给 DWM，见 `Services/WindowBackdrop.cs`）；
+> 字体 MiSans、图标 SVG 与强调色 `#3482FF` 均取自壳的安装目录，色板在 `Themes/Colors.*.xaml`
+> （Light / Dark 两套，跟随系统实时切换），控件模板在 `Themes/Controls.xaml`（全部自绘，不用系统默认边框）。
 > 历史设计文档 [`docs/hyperconnect/11-fluent2-ui.md`](docs/hyperconnect/11-fluent2-ui.md) 是 WinUI 3 时期的口径，仅作参考。
 
 **互联后端：管家优先，互联服务回落**：设备互联先连小米电脑管家 `MiSmartShareHost.exe` 的 Thrift 管道
@@ -352,13 +352,13 @@ dotnet run build/build.cs -- --target=PublishDesktop
 
 | 项 | 原实现 | 本重写 |
 | --- | --- | --- |
-| UI 通信 | React + Electron IPC（647 条通道） | AwAUI 页面（`.awaui` + CSS）+ MVVM，VM 直接调契约层（没有 IPC 桥、没有 WebView） |
-| 原生编解码 | `micontinuity_sdk.dll` / `libmirror.dll` | 不重写：互联走小米电脑管家 `MiSmartShareHost.exe` 的 Thrift 管道 |
+| UI 通信 | React + Electron IPC（647 条通道） | WPF 页面 + MVVM，VM 直接调契约层（没有 IPC 桥、没有 WebView） |
+| 原生编解码 | `micontinuity_sdk.dll` / `libmirror.dll` | 不重写：互联走小米电脑管家 `MiSmartShareHost.exe` 的 Thrift 管道，或回落 `MiPcContinuity.exe` 的 JSON-RPC 管道 |
 | 文件互传形状 | JS 按契约文档做归一化 | 按 `FileAdapter` 1.2.0.34 **实测形状**编解码（`count/transfers`、`accept`、`fileType`），旧形状仅作兼容读取 |
 | Agent 平台 | `packages/engine*`（≈900 个模块） | 不做（端侧 AI Agent 与互联无关） |
 | Mock | JS 版测试替身 | 不提供：找不到小米电脑管家时界面保持未连接并显示原因 |
 
-> `MiHome.Desktop`（只做设备互联）**不进 `MiHome.sln`**（`net10.0` 桌面工程只在 Windows 构建），
+> `MiHome.Desktop`（设备控制 + 设备互联）**不进 `MiHome.sln`**（WPF 只能在 Windows 构建），
 > CI 里单独有一个 `desktop` 作业；契约层 `MiHome.Interconnect` 在 sln 里，Linux 也能构建与跑测试。
 
 ---
@@ -613,16 +613,16 @@ git push origin v0.3.0
 - Windows 运行包**与本地跑的是同一份产物**（2026-11-21 起发布只有 `PublishDesktop` 一个 target）：
   `artifacts/publish/desktop/`，没有 `publish/windows/<版本>` 那一层复制。
   `mihome-desktop.exe`、`mihome-desktop.dll` 与其余应用 dll 同级，
-  界面资源（`Assets/`：SVG 图标、字体、背景与 ico，以及 `Styles/app.css`）也在根目录，
-  **.NET 运行时单独放在** `host/`（hostfxr）与 `shared/`（Microsoft.NETCore.App）里，
-  apphost 内嵌 `AppHostRelativeDotNet="."` 指过去；
+  界面资源（`Assets/`：SVG 图标与 ico；字体已打进程序集）也在根目录，
+  **.NET 运行时单独放在** `host/`（hostfxr）与 `shared/`（Microsoft.NETCore.App +
+  Microsoft.WindowsDesktop.App）里，apphost 内嵌 `AppHostRelativeDotNet="."` 指过去；
   另带 `LICENSE` 与 `README-WINDOWS.txt`。构建时会校验运行时布局、
   **反向断言运行时没有漏回根目录**（出现 `coreclr.dll` / `System.Private.CoreLib.dll` 即失败）、
   拒绝根目录出现 `.cmd` / `.ps1` 中转脚本、拒绝残留 `bin/` 与 `native-interconnect/`；
   **脚本不产 zip**（2026-11-17），Release 附件里的 `mihome-windows-<版本>-x64.zip`
   由 release 作业从这份目录现打。
-- 运行包**自带 .NET 运行时**（`host/` + `shared/`，约 80 MB），目标机不再需要装
-  .NET 10 运行时或 Windows App Runtime；互联 / 妙享桌面仍需另行安装**小米电脑管家**，
+- 运行包**自带 .NET 运行时**（`host/` + `shared/`，约 155 MB），目标机不再需要装
+  .NET 10 桌面运行时或 Windows App Runtime；互联 / 妙享桌面仍需另行安装**小米电脑管家**，
   缺失时**不回退进程内 Mock**，界面保持未连接并显示原因。`README-WINDOWS.txt` 写明了这两条。
 - 流水线会用桌面端程序集的 `ProductVersion`（形如 `0.4.0+<sha>`）自检产物版本是否等于 tag，
   避免「发出去的包还是上个版本」。

@@ -39,8 +39,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// <summary>互联客户端；未连接时为 null。</summary>
     public InterconnectClient? Client { get; private set; }
 
-    public bool IsConnected => Client is not null && (Backend == InterconnectBackend.Xpm && !LinkHealth.IsLost
-        || Backend == InterconnectBackend.HyperConnect && _nativeHost?.IsConnected == true);
+    public bool IsConnected => Client is not null && Backend != InterconnectBackend.None;
 
     /// <summary>后端显示名：界面文案统一用它。</summary>
     public string BackendDisplayName => Backend switch
@@ -57,12 +56,6 @@ public sealed class InterconnectSession : IAsyncDisposable
         InterconnectBackend.HyperConnect => NativeHostLocator.ExeName,
         _ => "—",
     };
-
-    /// <summary>
-    /// 本端能否代用户打开小米账号登录窗：只有小米电脑管家的 <c>mi_pc_business_thrift</c> 提供
-    /// <c>request_login</c>；互联服务的账号由官方客户端自己管，本端只能读宿主回报的登录态。
-    /// </summary>
-    public bool CanRequestPcLogin => Backend == InterconnectBackend.Xpm;
 
     /// <summary>宿主的路径与定位来源；未连接 / 未定位时给出原因。</summary>
     public string HostLocationDescription => Backend switch
@@ -157,7 +150,6 @@ public sealed class InterconnectSession : IAsyncDisposable
     {
         AppLog.Write("互联会话初始化开始（XPM 优先，失败回落 HyperConnect 原生宿主）");
         await DisposeHostAsync().ConfigureAwait(false);
-        LastError = null;
 
         if (await TryStartXpmAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -375,18 +367,16 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// <summary>原生宿主的连接 / 断开事件 → 会话状态（宿主退出时不留下「已连接」的假象）。</summary>
     private void AttachNativeHost(NativeInterconnectHost host)
     {
-        host.Notification += (topic, payload) => { if (_nativeHost == host) Client?.OnNotification(topic, payload); };
+        host.Notification += (topic, payload) => Client?.OnNotification(topic, payload);
         host.ClientConnected += _ => AppServices.Post(() =>
         {
-            if (_nativeHost != host || !host.IsConnected) return;
             StatusText = "小米互联服务原生宿主已握手";
             LastError = null;
             StateChanged?.Invoke();
         });
         host.ClientDisconnected += _ => AppServices.Post(() =>
         {
-            if (_nativeHost != host || host.IsConnected) return;
-            LastError = StatusText = "小米互联服务原生宿主已断开";
+            StatusText = "小米互联服务原生宿主已断开";
             StateChanged?.Invoke();
         });
     }
@@ -411,33 +401,13 @@ public sealed class InterconnectSession : IAsyncDisposable
 
     /// <summary>
     /// 按电脑管家 WPF 外壳的同一条链路读账号：<c>mi_pc_business_thrift</c> 的 <c>get_login_info</c>。
-    /// 空账号表示读取失败，明确登出时保留未登录状态。登录操作仅由可用的管家业务管道提供。
+    /// <para>
+    /// 返回昵称 / 头像地址 / uid 三件套；管家主机没运行、未登录或回包非法时返回 <c>null</c>，
+    /// 由调用方回退到 Thrift 宿主的 <c>interconnect.getAccountStatus</c>（那里只有登录态与 uid）。
+    /// </para>
     /// </summary>
-    public async Task<(PcAccountInfo? Account, bool CanLogin)> ReadAccountAsync()
-    {
-        PcAccountInfo? pc = null;
-        try
-        {
-            if (Backend != InterconnectBackend.HyperConnect)
-                pc = await _pcAccount.GetLoginInfoAsync().ConfigureAwait(false);
-            if (pc?.IsLoggedIn == true) return (pc, true);
-        }
-        catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException or InterconnectException or OperationCanceledException)
-        {
-            AppLog.Warn("管家账号暂不可用，尝试互联宿主");
-        }
-
-        try
-        {
-            if (await GetAccountStatusAsync().ConfigureAwait(false) is { HasLoginState: true } status)
-                return (new PcAccountInfo(status.LoggedIn, null, null, status.UserId), pc != null);
-        }
-        catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException or InterconnectException or OperationCanceledException)
-        {
-            AppLog.Warn("互联账号状态暂不可用");
-        }
-        return (pc, pc != null);
-    }
+    public async Task<PcAccountInfo?> GetPcAccountAsync(CancellationToken cancellationToken = default)
+        => await _pcAccount.GetLoginInfoAsync(cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// 拉起官方小米账号登录窗（<c>request_login</c>），等用户完成登录后返回最新账号信息。
@@ -453,7 +423,7 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// 退出当前小米账号（<c>request_logout</c>，与官方 <c>AccountService.RequestLogoutAsync</c> 同一条链路）。
     /// <para>
     /// 宿主不可用、回包非法或仍处于登录态时返回 <c>false</c>；成功后
-    /// <see cref="ReadAccountAsync"/> 会回到未登录态。
+    /// <see cref="GetPcAccountAsync"/> 会回到未登录态。
     /// </para>
     /// </summary>
     public async Task<bool> RequestPcLogoutAsync(CancellationToken cancellationToken = default)
@@ -484,17 +454,8 @@ public sealed class InterconnectSession : IAsyncDisposable
     /// <summary>强制重连（设置页「重新连接」）。</summary>
     public async Task ReconnectAsync(CancellationToken cancellationToken = default)
     {
-        var previous = Client;
-        await _initGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (!_disposed && previous == Client)
-                await InitializeCoreAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _initGate.Release();
-        }
+        await DisposeHostAsync().ConfigureAwait(false);
+        await InitializeAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -508,7 +469,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         {
             throw new InterconnectException(
                 InterconnectErrors.NativeHostNotFound,
-                "未连接 HyperConnect（更新检查只在 HyperConnect 后端可用）");
+                "未连接小米电脑管家（更新检查只在管家后端可用）");
         }
 
         await xpm.InvokeAsync(
@@ -526,7 +487,7 @@ public sealed class InterconnectSession : IAsyncDisposable
         {
             throw new InterconnectException(
                 InterconnectErrors.NativeHostNotFound,
-                "未连接 HyperConnect（更新下载只在 HyperConnect 后端可用）");
+                "未连接小米电脑管家（更新下载只在管家后端可用）");
         }
 
         await xpm.InvokeAsync(
@@ -544,16 +505,8 @@ public sealed class InterconnectSession : IAsyncDisposable
         }
 
         _disposed = true;
-        await _initGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            await _pcAccount.DisposeAsync().ConfigureAwait(false);
-            await DisposeHostAsync().ConfigureAwait(false);
-        }
-        finally
-        {
-            _initGate.Release();
-        }
+        await _pcAccount.DisposeAsync().ConfigureAwait(false);
+        await DisposeHostAsync().ConfigureAwait(false);
     }
 
     /// <summary>客户端事件 → 会话事件。</summary>
@@ -666,24 +619,16 @@ public sealed class InterconnectSession : IAsyncDisposable
             TimeSpan.FromMilliseconds(InterconnectProtocol.HeartbeatIntervalMs),
             TimeSpan.FromMilliseconds(InterconnectProtocol.PingTimeoutMs));
 
-        var connectedText = StatusText;
-        string? heartbeatError = null;
         heartbeat.Changed += snapshot =>
         {
-            if (_heartbeat != heartbeat || Client != client || _nativeHost is { IsConnected: false }) return;
             if (snapshot.IsLost)
             {
                 StatusText = $"互联链路无响应：{snapshot.LastError ?? "心跳超时"}";
-                heartbeatError = LastError = StatusText;
+                LastError = StatusText;
                 AppLog.Warn($"心跳连续失败 {snapshot.ConsecutiveFailures} 次：{snapshot.LastError}");
             }
             else if (snapshot.IsHealthy)
             {
-                if (heartbeatError != null && LastError == heartbeatError)
-                {
-                    StatusText = connectedText;
-                    heartbeatError = LastError = null;
-                }
                 AppLog.Write("心跳恢复正常");
             }
 

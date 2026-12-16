@@ -7,7 +7,7 @@
 
 ## 1. 项目定位
 
-**MiHome.NET** = 米家设备的 .NET 10 客户端库 + 命令行 + MCP Server + AwAUI 桌面端，
+**MiHome.NET** = 米家设备的 .NET 10 客户端库 + 命令行 + MCP Server + WPF 桌面端，
 外加**小米互联服务（HyperConnect）「设备互联」层的 C# 重写**。
 
 按 `AGENTS.md`，仓库只有两条产品线，其余一律不实现：
@@ -43,8 +43,8 @@ MiHome/
    └─ HyperConnect/2.0.3.566/  8,650 文件 / 1,056.32 MB；资产索引见 docs/hyperconnect/00-re-index.md
 ```
 
-不进 sln 的 Windows 专用工程：`MiHome.Desktop`（只做设备互联的单一应用；`net10.0` + AwAUI 界面栈，
-进了 sln 会让 Linux CI 红；CI 里单独设桌面端作业）。
+不进 sln 的 Windows 专用工程：`MiHome.Desktop`（设备控制 + 设备互联合并后的单一应用；`net10.0-windows` + XAML 编译器仅 Windows，
+进了 sln 会让 Linux CI 红；CI 里各设单独作业）。
 
 ---
 
@@ -81,7 +81,7 @@ MiHome/
 
 ```
 ┌─────────────────────── 前端形态（消费同一套核心库）───────────────────────┐
-│ MiHome.Desktop（AwAUI：只做设备互联 4 项 + 运行环境 / 通知 / 日志 / 设置） │
+│ MiHome.Desktop（WPF：只做设备互联 4 项 + 运行环境 / 通知 / 日志 / 设置）    │
 └────────────┬──────────────────────────────────────────┬──────────────────┘
              │                                            │
    ┌─────────▼────────── MiHome.Core（零第三方依赖，仅 BCL，SDK 不集成桌面端）─┐
@@ -193,8 +193,8 @@ MiService 账号桥与随包原生运行时已于 2026-11-16 移除，不再恢�
 | 依赖 | 谁需要 |
 | --- | --- |
 | .NET 10 | 全部类库与应用（Core 仅 BCL，零第三方包） |
-| .NET 10 运行时 | Desktop（框架依赖发布；AwAUI 不再需要 WPF 桌面运行时） |
-| AwAUI / AwAUI.Markup / AwAUI.Desktop.Windows 0.2.19 | Desktop 的界面引擎、`.awaui` 标记编译与 SVG 图标渲染（`IconLoader`） |
+| .NET 10 桌面运行时（WPF） | Desktop（框架依赖发布） |
+| SharpVectors.Reloaded | Desktop 的 SVG 图标渲染（`Controls/SvgIcon`） |
 | QRCoder | 仅 CLI / Desktop 的二维码渲染，不进核心库 |
 | .NET 10 SDK | 仅 `tools/MiHomeDataGen.cs`（file-based app，改数据表才需要） |
 | Node.js + PowerShell + IDA 9.2 + ilspycmd | 仅 `_re/` 逆向工具链（不入库） |
@@ -218,7 +218,7 @@ MiService 账号桥与随包原生运行时已于 2026-11-16 移除，不再恢�
 
 ## 7. 硬约束（改动会踩到）
 
-1. **无 WebView**：界面只用 AwAUI 自绘控件（2026-12-16 由 WPF 换成 AwAUI），不引 WebView2、不走 JS 桥。
+1. **无 WebView**：界面只用 WPF 原生控件（2026-11-18 由 WinUI 3 换成 WPF），不引 WebView2、不走 JS 桥。
 2. **`MiHome.Interconnect` 零第三方依赖**（仅 BCL）、跨平台可构建、进 sln；Desktop / HyperConnect 不进 sln。
 3. **没有原生服务就不跑**：找不到原生宿主时保持未连接并显示原因，不再回退进程内 Mock。
 4. 构建测试：`dotnet build` / `dotnet test --filter`（只跑相关用例，全量需用户明确要求）；

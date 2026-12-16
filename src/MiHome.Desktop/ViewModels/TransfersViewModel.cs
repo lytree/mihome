@@ -360,10 +360,11 @@ public sealed class TransfersViewModel : ObservableObject
     /// <summary>汇总页选中的设备 id；明确未选设备时为 null。</summary>
     private string? _followedDeviceId;
 
-    /// <summary>按任务保存首次出现时间与发送路径；任务和失败历史都不再引用后释放。</summary>
-    private readonly TransferOperationMetadata _operationMetadata = new();
+    /// <summary>任务首次出现的时间（记录里的开始时间）。</summary>
+    private readonly Dictionary<string, DateTimeOffset> _startedAt = new(StringComparer.Ordinal);
 
-    /// <summary>原生回执没有 operationId 时，按设备兜底查找最近一次发送路径。</summary>
+    /// <summary>本次会话发起过的发送路径：失败记录靠它支持「重发」。</summary>
+    private readonly Dictionary<string, IReadOnlyList<string>> _sendPathsByOperation = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<string>> _sendPathsByDevice = new(StringComparer.Ordinal);
 
     /// <summary>概览卡片里只保留最近 10 条失败记录。</summary>
@@ -839,7 +840,6 @@ public sealed class TransfersViewModel : ObservableObject
     {
         Transfers.Remove(item);
         DevicePageTransfers.Remove(item);
-        ReleaseMetadataIfUnused(item.OperationId);
         NotifyDevicePageTransfers();
         OnPropertyChanged(nameof(TransferStatusText));
         OnPropertyChanged(nameof(HasActiveTransfers));
@@ -976,7 +976,7 @@ public sealed class TransfersViewModel : ObservableObject
     {
         if (!string.IsNullOrWhiteSpace(operationId))
         {
-            _operationMetadata.RememberSendPaths(operationId, paths);
+            _sendPathsByOperation[operationId] = paths;
         }
 
         _sendPathsByDevice[deviceId] = paths;
@@ -991,8 +991,7 @@ public sealed class TransfersViewModel : ObservableObject
 
     private IReadOnlyList<string>? FindSendPaths(string operationId, string? deviceId)
     {
-        var byOperation = _operationMetadata.FindSendPaths(operationId);
-        if (byOperation is not null)
+        if (_sendPathsByOperation.TryGetValue(operationId, out var byOperation))
         {
             return byOperation;
         }
@@ -1156,7 +1155,7 @@ public sealed class TransfersViewModel : ObservableObject
         {
             item = new TransferItem(progress);
             Transfers.Insert(0, item);
-            _operationMetadata.MarkStarted(progress.OperationId, DateTimeOffset.Now);
+            _startedAt.TryAdd(progress.OperationId, DateTimeOffset.Now);
 
             // 设备页开着且正好是这台设备：新任务直接进列表（进度更新走同一对象的绑定刷新）
             if (_devicePageTile is { } pageTile && IsSameDevice(pageTile.Id, progress.DeviceId))
@@ -1312,7 +1311,7 @@ public sealed class TransfersViewModel : ObservableObject
             $"status={progress.Status} error={progress.Error ?? progress.Message ?? "无"} " +
             $"{progress.CurrentSize ?? 0}/{progress.TotalSize ?? 0} 字节");
 
-        var entry = BuildHistoryEntry(progress, operationId, existing);
+        var entry = BuildHistoryEntry(progress, operationId);
 
         if (existing is not null)
         {
@@ -1331,27 +1330,20 @@ public sealed class TransfersViewModel : ObservableObject
         History.Insert(0, entry);
         while (History.Count > HistoryDisplayLimit)
         {
-            var lastIndex = History.Count - 1;
-            var removed = History[lastIndex];
-            History.RemoveAt(lastIndex);
-            ReleaseMetadataIfUnused(removed.OperationId);
+            History.RemoveAt(History.Count - 1);
         }
 
         OnPropertyChanged(nameof(HasHistory));
         OnPropertyChanged(nameof(HistorySummaryText));
     }
 
-    private TransferHistoryEntry BuildHistoryEntry(
-        TransferProgress progress,
-        string operationId,
-        TransferHistoryEntry? previous = null)
+    private TransferHistoryEntry BuildHistoryEntry(TransferProgress progress, string operationId)
     {
-        var startedAt = previous?.StartedAt
-            ?? (_operationMetadata.TryGetStartedAt(operationId, out var at) ? at : DateTimeOffset.Now);
+        var startedAt = _startedAt.TryGetValue(operationId, out var at) ? at : DateTimeOffset.Now;
         var deviceName = ResolveDeviceName(progress.DeviceId);
-        var sendPaths = previous is null && progress.Direction?.ToLowerInvariant() is not "receive"
-            ? FindSendPaths(operationId, progress.DeviceId)
-            : null;
+        var sendPaths = progress.Direction?.ToLowerInvariant() is "receive"
+            ? null
+            : FindSendPaths(operationId, progress.DeviceId);
 
         return new TransferHistoryEntry
         {
@@ -1364,24 +1356,14 @@ public sealed class TransfersViewModel : ObservableObject
             TotalSize = progress.TotalSize ?? 0,
             Status = progress.Status,
             Error = DescribeError(progress),
-            LocalFilePaths = previous is not null
-                ? previous.LocalFilePaths
-                : sendPaths is null ? string.Empty : string.Join('\n', sendPaths),
+            LocalFilePaths = sendPaths is null ? string.Empty : string.Join('\n', sendPaths),
             StartedAt = startedAt,
             UpdatedAt = DateTimeOffset.Now,
             RetryCommand = RetryCommand,
         };
     }
 
-    /// <summary>任务卡片和失败历史都不再引用该 ID 时，释放开始时间与发送路径。</summary>
-    private void ReleaseMetadataIfUnused(string operationId)
-    {
-        _operationMetadata.ReleaseIfUnused(
-            operationId,
-            Transfers.Any(item => item.OperationId == operationId),
-            History.Any(entry => entry.OperationId == operationId));
-    }
-
+    /// <summary>没有信息量的失败原因：占位文案（原生只给状态、没给码时用）。</summary>
     private static bool IsUninformative(string? reason)
         => string.IsNullOrWhiteSpace(reason)
             || reason == TransferFailureText.Unknown
@@ -1389,13 +1371,7 @@ public sealed class TransfersViewModel : ObservableObject
 
     private Task ClearHistoryAsync()
     {
-        var operationIds = History.Select(entry => entry.OperationId).ToArray();
         History.Clear();
-        foreach (var operationId in operationIds)
-        {
-            ReleaseMetadataIfUnused(operationId);
-        }
-
         StatusMessage = "已清除传输记录";
         OnPropertyChanged(nameof(HasHistory));
         OnPropertyChanged(nameof(HistorySummaryText));

@@ -1,5 +1,6 @@
 using System.Windows.Input;
-using AwAUI.UI;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using MiHome.Desktop.Mvvm;
 using MiHome.Desktop.Services;
 using MiHome.Interconnect.Client;
@@ -9,7 +10,7 @@ namespace MiHome.Desktop.ViewModels;
 /// <summary>
 /// 妙享桌面页「最近应用」的一条（<c>getRecentApps</c> 的 app 条目 + 解码后的图标）。
 /// <para>
-/// 原生 <c>iconUrl</c> 是**裸 base64（PNG）**，这里解码成 <see cref="ImageSource"/>；
+/// 原生 <c>iconUrl</c> 是**裸 base64（PNG）**，这里解码成 <see cref="BitmapImage"/>；
 /// 解码失败只回退成首字母色块，不影响列表本身。
 /// </para>
 /// <para>
@@ -93,7 +94,14 @@ public sealed class RecentAppItem : ObservableObject
         try
         {
             var bytes = Convert.FromBase64String(raw);
-            Icon = ImageSource.FromBytes(bytes, $"recent-app:{App.Id}");
+            using var stream = new MemoryStream(bytes);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            Icon = bitmap;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or IOException or InvalidOperationException)
         {

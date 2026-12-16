@@ -63,7 +63,7 @@ public sealed class SettingsPageViewModel : ObservableObject
     }
 
     /// <summary>取色板当前颜色。</summary>
-    public System.Drawing.Color AccentColorValue
+    public System.Windows.Media.Color AccentColorValue
     {
         get
         {
@@ -73,12 +73,12 @@ public sealed class SettingsPageViewModel : ObservableObject
                 return color;
             }
 
-            return System.Drawing.Color.FromArgb(255, 52, 130, 255);
+            return System.Windows.Media.Color.FromArgb(255, 52, 130, 255);
         }
     }
 
     /// <summary>取色板选了一个颜色。</summary>
-    public void SetAccentFromColor(System.Drawing.Color color)
+    public void SetAccentFromColor(System.Windows.Media.Color color)
     {
         var hex = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
         _settings.AccentColor = hex;

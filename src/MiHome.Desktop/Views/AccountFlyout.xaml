@@ -1,0 +1,214 @@
+<!--
+  顶栏账号详情浮层（Popup 内容）。
+
+  结构照电脑管家官方设置弹窗里的账号卡（.settings-card / .account-logged-in /
+  .account-avatar / .account-name-text / .account-id / .account-action-item）：
+  32 圆头像 + 昵称（600 字重）+ 小米ID，右侧「账号管理 / 退出登录」两个操作。
+  官方那两行是 hover 才展开的下拉，这里直接把操作平铺，点一下就到位。
+
+  额外补了「登录状态」与「复制小米ID」：官方只显示 ID，不给复制入口。
+-->
+<UserControl x:Class="MiHome.Desktop.Views.AccountFlyout"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="344"
+             FontFamily="{StaticResource MiSans}"
+             UseLayoutRounding="True"
+             TextOptions.TextFormattingMode="Ideal">
+
+  <!-- 14 的留白给投影，卡片本身 320 -->
+  <Grid Margin="12">
+    <Border CornerRadius="12"
+            Background="{DynamicResource CardFillSolidBrush}"
+            BorderBrush="{DynamicResource CardBorderBrush}"
+            BorderThickness="1">
+      <Border.Effect>
+        <DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.18" Color="#000000" />
+      </Border.Effect>
+
+      <StackPanel>
+        <!-- ======================================================== 已登录 -->
+        <StackPanel x:Name="SignedInPanel">
+          <Grid Margin="16,16,16,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Grid Width="44" Height="44">
+              <Ellipse Fill="{DynamicResource AvatarFillBrush}" />
+              <TextBlock x:Name="AvatarInitial" Text="米" FontSize="16"
+                         FontFamily="{StaticResource MiSansMedium}"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Ellipse x:Name="AvatarHost" ClipToBounds="True" Visibility="Collapsed">
+                <Ellipse.Fill>
+                  <ImageBrush x:Name="AvatarBrush" Stretch="UniformToFill" />
+                </Ellipse.Fill>
+              </Ellipse>
+            </Grid>
+
+            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+              <TextBlock x:Name="NameText" Text="未登录" FontSize="15"
+                         FontFamily="{StaticResource MiSansMedium}"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis" />
+              <TextBlock x:Name="SubText" Text="已登录" FontSize="11" Margin="0,3,0,0"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+          </Grid>
+
+          <!-- 详细信息：官方只给小米ID，这里补上登录状态 -->
+          <StackPanel Margin="16,14,16,2">
+            <Grid Margin="0,0,0,8">
+              <TextBlock Text="小米ID" FontSize="12" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock x:Name="UidText" Text="—" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <Button x:Name="CopyButton" Width="24" Height="24" Margin="4,0,0,0"
+                        Background="Transparent" BorderThickness="0"
+                        Cursor="Hand" ToolTip="复制小米ID"
+                        FocusVisualStyle="{x:Null}" Click="OnCopyClick">
+                  <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                      <Border x:Name="Bd" CornerRadius="5" Background="{TemplateBinding Background}">
+                        <Path Width="13" Height="13" Stretch="Uniform"
+                              Data="{StaticResource IconCopy}"
+                              Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.4"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                          <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Button.Template>
+                </Button>
+              </StackPanel>
+            </Grid>
+
+            <Grid>
+              <TextBlock Text="登录状态" FontSize="12" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+              <TextBlock x:Name="StateText" Text="已登录" FontSize="12"
+                         HorizontalAlignment="Right" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextPrimaryBrush}" />
+            </Grid>
+          </StackPanel>
+
+          <Border Height="1" Margin="16,10" Background="{DynamicResource DividerBrush}" />
+        </StackPanel>
+
+        <!-- ======================================================== 操作 -->
+        <StackPanel x:Name="ActionsPanel" Margin="8,0,8,6">
+          <Button x:Name="ManageButton" Style="{StaticResource FlyoutRowButtonStyle}" Click="OnManageClick">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Path Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center"
+                    Data="{StaticResource IconExternal}"
+                    Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+              <TextBlock Grid.Column="1" Text="账号管理" Margin="10,0,0,0" VerticalAlignment="Center" />
+              <Path Grid.Column="2" Width="11" Height="11" Stretch="Uniform" VerticalAlignment="Center"
+                    Data="{StaticResource IconChevron}"
+                    Stroke="{DynamicResource TextTertiaryBrush}" StrokeThickness="1.5"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+            </Grid>
+          </Button>
+
+          <Button x:Name="LogoutButton" Style="{StaticResource FlyoutRowButtonStyle}" Click="OnLogoutClick">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Path Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center"
+                    Data="{StaticResource IconSignOut}"
+                    Stroke="{DynamicResource DangerBrush}" StrokeThickness="1.5"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+              <TextBlock Grid.Column="1" Text="退出登录" Margin="10,0,0,0" VerticalAlignment="Center"
+                         Foreground="{DynamicResource DangerBrush}" />
+            </Grid>
+          </Button>
+
+          <!-- 二次确认：官方点退出会弹确认，这里就地展开，不另开窗口 -->
+          <Border x:Name="LogoutConfirm" Visibility="Collapsed" Margin="2,6,2,2" Padding="12,10"
+                  CornerRadius="8" Background="{DynamicResource CardHoverBrush}">
+            <StackPanel>
+              <TextBlock Text="退出后需要重新登录才能继续使用设备互联。" FontSize="11"
+                         TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Content="取消" Height="26" Padding="14,0" FontSize="12"
+                        Foreground="{DynamicResource TextPrimaryBrush}"
+                        Click="OnCancelLogoutClick">
+                  <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                      <Setter Property="Background" Value="{DynamicResource IconBackgroundBrush}" />
+                    </Style>
+                  </Button.Style>
+                </Button>
+                <Button x:Name="ConfirmLogoutButton" Content="退出" Height="26" Padding="14,0" FontSize="12"
+                        Margin="8,0,0,0" Style="{StaticResource DangerButtonStyle}" Click="OnConfirmLogoutClick" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- ======================================================== 未登录 -->
+        <StackPanel x:Name="SignedOutPanel" Visibility="Collapsed" Margin="8,8,8,6">
+          <Button x:Name="LoginButton" Height="60" Cursor="Hand" Background="Transparent"
+                  BorderThickness="0" HorizontalContentAlignment="Stretch"
+                  FocusVisualStyle="{x:Null}" Click="OnLoginClick">
+            <Button.Template>
+              <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" Padding="8">
+                  <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHoverBrush}" />
+                  </Trigger>
+                  <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.5" />
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Button.Template>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Grid Width="36" Height="36">
+                <Ellipse Fill="{DynamicResource AvatarFillBrush}" />
+                <TextBlock Text="米" FontSize="13" FontFamily="{StaticResource MiSansMedium}"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Grid>
+              <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="未登录" FontSize="13"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <TextBlock x:Name="LoginHint" Text="点击登录小米账号" FontSize="11" Margin="0,3,0,0"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+              </StackPanel>
+            </Grid>
+          </Button>
+        </StackPanel>
+
+        <!-- 底部提示（登录中 / 已复制 / 失败原因） -->
+        <TextBlock x:Name="HintText" Margin="16,0,16,12" FontSize="11" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

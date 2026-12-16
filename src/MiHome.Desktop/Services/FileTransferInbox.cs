@@ -27,10 +27,10 @@ public sealed class FileTransferInbox : IDisposable
     private readonly Dictionary<string, string> _deviceNames = new(StringComparer.Ordinal);
 
     /// <summary>已接受 / 拒绝 / 取消的 operationId；防止状态快照还停在 waiting 时重复弹确认。</summary>
-    private readonly BoundedOperationIdSet _handled = new(2048);
+    private readonly HashSet<string> _handled = new(StringComparer.Ordinal);
 
     /// <summary>已推过「传输完成」通知的 operationId；事件重放时不再重复推送。</summary>
-    private readonly BoundedOperationIdSet _completedNotified = new(512);
+    private readonly HashSet<string> _completedNotified = new(StringComparer.Ordinal);
 
     private PendingTransfer? _pending;
     private string _incomingText = string.Empty;

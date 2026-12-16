@@ -25,7 +25,6 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     private InterconnectEnvironment? _environment;
     private string _hostProductTitle = "互联服务";
     private string _hostHintText = string.Empty;
-    private string _hostHintShortText = string.Empty;
     private string _reconnectHostToolTip = "重建互联会话，并让宿主按需拉起";
     private bool _canLoginPcAccount;
     private string _xpmInstallText = "尚未检测";
@@ -37,7 +36,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
     private string _hyperConnectText = "尚未检测";
     private string _aiServiceText = "尚未检测";
     private string _environmentStatusText = "正在检测互联运行环境…";
-    private string _hostUpdateStatus = "尚未检查 HyperConnect 更新";
+    private string _hostUpdateStatus = "尚未检查HyperConnect 更新";
     private bool _hasHostUpdate;
     private string _latestHostVersion = string.Empty;
     private bool _isCleaningUp;
@@ -285,13 +284,6 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         private set => SetProperty(ref _hostHintText, value);
     }
 
-    /// <summary>窄版（控制中心浮层）用的短说明，只保留「装什么、装路径谁管」。</summary>
-    public string HostHintShortText
-    {
-        get => _hostHintShortText;
-        private set => SetProperty(ref _hostHintShortText, value);
-    }
-
     /// <summary>「重新拉起宿主」按钮的提示，跟随当前后端换宿主名。</summary>
     public string ReconnectHostToolTip
     {
@@ -375,7 +367,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         private set => SetProperty(ref _environmentStatusText, value);
     }
 
-    /// <summary>小米电脑管家自身更新检查的结果。</summary>
+    /// <summary>HyperConnect 自身更新检查的结果。</summary>
     public string HostUpdateStatusText
     {
         get => _hostUpdateStatus;
@@ -397,7 +389,7 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
 
     public bool CanDownloadHostUpdate => HasHostUpdate;
 
-    /// <summary>触发小米电脑管家自身的更新检查（结果异步回来）。</summary>
+    /// <summary>触发 HyperConnect 自身的更新检查（结果异步回来）。</summary>
     public ICommand CheckHostUpdateCommand { get; }
 
     /// <summary>请求小米电脑管家下载已发现的新版本安装包。</summary>
@@ -605,14 +597,56 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         }
 
         var label = environment.Backend == InterconnectBackend.Xpm ? "小米电脑管家账号" : "小米账号";
-        var (account, available) = await AppServices.Interconnect.ReadAccountAsync();
-        CanLoginPcAccount = available && account?.IsLoggedIn == false;
-        XpmAccountText = account switch
+        var pcAccount = await TryGetPcAccountAsync().ConfigureAwait(true);
+        if (pcAccount is not null)
         {
-            null => $"{label}：暂时无法读取，请刷新",
-            { IsLoggedIn: true } => DescribePcAccount(account, label),
-            _ => $"{label}：未登录（互联只对同一账号的设备可用）",
-        };
+            XpmAccountText = pcAccount.IsLoggedIn
+                ? DescribePcAccount(pcAccount, label)
+                : $"{label}：未登录（互联只对同一账号的设备可用）";
+            return;
+        }
+
+        AccountStatus? status;
+        try
+        {
+            status = await AppServices.Interconnect.GetAccountStatusAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is InterconnectException or IOException or TimeoutException
+            or OperationCanceledException or InvalidOperationException)
+        {
+            XpmAccountText = $"{label}：读取失败（{ex.Message}）";
+            return;
+        }
+
+        if (status is null)
+        {
+            XpmAccountText = $"{label}：未连接互联服务，无法读取";
+            return;
+        }
+
+        if (!status.LoggedIn)
+        {
+            XpmAccountText = $"{label}：未登录（互联只对同一账号的设备可用）";
+            return;
+        }
+
+        XpmAccountText = status.UserId.Length == 0
+            ? $"{label}：已登录（宿主没有返回账号 ID）"
+            : $"{label}：已登录（ID {status.UserId}）";
+    }
+
+    /// <summary>取管家自己的账号信息（<c>get_login_info</c>）；管道不通时返回 <c>null</c>，由调用方降级。</summary>
+    private static async Task<PcAccountInfo?> TryGetPcAccountAsync()
+    {
+        try
+        {
+            return await AppServices.Interconnect.GetPcAccountAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 管家主机没跑 / 管道被拒：不是错误，走降级链路
+            return null;
+        }
     }
 
     /// <summary>已登录时的一行文案：昵称（ID）。</summary>
@@ -626,10 +660,10 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
         return $"{label}：{name}{suffix}";
     }
 
-    /// <summary>触发 HyperConnect 更新检查；最新版本异步从会话的 HostUpdateChecked 回来。</summary>
+    /// <summary>触发HyperConnect 更新检查；最新版本异步从会话的 HostUpdateChecked 回来。</summary>
     private async Task CheckHostUpdateAsync()
     {
-        HostUpdateStatusText = "正在检查 HyperConnect 更新…";
+        HostUpdateStatusText = "正在检查HyperConnect 更新…";
         HasHostUpdate = false;
         _latestHostVersion = string.Empty;
 
@@ -877,9 +911,6 @@ public sealed class InterconnectEnvironmentViewModel : ObservableObject
             : "安装路径由小米互联服务自身管理，本页只读版本与宿主状态。未检测到时先安装小米互联服务，"
               + "再点「刷新环境」；宿主 MiPcContinuity 空闲会自行退出，连接时由 MiHome 拉起。"
               + "宿主是全局单实例：官方客户端在本机运行时，MiHome 连不上，反之亦然。";
-        HostHintShortText = isXpm
-            ? "未检测到时先安装小米电脑管家，再点「刷新」重新检测；安装路径由管家自身管理。"
-            : "未检测到时先安装小米互联服务，再点「刷新」重新检测；安装路径由互联服务自身管理。";
 
         EnvironmentStatusText = environment.AllCoreServicesRunning
             ? "核心服务齐全（连接时会由宿主按需修复缺失项）"

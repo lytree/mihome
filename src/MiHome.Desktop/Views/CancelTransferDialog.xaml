@@ -1,0 +1,83 @@
+<Window x:Class="MiHome.Desktop.Views.CancelTransferDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="取消传输" Width="322" Height="210"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="True"
+        WindowStartupLocation="CenterOwner" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal">
+
+  <Window.Resources>
+    <!-- 官方 DialogButtonStyle：88×36、圆角 8，悬停 / 按下靠整体透明度 -->
+    <Style x:Key="DialogButtonStyle" TargetType="Button">
+      <Setter Property="Width" Value="88" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="FontFamily" Value="{StaticResource MiSans}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="ButtonRoot" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="ButtonRoot" Property="Opacity" Value="0.9" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="ButtonRoot" Property="Opacity" Value="0.72" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Border Background="{DynamicResource MiDropCancelDialogBackgroundBrush}" CornerRadius="16"
+          SnapsToDevicePixels="True">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="56" />
+        <RowDefinition Height="32" />
+        <RowDefinition Height="62" />
+        <RowDefinition Height="60" />
+      </Grid.RowDefinitions>
+
+      <TextBlock Grid.Row="0" Margin="24,24,0,0" FontFamily="{StaticResource MiSans}" FontSize="12"
+                 Foreground="{DynamicResource MiDropCancelDialogTitleBrush}" Text="设备互联" />
+
+      <TextBlock x:Name="DirectionTitle" Grid.Row="1" Margin="24,4,0,0"
+                 FontFamily="{StaticResource MiSansMedium}" FontSize="20"
+                 Foreground="{DynamicResource MiDropCancelDialogPrimaryTextBrush}" Text="取消发送" />
+
+      <Button Grid.Row="0" Width="20" Height="20" Margin="0,24,24,0" HorizontalAlignment="Right"
+              VerticalAlignment="Top" IsCancel="True" ToolTip="关闭"
+              Background="{DynamicResource MiDropCancelDialogCloseButtonBrush}"
+              Style="{StaticResource DialogButtonStyle}" Click="OnCloseClick">
+        <Path Width="8" Height="8" Data="M1,1 L7,7 M7,1 L1,7"
+              Stroke="{DynamicResource MiDropCancelDialogCloseIconBrush}"
+              StrokeEndLineCap="Round" StrokeStartLineCap="Round" StrokeThickness="1.33" />
+      </Button>
+
+      <TextBlock Grid.Row="2" Margin="24,10,24,0" VerticalAlignment="Top" FontFamily="{StaticResource MiSans}"
+                 FontSize="14" Foreground="{DynamicResource MiDropCancelDialogSecondaryTextBrush}"
+                 Text="确定要终止本次文件传输吗？" TextWrapping="Wrap" />
+
+      <StackPanel Grid.Row="3" Margin="0,0,24,24" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Orientation="Horizontal">
+        <Button x:Name="ConfirmButton" Content="终止发送" IsDefault="True"
+                Background="{DynamicResource MiDropCancelDialogSecondaryButtonBrush}"
+                Foreground="{DynamicResource MiDropCancelDialogSecondaryButtonForegroundBrush}"
+                Style="{StaticResource DialogButtonStyle}" Click="OnConfirmClick" />
+        <Button x:Name="KeepButton" Margin="12,0,0,0" Content="继续发送" IsCancel="True"
+                Background="{DynamicResource MiDropCancelDialogPrimaryButtonBrush}"
+                Foreground="{DynamicResource MiDropCancelDialogPrimaryButtonForegroundBrush}"
+                Style="{StaticResource DialogButtonStyle}" Click="OnKeepClick" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>
