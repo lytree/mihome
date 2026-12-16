@@ -5,14 +5,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <InvariantGlobalization>false</InvariantGlobalization>
     <RollForward>LatestMajor</RollForward>
-    <Version>0.8.2</Version>
+    <Version>0.8.6</Version>
     <Authors>MiHome.NET</Authors>
     <Product>MiHome.NET</Product>
     <NeutralLanguage>zh-CN</NeutralLanguage>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
-    <!-- 不发 nupkg（2026-11-08）：发布产物只有「Windows 运行包 + win-x64 CLI」，
+    <!-- 不发 nupkg（2026-11-08）：发布产物只有「Windows 桌面端运行包」，
          nuget 包整项停掉，IsPackable 一起关掉，避免 dotnet pack 又悄悄产出包 -->
     <IsPackable>false</IsPackable>
 

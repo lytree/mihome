@@ -7,4 +7,9 @@
     <Description>设备互联 RPC 契约层：命名管道 / Thrift 编解码、设备 / 文件传输 / 共享桌面模型与客户端门面。</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- 待响应请求计数等内部诊断点只对单元测试可见，不进入公开契约。 -->
+    <InternalsVisibleTo Include="MiHome.Tests" />
+  </ItemGroup>
+
 </Project>

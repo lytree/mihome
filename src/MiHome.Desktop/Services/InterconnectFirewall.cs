@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using MiHome.Interconnect.Hosting;
 using MiHome.Interconnect.Xpm;
 
 namespace MiHome.Desktop.Services;
@@ -154,7 +155,8 @@ internal static class InterconnectFirewall
     private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// 需要入向放行的互联程序：宿主、投屏渲染、投屏接力、投屏音频。
+    /// 需要入向放行的互联程序：管家宿主、投屏渲染、投屏接力、投屏音频，
+    /// 以及小米互联服务的原生宿主 + 投屏进程（两套装法共用同一套规则增删逻辑）。
     /// 只在宿主目录里确实存在的才纳入管理，避免对着没装的功能加规则。
     /// </summary>
     public static readonly IReadOnlyList<string> ProgramNames =
@@ -163,12 +165,15 @@ internal static class InterconnectFirewall
         "MiScreenShare.exe",
         "MiSmartShareHandoff.exe",
         "MiPCAudio.exe",
+        NativeHostLocator.ExeName,
     ];
 
     /// <summary>按宿主目录解析出实际的互联程序路径（未安装时返回空）。</summary>
     public static IReadOnlyList<string> ResolvePrograms(string? hostPath = null)
     {
-        var location = string.IsNullOrWhiteSpace(hostPath) ? XpmHostLocator.Locate()?.Path : hostPath;
+        var location = string.IsNullOrWhiteSpace(hostPath)
+            ? XpmHostLocator.Locate()?.Path ?? NativeHostLocator.Locate()?.Path
+            : hostPath;
         var directory = string.IsNullOrWhiteSpace(location) ? null : Path.GetDirectoryName(location);
         if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
         {
