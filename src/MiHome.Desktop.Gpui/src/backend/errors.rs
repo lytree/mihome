@@ -1,4 +1,4 @@
-//! 互联错误码：与 `MiHome.Interconnect.InterconnectErrors` 同一批字符串常量。
+//! 互联错误码：原生宿主返回的统一字符串常量。
 
 #[derive(Debug, Clone)]
 pub struct InterconnectError {

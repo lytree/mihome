@@ -1,4 +1,4 @@
-//! 互联数据模型：与 `MiHome.Interconnect.Client` 的模型同构，负责把原生宿主的 JSON
+//! 互联数据模型：负责把原生宿主的 JSON
 //! 载荷解码成强类型结构，并提供界面文案（标题 / 大小 / 能力位摘要）。
 
 use super::util::{compute_percent, format_size, jarray, jbool, jf64, ji32, ji64, jstr, string_list, text_of};
