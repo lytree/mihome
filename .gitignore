@@ -1,39 +1,21 @@
-## .NET build output
-bin/
-obj/
-
-## 本地构建产物（dotnet run --project build 的 --target=Publish*/Pack 输出）
+## 本地构建与发布产物
 artifacts/
-*.user
-*.suo
+dist/
 
-## Rider / VS
+## IDE
 .idea/
 .vs/
 
-## Local credentials / caches
-auth.json
-.cache/
-miot-spec-cache/
+## Rust 构建产物（桌面端 / 工具 crate）
+target/
 
-## WorkBuddy
-.workbuddy/memory/
-
-# 逆向分析资料（第三方二进制，勿提交）
-_re/
-
-# 已停用的随包原生运行时（2026-11-12）。构建不再复制它，保留忽略规则只为拦住 194 MB 二进制被误提交；
-# 本地残留可自行删除，详见 runtime/README.md
-runtime/native-interconnect/
-
-# 本地临时产物 / 实验目录
-dist/
+## 本地临时产物 / 实验目录
 .wb_tmp_pdf/
 2026-11-04/
 Ponce.cfg
 
-# Rust 构建产物（GPUI 桌面端 / 工具 crate）
-target/
+# 工作记忆
+.workbuddy/memory/
 
 # 误重定向产生的临时输出
 o.txt

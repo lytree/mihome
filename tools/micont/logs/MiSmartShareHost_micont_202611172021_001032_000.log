@@ -1,0 +1,4 @@
+11-17 20:21:05.493 27428 A -----------------  log4z thread started!   ----------------------------
+11-17 20:21:05.493 27428 A logger id=0 key=Main name=micont path=./micont/logs/ level=1 display=false
+11-17 20:21:05.493 7092 I lyra-micont-env: SdkEnv::SdkEnv :16 SdkVer=5.1.231.10
+11-17 20:21:08.916 17668 W lyra-micont-ch: DestroyChannel::<lambda_23a202d329313cb79938e05b0bf575bb>::operator :148 nullptr

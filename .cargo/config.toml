@@ -1,0 +1,9 @@
+# 仓库根配置（在仓库根执行 cargo --manifest-path ... 时生效，与 crate 内 .cargo/config.toml 保持一致）
+[build]
+target = "x86_64-pc-windows-gnu"
+
+[target.x86_64-pc-windows-gnu]
+linker = "rust-lld"
+
+[env]
+GPUI_SHADERS_DIR = { value = "src/MiHome.Desktop.Gpui/shaders", relative = true }
