@@ -37,7 +37,7 @@ jobs:
           fi
 
           version="${tag#v}"
-          declared=$(sed -n 's/^version *= *"\(.*\)".*/\1/p' src/MiHome.Desktop.Gpui/Cargo.toml | head -1)
+          declared=$(sed -n 's/^version *= *"\(.*\)".*/\1/p' Cargo.toml | head -1)
           echo "tag 版本：${version}；Cargo.toml 版本：${declared:-（无）}"
           if [[ "$version" != "$declared" ]]; then
             echo "::error::Cargo.toml 版本（${declared}）与 tag（${version}）不一致，请先同步版本号"
@@ -66,10 +66,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src/MiHome.Desktop.Gpui -> target
+          workspaces: . -> target
 
       - name: 构建桌面端
-        run: cargo build --release --locked --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
+        run: cargo build --release --locked
 
       - name: 布置运行包
         shell: pwsh
@@ -78,7 +78,7 @@ jobs:
           $out = 'artifacts/publish/desktop'
           if (Test-Path $out) { Remove-Item $out -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item 'src/MiHome.Desktop.Gpui/target/release/mihome.exe' (Join-Path $out 'mihome.exe') -Force
+          Copy-Item 'target/release/mihome.exe' (Join-Path $out 'mihome.exe') -Force
           Copy-Item 'LICENSE' (Join-Path $out 'LICENSE') -Force
           $readme = @"
           MiHome Windows 运行包 $env:VERSION

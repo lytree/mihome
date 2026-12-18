@@ -23,15 +23,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src/MiHome.Desktop.Gpui -> target
+          workspaces: . -> target
 
       - name: 构建（cargo build --release）
-        run: cargo build --release --locked --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
+        run: cargo build --release --locked
 
       - name: 校验产物
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = 'src/MiHome.Desktop.Gpui/target/release/mihome.exe'
+          $exe = 'target/release/mihome.exe'
           if (-not (Test-Path $exe)) { throw "缺少构建产物：$exe" }
           Get-Item $exe | Format-List Name, Length, LastWriteTime

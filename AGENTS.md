@@ -17,7 +17,7 @@
 3. **设备互联**：设备列表、扫码添加、切换 / 移除、能力位、设为常用
 4. **跨设备剪贴板**：开关、托盘图标、快捷键、原生回读状态
 
-支撑上述能力的协议与结构（都在 `src/MiHome.Desktop.Gpui/src/backend/`）：
+支撑上述能力的协议与结构（都在 `src/backend/`）：
 帧编解码、JSON-RPC 服务端 / 客户端、原生宿主拉起与定位、设备历史、进度归一化。
 
 运行环境管理（`运行环境` 页）：
@@ -64,13 +64,13 @@
 
 ## 3. 界面与代码约束
 
-- **界面栈是 Rust + GPUI**（`src/MiHome.Desktop.Gpui`，`gpui` / `gpui_platform` 0.3.0）。
+- **界面栈是 Rust + GPUI**（仓库根目录 `Cargo.toml` / `src`，`gpui` / `gpui_platform` 0.3.0）。
   主窗口 1160×756（48 顶栏 + 96 图标导航栏）+ 托盘控制中心浮层 328×568，MiSans 字体、
   强调色 `#3482FF`、卡片圆角 16。
 - **无 WebView**：不引 WebView2、不内嵌浏览器、不走 JS 桥。
 - 字体 / 图标 / 背景 / 预编译着色器（`.cso`）全部内嵌进二进制（`src/ui/assets.rs` 的
   `include_bytes!` 与 `icons!` 静态表），运行时不读外部资源文件；图标源文件在
-  `src/MiHome.Desktop.Gpui/assets/`。改着色器后用 `tools/shader-build` 重新生成。
+  `assets/`。改着色器后用 `tools/shader-build` 重新生成。
 - 主题颜色集中在 `src/ui/theme.rs`，不要在各页面写死颜色；卡片与控件描边统一走
   `src/ui/widgets.rs` 的辅助函数。
 - 托盘：`backend/tray.rs`（`Shell_NotifyIcon` + 独立消息线程）；单实例 / 自启动 / 提权重启在
@@ -82,9 +82,9 @@
 ## 4. 构建
 
 ```powershell
-cargo build --release --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
-cargo build --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
-cargo run --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
+cargo build --release
+cargo build
+cargo run
 ```
 
 - 目标为 Windows MSVC（`x86_64-pc-windows-msvc`，默认主机目标），依赖 Visual Studio Build Tools 的
@@ -92,4 +92,4 @@ cargo run --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
 - 依赖从 `Cargo.lock` 锁定；发布走 `cargo build --release --locked`。
 - CI / Release（`.github/workflows/ci.yml`、`release.yml`）只构建 Windows 运行包
   `mihome.exe`，产物目录 `artifacts/publish/desktop`；版本号与
-  `src/MiHome.Desktop.Gpui/Cargo.toml` 保持一致，发版前先同步并更新 `CHANGELOG.md` 中文小节。
+  `Cargo.toml` 保持一致，发版前先同步并更新 `CHANGELOG.md` 中文小节。

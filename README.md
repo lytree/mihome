@@ -15,13 +15,13 @@
 ## 目录结构
 
 ```
-src/MiHome.Desktop.Gpui/   桌面端（Rust + GPUI）
-  src/main.rs              入口：提权子命令 → 单实例 → 运行时 → 主窗口
-  src/backend/             原生宿主 JSON-RPC 服务端、会话编排、互传 / 剪贴板 / 托盘 /
+Cargo.toml                 桌面端 Rust + GPUI 项目
+src/main.rs                入口：提权子命令 → 单实例 → 运行时 → 主窗口
+src/backend/               原生宿主 JSON-RPC 服务端、会话编排、互传 / 剪贴板 / 托盘 /
                            防火墙 / 环境探测 / 设置 / 通知 / 日志 / 更新
-  src/ui/                  主窗口各页面、控制中心浮层、主题、通用控件、内嵌资源
-  assets/                  字体（MiSans）、图标、背景、设备图（全部编译期内嵌）
-  shaders/                 预编译着色器 .cso
+src/ui/                    主窗口各页面、控制中心浮层、主题、通用控件、内嵌资源
+assets/                    字体（MiSans）、图标、背景、设备图（全部编译期内嵌）
+shaders/                   预编译着色器 .cso
 tools/shader-build/        着色器构建工具
 tools/make-icon.py         生成 mihome.ico
 docs/                      历史设计与协议资料
@@ -32,9 +32,9 @@ docs/                      历史设计与协议资料
 需要 Rust stable（Windows 目标）与 .NET 无关环境：
 
 ```powershell
-cargo build --release --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
-cargo run --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
+cargo build --release
+cargo run
 ```
 
-产物：`src/MiHome.Desktop.Gpui/target/release/mihome.exe`（图标、字体、着色器已内嵌）。
+产物：`target/release/mihome.exe`（图标、字体、着色器已内嵌）。
 运行要求：Windows 10 1809 或更高版本（x64），本机安装小米互联服务。
