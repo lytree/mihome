@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using MiHome.Interconnect.Hosting;
-using MiHome.Interconnect.Xpm;
 
 namespace MiHome.Desktop.Services;
 
@@ -57,7 +56,7 @@ internal sealed record FirewallInboundStatus(
 
             if (Programs.Count == 0)
             {
-                return "未定位到小米电脑管家的互联程序，无法判断放行状态（先确认管家已安装）";
+                return "未定位到小米互联服务的互联程序，无法判断放行状态（先确认小米互联服务已安装）";
             }
 
             var parts = new List<string>(3)
@@ -155,24 +154,21 @@ internal static class InterconnectFirewall
     private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// 需要入向放行的互联程序：管家宿主、投屏渲染、投屏接力、投屏音频，
-    /// 以及小米互联服务的原生宿主 + 投屏进程（两套装法共用同一套规则增删逻辑）。
+    /// 需要入向放行的互联程序：小米互联服务的原生宿主、投屏渲染与核心服务。
     /// 只在宿主目录里确实存在的才纳入管理，避免对着没装的功能加规则。
     /// </summary>
     public static readonly IReadOnlyList<string> ProgramNames =
     [
-        "MiSmartShareHost.exe",
-        "MiScreenShare.exe",
-        "MiSmartShareHandoff.exe",
-        "MiPCAudio.exe",
         NativeHostLocator.ExeName,
+        "MiScreenShare.exe",
+        "micont_service.exe",
     ];
 
     /// <summary>按宿主目录解析出实际的互联程序路径（未安装时返回空）。</summary>
     public static IReadOnlyList<string> ResolvePrograms(string? hostPath = null)
     {
         var location = string.IsNullOrWhiteSpace(hostPath)
-            ? XpmHostLocator.Locate()?.Path ?? NativeHostLocator.Locate()?.Path
+            ? NativeHostLocator.Locate()?.Path
             : hostPath;
         var directory = string.IsNullOrWhiteSpace(location) ? null : Path.GetDirectoryName(location);
         if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
@@ -335,7 +331,7 @@ internal static class InterconnectFirewall
         var programs = ResolvePrograms();
         if (programs.Count == 0)
         {
-            lines.Add($"{ErrorPrefix}\t未定位到小米电脑管家的互联程序，无法配置防火墙");
+            lines.Add($"{ErrorPrefix}\t未定位到小米互联服务的互联程序，无法配置防火墙");
             return;
         }
 
@@ -377,7 +373,7 @@ internal static class InterconnectFirewall
 
             dynamic rule = Activator.CreateInstance(ruleType)!;
             rule.Name = name;
-            rule.Description = "小米互联：放行小米电脑管家设备互联的入向流量";
+            rule.Description = "小米互联：放行小米互联服务设备互联的入向流量";
             rule.ApplicationName = program;
             rule.Protocol = ProtocolAny;
             rule.Direction = DirectionInbound;

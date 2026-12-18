@@ -31,3 +31,10 @@ dist/
 .wb_tmp_pdf/
 2026-11-04/
 Ponce.cfg
+
+# Rust 构建产物（GPUI 桌面端 / 工具 crate）
+target/
+
+# 误重定向产生的临时输出
+o.txt
+o2.txt

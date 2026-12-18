@@ -1,0 +1,2079 @@
+//! 主界面根视图：持有全部服务与界面状态，驱动会话初始化、事件泵与周期刷新。
+
+use crate::backend::clipboard_sync::{ClipboardSyncService, ClipboardSyncSnapshot};
+use crate::backend::clipboard_content::{self, ClipboardContentPreview};
+use crate::backend::environment::{self, EnvironmentSnapshot, ProductInfo};
+use crate::backend::errors::InterconnectError;
+use crate::backend::events::SessionEvent;
+use crate::backend::firewall::{self, FirewallInboundStatus};
+use crate::backend::hotkey::HotkeyService;
+use crate::backend::inbox::{self, FileTransferInbox, PendingTransfer};
+use crate::backend::log;
+use crate::backend::models::*;
+use crate::backend::notifications::{NotificationCenter, NotificationEntry, CATEGORY_TRANSFER};
+use crate::backend::platform;
+use crate::backend::session::{BackendKind, InterconnectSession};
+use crate::backend::settings::AppSettings;
+use crate::backend::tray::{TrayEvent, TrayService};
+use crate::backend::updater::{self, UpdateCheckResult};
+use crate::backend::util::format_bytes;
+use crate::ui::control_center::{CcCommand, CcShared};
+use crate::ui::theme::{argb, Theme};
+use crate::ui::widgets::{self, icon, tfont};
+use gpui::prelude::*;
+use gpui::*;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Overview,
+    Transfers,
+    Screen,
+    Clipboard,
+    Environment,
+    Notifications,
+    Logs,
+    Settings,
+}
+
+impl Page {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Overview => "设备互联",
+            Self::Transfers => "小米互传",
+            Self::Screen => "妙享桌面",
+            Self::Clipboard => "跨设备剪贴板",
+            Self::Environment => "运行环境",
+            Self::Notifications => "通知",
+            Self::Logs => "日志",
+            Self::Settings => "设置",
+        }
+    }
+
+    pub fn icon(self, dark: bool) -> &'static str {
+        match (self, dark) {
+            (Self::Overview, false) => "icons/btnicon/Light/head.svg",
+            (Self::Overview, true) => "icons/btnicon/Dark/head.svg",
+            (Self::Transfers, false) => "icons/btnicon/Light/MiDrop.svg",
+            (Self::Transfers, true) => "icons/btnicon/Dark/MiDrop.svg",
+            (Self::Screen, false) => "icons/btnicon/Light/SmartShareDesktop.svg",
+            (Self::Screen, true) => "icons/btnicon/Dark/SmartShareDesktop.svg",
+            (Self::Clipboard, false) => "icons/btnicon/Light/Clipboard.svg",
+            (Self::Clipboard, true) => "icons/btnicon/Dark/Clipboard.svg",
+            (Self::Environment, false) => "icons/btnicon/Light/TaskManager.svg",
+            (Self::Environment, true) => "icons/btnicon/Dark/TaskManager.svg",
+            (Self::Notifications, false) => "icons/btnicon/Light/Notebook.svg",
+            (Self::Notifications, true) => "icons/btnicon/Dark/Notebook.svg",
+            (Self::Logs, false) => "icons/btnicon/Light/Notebook.svg",
+            (Self::Logs, true) => "icons/btnicon/Dark/Notebook.svg",
+            (Self::Settings, false) => "icons/btnicon/Light/Equipment-Edit.svg",
+            (Self::Settings, true) => "icons/btnicon/Dark/Equipment-Edit.svg",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Dialog {
+    None,
+    IncomingTransfer,
+    CancelTransfer,
+    QrCode,
+}
+
+pub struct Root {
+    pub theme: Theme,
+    pub settings: AppSettings,
+    pub session: Arc<InterconnectSession>,
+    pub rt: tokio::runtime::Handle,
+    pub notifications: Arc<NotificationCenter>,
+    pub clipboard_sync: Arc<ClipboardSyncService>,
+    pub inbox: Arc<FileTransferInbox>,
+    pub hotkey: HotkeyService,
+    hotkey_pressed_rx: async_channel::Receiver<()>,
+    pub tray: TrayService,
+    tray_rx: async_channel::Receiver<TrayEvent>,
+    events_rx: async_channel::Receiver<SessionEvent>,
+    pub main_window: AnyWindowHandle,
+    pub cc_window: Option<AnyWindowHandle>,
+    pub cc_shared: Arc<CcShared>,
+    cc_cmd_rx: async_channel::Receiver<CcCommand>,
+    cc_cmd_tx: async_channel::Sender<CcCommand>,
+
+    pub page: Page,
+    pub connected: bool,
+    pub backend_name: String,
+    pub status_text: String,
+    pub last_error: Option<String>,
+    pub devices: Vec<Device>,
+    pub device_detail: bool,
+    pub account: Option<AccountStatus>,
+    pub feature_settings: Option<FeatureSettings>,
+    pub environment: Option<EnvironmentSnapshot>,
+    pub firewall: FirewallInboundStatus,
+    pub shared_desktop: SharedDesktopStatus,
+    pub ring_status: Option<RingStatus>,
+    pub transfers: Vec<TransferProgress>,
+    pub pending_transfer: Option<PendingTransfer>,
+    pub inbox_text: String,
+    pub inbox_status: String,
+    pub clipboard_preview: ClipboardContentPreview,
+    pub clipboard_snapshot: ClipboardSyncSnapshot,
+    pub hotkey_status: String,
+    pub hotkey_registered: bool,
+    pub update_result: Option<UpdateCheckResult>,
+    pub update_checking: bool,
+    pub logs: Vec<(String, String)>,
+    pub notification_entries: Vec<NotificationEntry>,
+    pub toast: Option<(String, bool)>,
+    pub toast_until: Option<Instant>,
+    last_clipboard_tick: Instant,
+    last_poll_tick: Instant,
+    pub dialog: Dialog,
+    pub qr_session: Option<AddDeviceQrSession>,
+    pub qr_status: Option<AddDeviceQrStatus>,
+    pub recent_apps: Option<Vec<RecentApp>>,
+    pub screen_message: String,
+    pub env_message: String,
+    pub transfer_message: String,
+    pub local_device_name: String,
+    pub folder_message: String,
+    pub env_busy: bool,
+    pub update_checking_done: bool,
+}
+
+impl Root {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        cx: &mut Context<Self>,
+        main_window: AnyWindowHandle,
+        settings: AppSettings,
+        session: Arc<InterconnectSession>,
+        rt: tokio::runtime::Handle,
+        notifications: Arc<NotificationCenter>,
+        clipboard_sync: Arc<ClipboardSyncService>,
+        inbox: Arc<FileTransferInbox>,
+        hotkey: HotkeyService,
+        hotkey_pressed_rx: async_channel::Receiver<()>,
+        tray: TrayService,
+        tray_rx: async_channel::Receiver<TrayEvent>,
+        events_rx: async_channel::Receiver<SessionEvent>,
+    ) -> Self {
+        let theme = Theme::from_settings(&settings);
+        let snapshot = clipboard_sync.snapshot();
+        let (cc_cmd_tx, cc_cmd_rx) = async_channel::unbounded::<CcCommand>();
+        let cc_shared = Arc::new(CcShared::new(&theme));
+        let hotkey_status = hotkey.status();
+        let entries = notifications.entries();
+        let connected = session.is_connected();
+        let status_text = session.status_text();
+        let last_error = session.last_error();
+        let backend_name = backend_display(session.backend_kind()).to_string();
+
+        let mut root = Self {
+            theme,
+            hotkey_status: hotkey_status.1,
+            hotkey_registered: hotkey_status.0,
+            settings,
+            session,
+            rt,
+            notifications,
+            clipboard_sync,
+            inbox,
+            hotkey,
+            hotkey_pressed_rx,
+            tray,
+            tray_rx,
+            events_rx,
+            main_window,
+            cc_window: None,
+            cc_shared,
+            cc_cmd_rx,
+            cc_cmd_tx,
+            page: Page::Overview,
+            connected,
+            backend_name,
+            status_text,
+            last_error,
+            devices: Vec::new(),
+            device_detail: false,
+            account: None,
+            feature_settings: None,
+            environment: None,
+            firewall: FirewallInboundStatus::unavailable(),
+            shared_desktop: SharedDesktopStatus::default(),
+            ring_status: None,
+            transfers: Vec::new(),
+            pending_transfer: None,
+            inbox_text: String::new(),
+            inbox_status: String::new(),
+            clipboard_preview: ClipboardContentPreview {
+                kind: "empty".into(),
+                text: "剪贴板为空".into(),
+                meta: "空".into(),
+                has_content: false,
+            },
+            clipboard_snapshot: snapshot,
+            update_result: None,
+            update_checking: false,
+            logs: Vec::new(),
+            notification_entries: entries,
+            toast: None,
+            toast_until: None,
+            last_clipboard_tick: Instant::now(),
+            last_poll_tick: Instant::now(),
+            dialog: Dialog::None,
+            qr_session: None,
+            qr_status: None,
+            recent_apps: None,
+            screen_message: String::new(),
+            env_message: String::new(),
+            transfer_message: String::new(),
+            local_device_name: String::new(),
+            folder_message: String::new(),
+            env_busy: false,
+            update_checking_done: false,
+        };
+        root.start(cx);
+        root
+    }
+
+    pub fn start(&mut self, cx: &mut Context<Self>) {
+        // 会话事件泵
+        let rx = self.events_rx.clone();
+        cx.spawn(async move |this, cx| {
+            while let Ok(event) = rx.recv().await {
+                let alive = this.update(cx, |this, cx| {
+                    this.apply_event(event, cx);
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        // 周期任务：托盘事件、热键、剪贴板预览、收件箱轮询、Toast 过期
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(200)).await;
+                let alive = this.update(cx, |this, cx| {
+                    this.on_tick(cx);
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        // 连接会话（tokio 运行时里跑命名管道 / RPC）
+        let session = self.session.clone();
+        self.rt.spawn(async move {
+            session.initialize().await;
+        });
+
+        // 初始信息
+        self.refresh_environment(cx);
+        self.refresh_notifications();
+        self.refresh_clipboard_preview();
+
+        // 快捷键
+        let shortcut = self.settings.interconnect.clipboard_toggle_shortcut.clone();
+        let (registered, status) = self.hotkey.apply(Some(&shortcut));
+        self.hotkey_registered = registered;
+        self.hotkey_status = status;
+
+        if self.settings.check_updates_on_startup {
+            self.check_updates(cx);
+        }
+
+        self.push_cc(cx);
+    }
+
+    // ------------------------------------------------------------------ 通用异步任务桥
+
+    pub fn run_task<F, T, H>(cx: &mut Context<Root>, rt: &tokio::runtime::Handle, fut: F, handler: H)
+    where
+        F: Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+        H: FnOnce(&mut Root, T, &mut Context<Root>) + 'static,
+    {
+        let (tx, rx) = async_channel::bounded::<T>(1);
+        rt.spawn(async move {
+            let value = fut.await;
+            let _ = tx.send(value).await;
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(value) = rx.recv().await {
+                let _ = this.update(cx, |this, cx| {
+                    handler(this, value, cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>, error: bool) {
+        self.toast = Some((text.into(), error));
+        self.toast_until = Some(Instant::now() + Duration::from_millis(3400));
+    }
+
+    fn refresh_notifications(&mut self) {
+        self.notification_entries = self.notifications.entries();
+    }
+
+    pub fn refresh_clipboard_preview(&mut self) {
+        self.clipboard_preview = clipboard_content::read(4);
+    }
+
+    // ------------------------------------------------------------------ 事件
+
+    pub fn apply_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
+        match event {
+            SessionEvent::StateChanged => {
+                self.connected = self.session.is_connected();
+                self.status_text = self.session.status_text();
+                self.last_error = self.session.last_error();
+                self.backend_name = backend_display(self.session.backend_kind()).to_string();
+                if self.connected {
+                    self.clipboard_sync.set_connected(true);
+                    self.refresh_devices(cx);
+                    self.refresh_features(cx);
+                    self.refresh_shared_desktop(cx);
+                    self.refresh_environment(cx);
+                    let svc = self.clipboard_sync.clone();
+                    Self::run_task(
+                        cx,
+                        &self.rt,
+                        async move { svc.refresh().await },
+                        |this, snapshot, _cx| {
+                            this.clipboard_snapshot = snapshot;
+                        },
+                    );
+                } else {
+                    self.clipboard_sync.set_connected(false);
+                    self.clipboard_snapshot = self.clipboard_sync.snapshot();
+                    if let Some(error) = self.last_error.clone().filter(|e| !e.is_empty()) {
+                        log::warn(format!("互联服务未连接：{error}"));
+                    }
+                }
+                self.push_cc(cx);
+            }
+            SessionEvent::DevicesChanged(devices) => {
+                self.apply_devices(devices, cx);
+            }
+            SessionEvent::FileTransferDevicesChanged(devices) => {
+                self.apply_devices(devices, cx);
+            }
+            SessionEvent::TransferProgress(progress) => {
+                if let Some(operation_id) = progress.operation_id.clone() {
+                    if let Some(existing) = self.transfers.iter_mut().find(|item| {
+                        item.operation_id.as_deref() == Some(operation_id.as_str())
+                            || (item.operation_id.is_none()
+                                && item.file_name == progress.file_name
+                                && item.device_id == progress.device_id)
+                    }) {
+                        *existing = progress.clone();
+                    } else {
+                        self.transfers.insert(0, progress.clone());
+                    }
+                } else {
+                    self.transfers.insert(0, progress.clone());
+                }
+
+                if inbox::is_completed_status(&progress.status) {
+                    if let Some((device_name, file_name, size, direction)) =
+                        self.inbox.take_completed(&progress)
+                    {
+                        let file_text = file_name.unwrap_or_else(|| "文件".into());
+                        let action = if direction.eq_ignore_ascii_case("receive") {
+                            "接收完成"
+                        } else {
+                            "发送完成"
+                        };
+                        let body = format!("{device_name} · {file_text} · {}", format_bytes(size));
+                        if self.settings.interconnect.notify_on_transfer {
+                            self.notifications.add(
+                                CATEGORY_TRANSFER,
+                                &format!("{action}"),
+                                &body,
+                            );
+                            self.refresh_notifications();
+                        }
+                        self.toast(format!("{action}：{body}"), false);
+                    }
+                }
+
+                if inbox::is_incoming_waiting(&progress.direction, &progress.status) {
+                    if let Some(pending) = self.inbox.adopt(
+                        progress.operation_id.as_deref(),
+                        progress.device_id.as_deref(),
+                        progress.file_name.as_deref(),
+                        progress.file_count.unwrap_or(0),
+                        true,
+                    ) {
+                        self.on_transfer_arrived(pending, cx);
+                    }
+                }
+                self.push_cc(cx);
+            }
+            SessionEvent::TransferArrived(arrival) => {
+                if let Some(pending) = self.inbox.adopt(
+                    Some(arrival.operation_id.as_str()),
+                    arrival.device_id.as_deref(),
+                    arrival.file_name.as_deref(),
+                    arrival.file_count,
+                    true,
+                ) {
+                    self.on_transfer_arrived(pending, cx);
+                }
+            }
+            SessionEvent::SharedDesktopStatus(status) => {
+                self.shared_desktop = status;
+                self.push_cc(cx);
+            }
+            SessionEvent::RingStatus(status) => {
+                let text = match status.status.as_str() {
+                    "ringing" | "started" | "playing" => "设备正在响铃".to_string(),
+                    "stopped" | "done" | "success" => "已停止响铃".to_string(),
+                    "failed" | "error" => format!(
+                        "响铃失败：{}",
+                        status.error.clone().unwrap_or_else(|| "原生返回错误".into())
+                    ),
+                    other => format!("响铃状态：{other}"),
+                };
+                self.toast(text, matches!(status.status.as_str(), "failed" | "error"));
+                self.ring_status = Some(status);
+            }
+            SessionEvent::DeviceBattery(battery) => {
+                if let Some(device) = self
+                    .devices
+                    .iter_mut()
+                    .find(|d| d.id.eq_ignore_ascii_case(&battery.device_id))
+                {
+                    device.battery_level = battery.level;
+                    device.charging = battery.charging;
+                }
+            }
+            SessionEvent::AccountChanged(account) => {
+                self.account = Some(account);
+                self.push_cc(cx);
+            }
+            SessionEvent::RecentAppsChanged { device_id, apps } => {
+                if let Some(selected) = self.selected_device() {
+                    if selected.id.eq_ignore_ascii_case(&device_id) {
+                        self.recent_apps = Some(apps);
+                    }
+                }
+            }
+            SessionEvent::AddDeviceQrStatus(status) => {
+                let session_id = status.session_id.clone();
+                self.qr_status = Some(status.clone());
+                if status.status == "confirmed" || status.status == "success" || status.status == "done" {
+                    self.dialog = Dialog::None;
+                    self.qr_session = None;
+                    self.toast("已添加设备", false);
+                    self.refresh_devices(cx);
+                } else if status.status == "expired" || status.status == "failed" || status.status == "cancelled" {
+                    let reason = status
+                        .error_message
+                        .clone()
+                        .unwrap_or_else(|| "二维码已失效".into());
+                    self.dialog = Dialog::None;
+                    self.qr_session = None;
+                    self.toast(format!("添加设备失败：{reason}"), true);
+                } else if self.qr_session.as_ref().map(|s| s.session_id.as_str()) == Some(session_id.as_str()) {
+                    // 等待扫码 / 确认中
+                }
+            }
+            SessionEvent::HotspotConfirmRequired(event) => {
+                log::info(format!("热点直连确认事件：operation={}", event.operation_id));
+            }
+            SessionEvent::NativeError(error) => {
+                let message = match error.message.clone() {
+                    Some(message) if !message.trim().is_empty() => format!("{}：{message}", error.code),
+                    _ => error.code.clone(),
+                };
+                self.toast(message, true);
+            }
+            SessionEvent::HostUpdateChecked(_) | SessionEvent::Unhandled { .. } => {}
+        }
+    }
+
+    fn on_transfer_arrived(&mut self, pending: PendingTransfer, cx: &mut Context<Self>) {
+        self.pending_transfer = Some(pending.clone());
+        self.inbox_text = self.inbox.incoming_text();
+        self.inbox_status = self.inbox.status_message();
+        self.dialog = Dialog::IncomingTransfer;
+        let title = "收到互传请求";
+        if self.settings.interconnect.notify_on_transfer {
+            self.notifications
+                .add(CATEGORY_TRANSFER, title, &self.inbox_text);
+            self.refresh_notifications();
+        }
+        self.toast(self.inbox_text.clone(), false);
+        self.push_cc(cx);
+    }
+
+    fn apply_devices(&mut self, devices: Vec<Device>, cx: &mut Context<Self>) {
+        self.devices = devices;
+        self.inbox.on_devices(&self.devices);
+        if let Some(selected) = self.devices.iter().find(|d| d.selected) {
+            if self.recent_apps.is_some() {
+                // 设备切换时清空旧的最近应用列表
+            }
+            let _ = selected;
+        }
+        self.push_cc(cx);
+    }
+
+    // ------------------------------------------------------------------ 数据刷新
+
+    pub fn selected_device(&self) -> Option<&Device> {
+        self.devices
+            .iter()
+            .find(|d| d.selected)
+            .or_else(|| self.devices.first())
+    }
+
+    pub fn selected_device_id(&self) -> Option<String> {
+        self.selected_device().map(|d| d.id.clone())
+    }
+
+    pub fn refresh_devices(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.list_devices().await.map_err(|e| e.message) },
+            |this, result, _cx| match result {
+                Ok(devices) => {
+                    this.devices = devices;
+                    this.inbox.on_devices(&this.devices);
+                    this.local_device_name = String::new();
+                }
+                Err(error) => this.toast(format!("读取设备列表失败：{error}"), true),
+            },
+        );
+    }
+
+    pub fn refresh_features(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let settings = session.feature_settings().await.ok();
+                let folder = session.get_file_transfer_folder().await.ok();
+                let name = session.get_local_device_name().await.ok();
+                (settings, folder, name)
+            },
+            |this, (settings, folder, name), _cx| {
+                if let Some(settings) = settings {
+                    this.local_device_name = settings.file_transfer_save_directory.clone();
+                    this.feature_settings = Some(settings);
+                }
+                if let Some(folder) = folder.filter(|f| !f.trim().is_empty()) {
+                    this.folder_message = format!("当前保存目录：{folder}");
+                }
+                if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
+                    this.local_device_name = name;
+                }
+            },
+        );
+    }
+
+    pub fn refresh_shared_desktop(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.shared_desktop_status().await.ok() },
+            |this, status, _cx| {
+                if let Some(status) = status {
+                    this.shared_desktop = status;
+                }
+            },
+        );
+    }
+
+    pub fn refresh_environment(&mut self, cx: &mut Context<Self>) {
+        self.env_busy = true;
+        let fut = async move {
+            let env = environment::probe();
+            let firewall = firewall::check(None);
+            (env, firewall)
+        };
+        Self::run_task(cx, &self.rt, fut, |this, (env, firewall), _cx| {
+            this.environment = Some(env);
+            this.firewall = firewall;
+            this.env_busy = false;
+        });
+    }
+
+    pub fn check_updates(&mut self, cx: &mut Context<Self>) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        let fut = async move { updater::check() };
+        Self::run_task(cx, &self.rt, fut, |this, result, _cx| {
+            this.update_checking = false;
+            this.update_checking_done = true;
+            this.update_result = Some(result);
+        });
+    }
+
+    pub fn load_logs(&mut self) {
+        self.logs = log::read_recent_logs(256 * 1024);
+    }
+
+    // ------------------------------------------------------------------ 周期任务
+
+    fn on_tick(&mut self, cx: &mut Context<Self>) {
+        // 托盘事件
+        loop {
+            match self.tray_rx.try_recv() {
+                Ok(TrayEvent::LeftClick) => {
+                    self.toggle_control_center(cx);
+                }
+                Ok(TrayEvent::OpenMain) => self.show_main(cx),
+                Ok(TrayEvent::OpenSettings) => {
+                    self.page = Page::Settings;
+                    self.show_main(cx);
+                }
+                Ok(TrayEvent::Exit) => {
+                    cx.quit();
+                }
+                Err(_) => break,
+            }
+        }
+
+        // 控制中心命令
+        loop {
+            match self.cc_cmd_rx.try_recv() {
+                Ok(command) => self.handle_cc_command(command, cx),
+                Err(_) => break,
+            }
+        }
+
+        // 剪贴板全局热键
+        let mut pressed = false;
+        loop {
+            match self.hotkey_pressed_rx.try_recv() {
+                Ok(()) => pressed = true,
+                Err(_) => break,
+            }
+        }
+        if pressed {
+            let svc = self.clipboard_sync.clone();
+            Self::run_task(
+                cx,
+                &self.rt,
+                async move {
+                    svc.toggle().await;
+                    svc.snapshot()
+                },
+                |this, snapshot, _cx| {
+                    this.clipboard_snapshot = snapshot;
+                    this.toast(this.clipboard_snapshot.status_text.clone(), false);
+                    this.refresh_clipboard_preview();
+                },
+            );
+        }
+
+        // Toast 过期
+        if let Some(until) = self.toast_until {
+            if Instant::now() >= until {
+                self.toast = None;
+                self.toast_until = None;
+            }
+        }
+
+        // 剪贴板预览（约 2 秒一次）
+        if self.last_clipboard_tick.elapsed() >= Duration::from_secs(2) {
+            self.last_clipboard_tick = Instant::now();
+            self.refresh_clipboard_preview();
+        }
+
+        // 收件箱轮询（约 5 秒一次）
+        if self.last_poll_tick.elapsed() >= Duration::from_secs(5) {
+            self.last_poll_tick = Instant::now();
+            if self.connected && self.pending_transfer.is_none() {
+                let session = self.session.clone();
+                let inbox = self.inbox.clone();
+                let rt = self.rt.clone();
+                rt.spawn(async move {
+                    if let Ok(status) = session.file_transfer_status().await {
+                        if let Some(item) = status.transfers.iter().find(|item| {
+                            inbox::is_incoming_waiting(&item.direction, &item.status)
+                        }) {
+                            let _ = inbox.adopt(
+                                item.operation_id.as_deref(),
+                                item.device_id.as_deref(),
+                                item.file_name.as_deref(),
+                                item.file_count.unwrap_or(0),
+                                true,
+                            );
+                        }
+                    }
+                });
+            }
+        }
+
+        // 收件箱状态同步到界面
+        if self.pending_transfer.is_none() {
+            if let Some(pending) = self.inbox.pending() {
+                self.pending_transfer = Some(pending);
+                self.inbox_text = self.inbox.incoming_text();
+                if self.dialog == Dialog::None {
+                    self.dialog = Dialog::IncomingTransfer;
+                }
+            }
+        }
+        self.inbox_status = self.inbox.status_message();
+    }
+
+    // ------------------------------------------------------------------ 窗口 / 控制中心
+
+    pub fn show_main(&mut self, cx: &mut Context<Self>) {
+        let handle = self.main_window;
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
+    }
+
+    pub fn toggle_control_center(&mut self, cx: &mut Context<Self>) {
+        let mut closed = false;
+        if let Some(handle) = self.cc_window.take() {
+            if handle
+                .update(cx, |_, window, _| window.remove_window())
+                .is_ok()
+            {
+                closed = true;
+            }
+        }
+        if closed {
+            return;
+        }
+
+        self.push_cc(cx);
+        let shared = self.cc_shared.clone();
+        let cmd_tx = self.cc_cmd_tx.clone();
+        let bounds = cx
+            .primary_display()
+            .map(|display| {
+                let visible = display.visible_bounds();
+                let width = px(328.);
+                let height = px(568.);
+                let margin = px(12.);
+                let bottom = px(48.);
+                Bounds {
+                    origin: point(
+                        visible.origin.x + visible.size.width - width - margin,
+                        visible.origin.y + visible.size.height - height - bottom,
+                    ),
+                    size: gpui::size(width, height),
+                }
+            })
+            .unwrap_or_else(|| Bounds::centered(None, gpui::size(px(328.), px(568.)), cx));
+
+        let task = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("小米互联".into()),
+                    appears_transparent: true,
+                    ..Default::default()
+                }),
+                window_background: WindowBackgroundAppearance::Transparent,
+                is_resizable: false,
+                is_minimizable: false,
+                focus: true,
+                show: true,
+                ..Default::default()
+            },
+            move |_window, cx| {
+                cx.new(|cx| crate::ui::control_center::ControlCenter::new(cx, shared, cmd_tx))
+            },
+        );
+        cx.spawn(async move |this, cx| {
+            if let Ok(handle) = task.await {
+                let any: AnyWindowHandle = handle.into();
+                let _ = this.update(cx, |this, _cx| {
+                    this.cc_window = Some(any);
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn handle_cc_command(&mut self, command: CcCommand, cx: &mut Context<Self>) {
+        match command {
+            CcCommand::OpenMain => {
+                self.close_control_center(cx);
+                self.show_main(cx);
+            }
+            CcCommand::OpenPage(page) => {
+                self.page = page;
+                self.close_control_center(cx);
+                self.show_main(cx);
+            }
+            CcCommand::CloseControlCenter => self.close_control_center(cx),
+            CcCommand::ToggleClipboard => self.toggle_clipboard(cx),
+            CcCommand::Quit => cx.quit(),
+            CcCommand::SendFiles => {
+                self.page = Page::Transfers;
+                self.close_control_center(cx);
+                self.show_main(cx);
+            }
+            CcCommand::OpenSharedDesktop => {
+                let device_id = self
+                    .screen_target_id()
+                    .or_else(|| self.selected_device_id());
+                if let Some(device_id) = device_id {
+                    self.open_shared_desktop(device_id, cx);
+                }
+            }
+            CcCommand::DisconnectSharedDesktop => self.disconnect_shared_desktop(cx),
+            CcCommand::RingDevice => {
+                if let Some(device) = self.selected_device().cloned() {
+                    let active = self
+                        .ring_status
+                        .as_ref()
+                        .map(|s| s.device_id == device.id && matches!(s.status.as_str(), "ringing" | "started" | "playing"))
+                        .unwrap_or(false);
+                    self.ring_device(device.id, !active, cx);
+                }
+            }
+        }
+    }
+
+    fn close_control_center(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = self.cc_window.take() {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+
+    /// 把当前状态写入控制中心共享快照并通知其重绘。
+    pub fn push_cc(&mut self, cx: &mut Context<Self>) {
+        let selected = self.selected_device().cloned();
+        let shared_desktop_active = matches!(
+            self.shared_desktop.status.as_str(),
+            "connected" | "streaming" | "opened" | "active" | "running"
+        );
+        let clipping_effective = self.clipboard_snapshot.effective;
+        let account_name = self.account_name_text();
+        self.cc_shared.update(|shared| {
+            shared.theme = self.theme.clone();
+            shared.connected = self.connected;
+            shared.status_text = self.status_text.clone();
+            shared.backend_name = self.backend_name.clone();
+            shared.devices = self.devices.clone();
+            shared.selected = selected;
+            shared.clipboard_enabled = self.clipboard_snapshot.enabled;
+            shared.clipboard_effective = clipping_effective;
+            shared.clipboard_status = self.clipboard_snapshot.tray_status_text.clone();
+            shared.shared_desktop_active = shared_desktop_active;
+            shared.shared_desktop_status = self.shared_desktop.status.clone();
+            shared.account_name = account_name;
+            shared.device_count = self.devices.len();
+        });
+        if let Some(handle) = self.cc_window {
+            let _ = handle.update(cx, |_, window, _cx| {
+                window.refresh();
+            });
+        }
+    }
+
+    // ------------------------------------------------------------------ 业务动作
+
+    pub fn toggle_clipboard(&mut self, cx: &mut Context<Self>) {
+        let svc = self.clipboard_sync.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                svc.toggle().await;
+                svc.snapshot()
+            },
+            |this, snapshot, _cx| {
+                this.clipboard_snapshot = snapshot;
+                this.toast(this.clipboard_snapshot.status_text.clone(), false);
+                this.refresh_clipboard_preview();
+                this.push_cc(_cx);
+            },
+        );
+    }
+
+    pub fn refresh_clipboard(&mut self, cx: &mut Context<Self>) {
+        let svc = self.clipboard_sync.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { svc.refresh().await },
+            |this, snapshot, cx| {
+                this.clipboard_snapshot = snapshot;
+                this.refresh_clipboard_preview();
+                this.push_cc(cx);
+            },
+        );
+    }
+
+    pub fn switch_device(&mut self, device_id: String, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        let id = device_id.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let result = session.switch_device(&id).await;
+                (id, result)
+            },
+            |this, (id, result), cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    for device in this.devices.iter_mut() {
+                        device.selected = device.id.eq_ignore_ascii_case(&id);
+                    }
+                    this.toast("已切换当前设备", false);
+                    this.refresh_shared_desktop(cx);
+                    this.push_cc(cx);
+                }
+                Ok(receipt) => this.toast(
+                    format!("切换设备失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("切换设备失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn remove_device(&mut self, device_id: String, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let result = session.remove_device(&device_id).await;
+                result
+            },
+            |this, result, cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.toast("已移除设备", false);
+                    this.device_detail = false;
+                    this.refresh_devices(cx);
+                }
+                Ok(receipt) => this.toast(
+                    format!("移除设备失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("移除设备失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn ring_device(&mut self, device_id: String, ring: bool, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let result = session.ring_device(&device_id, ring).await;
+                (ring, result)
+            },
+            |this, (ring, result), _cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.toast(if ring { "已开始响铃查找设备" } else { "已停止响铃" }, false);
+                }
+                Ok(receipt) => this.toast(
+                    format!(
+                        "{}失败：{}",
+                        if ring { "响铃" } else { "停止响铃" },
+                        receipt.reason.unwrap_or_else(|| "原生未受理".into())
+                    ),
+                    true,
+                ),
+                Err(error) => this.toast(format!("响铃失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn add_device_qr(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.add_device_qr().await },
+            |this, result, _cx| match result {
+                Ok(qr) => {
+                    this.qr_session = Some(qr);
+                    this.qr_status = None;
+                    this.dialog = Dialog::QrCode;
+                }
+                Err(error) => this.toast(format!("获取二维码失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn cancel_add_device_qr(&mut self, cx: &mut Context<Self>) {
+        if let Some(qr) = self.qr_session.take() {
+            let session = self.session.clone();
+            let session_id = qr.session_id.clone();
+            Self::run_task(
+                cx,
+                &self.rt,
+                async move { session.cancel_add_device_qr(&session_id).await },
+                |this, result, _cx| {
+                    if let Err(error) = result {
+                        this.toast(format!("取消添加设备失败：{}", error.message), true);
+                    }
+                },
+            );
+        }
+        self.qr_status = None;
+        self.dialog = Dialog::None;
+    }
+
+    pub fn respond_transfer(&mut self, accept: bool, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        let inbox = self.inbox.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let ok = inbox.respond(&session, accept).await;
+                (accept, ok, inbox.status_message(), inbox.pending())
+            },
+            |this, (_accept, ok, message, pending), cx| {
+                this.inbox_status = message.clone();
+                if ok {
+                    this.pending_transfer = None;
+                    this.dialog = Dialog::None;
+                    this.toast(message, false);
+                    this.refresh_transfer_status(cx);
+                } else {
+                    this.toast(message, true);
+                    if pending.is_none() {
+                        this.pending_transfer = None;
+                        this.dialog = Dialog::None;
+                    }
+                }
+                this.push_cc(cx);
+            },
+        );
+    }
+
+    pub fn cancel_receive(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        let inbox = self.inbox.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let ok = inbox.cancel_receive(&session).await;
+                (ok, inbox.status_message(), inbox.pending())
+            },
+            |this, (ok, message, pending), cx| {
+                this.inbox_status = message.clone();
+                if ok {
+                    this.pending_transfer = None;
+                    this.toast(message, false);
+                } else {
+                    this.toast(message, true);
+                }
+                if pending.is_none() {
+                    this.pending_transfer = None;
+                }
+                this.dialog = Dialog::None;
+                this.push_cc(cx);
+            },
+        );
+    }
+
+    pub fn refresh_transfer_status(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.file_transfer_status().await },
+            |this, result, _cx| match result {
+                Ok(status) => {
+                    let list = status.transfers;
+                    for item in list {
+                        let mut progress = TransferProgress {
+                            operation_id: item.operation_id.clone(),
+                            native_task_id: None,
+                            device_id: item.device_id.clone(),
+                            direction: item.direction.clone(),
+                            status: item.status.clone(),
+                            progress: item.progress,
+                            current_size: item.current_size,
+                            total_size: item.total_size,
+                            file_count: item.file_count,
+                            file_name: item.file_name.clone(),
+                            file_type: item.file_type.clone(),
+                            error: item.message.clone(),
+                            message: item.message.clone(),
+                        };
+                        if progress.operation_id.is_none() {
+                            progress.operation_id = Some(format!(
+                                "{}:{}",
+                                progress.file_name.clone().unwrap_or_default(),
+                                progress.device_id.clone().unwrap_or_default()
+                            ));
+                        }
+                        if let Some(existing) = this.transfers.iter_mut().find(|existing| {
+                            existing.operation_id == progress.operation_id
+                                && existing.operation_id.is_some()
+                        }) {
+                            *existing = progress;
+                        } else {
+                            this.transfers.insert(0, progress);
+                        }
+                    }
+                }
+                Err(error) => this.transfer_message = format!("读取传输状态失败：{}", error.message),
+            },
+        );
+    }
+
+    pub fn send_files(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        if paths.is_empty() {
+            return;
+        }
+        let Some(device) = self.selected_device().cloned() else {
+            self.toast("没有可接收文件的设备", true);
+            return;
+        };
+        if !device.capabilities.file_transfer {
+            self.toast("当前设备不支持小米互传", true);
+            return;
+        }
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let result = session.send_file_transfer(&device.id, &paths).await;
+                result
+            },
+            |this, result, _cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.transfer_message = "已发送文件".into();
+                    this.toast("已发送文件", false);
+                }
+                Ok(receipt) => {
+                    let message = format!(
+                        "发送文件失败：{}",
+                        receipt.reason.unwrap_or_else(|| "原生未受理".into())
+                    );
+                    this.transfer_message = message.clone();
+                    this.toast(message, true);
+                }
+                Err(error) => {
+                    let message = format!("发送文件失败：{}", error.message);
+                    this.transfer_message = message.clone();
+                    this.toast(message, true);
+                }
+            },
+        );
+    }
+
+    pub fn cancel_transfer(&mut self, operation_id: Option<String>, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        let cancel_id = operation_id.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.cancel_file_transfer(cancel_id.as_deref()).await },
+            move |this, result, _cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.transfers.retain(|t| {
+                        Some(t.operation_id.clone()) != Some(operation_id.clone())
+                            || operation_id.is_none()
+                    });
+                    this.dialog = Dialog::None;
+                    this.toast("已取消传输", false);
+                }
+                Ok(receipt) => this.toast(
+                    format!("取消传输失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("取消传输失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn refresh_discovery(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let result = session.refresh_file_transfer_discovery().await;
+                result
+            },
+            |this, result, _cx| match result {
+                Ok(_) => this.toast("已刷新附近设备", false),
+                Err(error) => this.toast(format!("刷新设备失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn set_save_folder_default(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        let folder = self.settings.effective_transfer_save_directory();
+        let folder_text = folder.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.set_file_transfer_folder(&folder).await },
+            move |this, result, _cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.folder_message = format!("已把保存目录同步为：{folder_text}");
+                    this.toast("已更新保存目录", false);
+                }
+                Ok(receipt) => this.toast(
+                    format!("更新保存目录失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("更新保存目录失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn open_save_folder(&mut self) {
+        let folder = self
+            .family_save_folder()
+            .unwrap_or_else(|| self.settings.effective_transfer_save_directory());
+        platform::open_folder(&folder);
+    }
+
+    pub fn family_save_folder(&self) -> Option<String> {
+        self.feature_settings
+            .as_ref()
+            .map(|s| s.file_transfer_save_directory.clone())
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    pub fn sync_local_device_name(&mut self, cx: &mut Context<Self>) {
+        let name = self.local_device_name.trim().to_string();
+        if name.is_empty() {
+            self.toast("设备名不能为空", true);
+            return;
+        }
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.set_local_device_name(&name).await },
+            |this, result, _cx| match result {
+                Ok(receipt) if receipt.accepted => this.toast("已更新本机设备名", false),
+                Ok(receipt) => this.toast(
+                    format!("更新设备名失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("更新设备名失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn recent_apps_refresh(&mut self, cx: &mut Context<Self>) {
+        let Some(device_id) = self.selected_device_id() else {
+            return;
+        };
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.recent_apps(&device_id).await },
+            |this, result, _cx| match result {
+                Ok(apps) => this.recent_apps = Some(apps),
+                Err(error) => this.toast(format!("读取最近应用失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn open_recent_app(&mut self, device_id: String, app_id: String, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.open_recent_app(&device_id, &app_id).await },
+            |this, result, _cx| match result {
+                Ok(receipt) if receipt.accepted => {}
+                Ok(receipt) => this.toast(
+                    format!("打开应用失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("打开应用失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn screen_target_id(&self) -> Option<String> {
+        self.devices
+            .iter()
+            .find(|d| d.selected && (d.capabilities.shared_desktop || d.capabilities.screen_mirroring))
+            .or_else(|| {
+                self.devices
+                    .iter()
+                    .find(|d| d.capabilities.shared_desktop || d.capabilities.screen_mirroring)
+            })
+            .map(|d| d.id.clone())
+    }
+
+    pub fn screen_target(&self) -> Option<&Device> {
+        let id = self.screen_target_id()?;
+        self.devices.iter().find(|d| d.id == id)
+    }
+
+    pub fn shared_desktop_active(&self) -> bool {
+        matches!(
+            self.shared_desktop.status.as_str(),
+            "connected" | "streaming" | "opened" | "active" | "running"
+        )
+    }
+
+    pub fn shared_desktop_status_text(&self) -> String {
+        match self.shared_desktop.status.as_str() {
+            "connected" | "streaming" | "opened" | "active" | "running" => "妙享桌面进行中".into(),
+            "closed" | "disconnected" | "stopped" | "" => "妙享桌面未打开".into(),
+            other => format!("妙享桌面状态：{other}"),
+        }
+    }
+
+    pub fn open_shared_desktop(&mut self, device_id: String, cx: &mut Context<Self>) {
+        let device = self.devices.iter().find(|d| d.id == device_id).cloned();
+        if let Some(device) = &device {
+            if !device.online {
+                self.screen_message = "目标设备当前离线，无法打开妙享桌面".into();
+                self.toast(self.screen_message.clone(), true);
+                return;
+            }
+            if !(device.capabilities.shared_desktop || device.capabilities.screen_mirroring) {
+                self.screen_message = "目标设备不支持妙享桌面".into();
+                self.toast(self.screen_message.clone(), true);
+                return;
+            }
+        }
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                let result = session.open_shared_desktop(&device_id).await;
+                result
+            },
+            |this, result, cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.session.set_shared_desktop_requested(true);
+                    this.screen_message = "已请求打开妙享桌面".into();
+                    this.toast("已请求打开妙享桌面", false);
+                    this.refresh_shared_desktop(cx);
+                    this.push_cc(cx);
+                }
+                Ok(receipt) => {
+                    this.screen_message = format!(
+                        "打开妙享桌面失败：{}",
+                        receipt.reason.unwrap_or_else(|| "原生未受理".into())
+                    );
+                    this.toast(this.screen_message.clone(), true);
+                }
+                Err(error) => {
+                    this.screen_message = format!("打开妙享桌面失败：{}", error.message);
+                    this.toast(this.screen_message.clone(), true);
+                }
+            },
+        );
+    }
+
+    pub fn activate_shared_desktop(&mut self, cx: &mut Context<Self>) {
+        let Some(device_id) = self.screen_target_id() else {
+            self.toast("没有可用的投屏设备", true);
+            return;
+        };
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.activate_shared_desktop(&device_id).await },
+            |this, result, _cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.screen_message = "已激活妙享桌面".into();
+                }
+                Ok(receipt) => this.toast(
+                    format!("激活失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("激活失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn disconnect_shared_desktop(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.disconnect_shared_desktop(None).await },
+            |this, result, cx| match result {
+                Ok(_) => {
+                    this.session.set_shared_desktop_requested(false);
+                    this.screen_message = "已断开妙享桌面".into();
+                    this.toast("已断开妙享桌面", false);
+                    this.refresh_shared_desktop(cx);
+                    this.push_cc(cx);
+                }
+                Err(error) => this.toast(format!("断开失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn send_back_navigation(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.send_back_navigation().await },
+            |this, result, _cx| match result {
+                Ok(true) => this.screen_message = "已发送返回键".into(),
+                Ok(false) => this.toast("当前没有可返回的妙享桌面会话", true),
+                Err(error) => this.toast(format!("发送返回键失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn reset_shared_desktop_shortcuts(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.reset_shared_desktop_shortcuts().await },
+            |this, result, cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.toast("已恢复默认快捷键", false);
+                    this.refresh_features(cx);
+                }
+                Ok(receipt) => this.toast(
+                    format!("恢复默认失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("恢复默认失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn reset_feature_shortcut(&mut self, key: &'static str, value: Option<&str>, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        let json_value = serde_json::json!(value);
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.set_feature_setting(key, json_value).await },
+            |this, result, cx| match result {
+                Ok(receipt) if receipt.accepted => {
+                    this.toast("已更新设置", false);
+                    this.refresh_features(cx);
+                }
+                Ok(receipt) => this.toast(
+                    format!("更新设置失败：{}", receipt.reason.unwrap_or_else(|| "原生未受理".into())),
+                    true,
+                ),
+                Err(error) => this.toast(format!("更新设置失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn set_taskbar_entry(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                session
+                    .set_feature_setting("sharedDesktopTaskbarEntryEnabled", serde_json::json!(enabled))
+                    .await
+            },
+            move |this, result, cx| match result {
+                Ok(_) => {
+                    this.toast(if enabled { "已开启任务栏入口" } else { "已关闭任务栏入口" }, false);
+                    this.refresh_features(cx);
+                }
+                Err(error) => this.toast(format!("设置失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn set_auto_hide_title(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move {
+                session
+                    .set_feature_setting("sharedDesktopAutoHideTitleBar", serde_json::json!(enabled))
+                    .await
+            },
+            move |this, result, cx| match result {
+                Ok(_) => {
+                    this.settings.interconnect.shared_desktop_auto_hide_title_bar = enabled;
+                    this.settings.save();
+                    this.toast("已更新自动隐藏标题栏设置", false);
+                    this.refresh_features(cx);
+                }
+                Err(error) => this.toast(format!("设置失败：{}", error.message), true),
+            },
+        );
+    }
+
+    // ------------------------------------------------------------------ 运行环境
+
+    pub fn run_firewall_action(&mut self, action: firewall::FirewallElevatedAction, cx: &mut Context<Self>) {
+        self.env_busy = true;
+        self.env_message = format!("正在申请管理员权限执行：{}…", action.action_name());
+        let fut = async move { firewall::run_elevated(action) };
+        Self::run_task(cx, &self.rt, fut, move |this, outcome, _cx| {
+            this.env_busy = false;
+            if outcome.cancelled {
+                this.env_message = "已取消管理员授权".into();
+                this.toast("已取消管理员授权", false);
+                return;
+            }
+            if let Some(error) = outcome.error.clone() {
+                this.env_message = error.clone();
+                this.toast(error, true);
+            } else {
+                this.env_message = format!(
+                    "防火墙操作完成：放行 {}，解除阻止 {}，撤销 {}",
+                    outcome.allowed, outcome.unblocked, outcome.revoked
+                );
+                this.toast(this.env_message.clone(), false);
+            }
+            this.firewall = firewall::check(None);
+        });
+    }
+
+    pub fn set_service_running(&mut self, names: Vec<String>, start: bool, cx: &mut Context<Self>) {
+        if names.is_empty() {
+            return;
+        }
+        // 已提权直接执行，否则走提权子进程
+        if platform::is_elevated() {
+            let mut lines = Vec::new();
+            for name in names {
+                let result = crate::backend::services::set_service_running(&name, start);
+                lines.push(if result.success {
+                    format!("{name}：{}", if start { "已启动" } else { "已停止" })
+                } else {
+                    format!("{name}：{}", result.message.unwrap_or_else(|| "失败".into()))
+                });
+            }
+            self.env_message = lines.join("；");
+            self.toast(self.env_message.clone(), false);
+            self.refresh_environment(cx);
+            return;
+        }
+        self.env_busy = true;
+        self.env_message = format!("正在申请管理员权限{}服务…", if start { "启动" } else { "停止" });
+        let fut = async move { crate::backend::elevated::run_elevated_service(&names, start) };
+        Self::run_task(cx, &self.rt, fut, move |this, outcome, _cx| {
+            this.env_busy = false;
+            if outcome.cancelled {
+                this.env_message = "已取消管理员授权".into();
+                this.toast(this.env_message.clone(), false);
+                return;
+            }
+            if let Some(error) = outcome.error {
+                this.env_message = error.clone();
+                this.toast(error, true);
+            } else {
+                let failed: Vec<String> = outcome
+                    .results
+                    .iter()
+                    .filter(|r| !r.success)
+                    .map(|r| format!("{}：{}", r.name, r.message.clone().unwrap_or_else(|| "失败".into())))
+                    .collect();
+                if failed.is_empty() {
+                    this.env_message = format!(
+                        "已{} {} 个服务",
+                        if start { "启动" } else { "停止" },
+                        outcome.results.len()
+                    );
+                    this.toast(this.env_message.clone(), false);
+                } else {
+                    this.env_message = failed.join("；");
+                    this.toast(this.env_message.clone(), true);
+                }
+            }
+            this.refresh_environment(_cx);
+        });
+    }
+
+    pub fn restart_elevated(&mut self, cx: &mut Context<Self>) {
+        let arguments = std::env::args().collect::<Vec<_>>();
+        match platform::relaunch_elevated(&arguments) {
+            Ok(()) => cx.quit(),
+            Err(error) => self.toast(error, true),
+        }
+    }
+
+    pub fn launch_uninstaller(&mut self, product: ProductInfo, _cx: &mut Context<Self>) {
+        match environment::launch_official_uninstaller(&product) {
+            Ok(()) => self.toast(format!("已启动 {} 的官方卸载程序", product.display_name), false),
+            Err(error) => self.toast(error, true),
+        }
+    }
+
+    pub fn check_env(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.check_env().await },
+            |this, result, _cx| match result {
+                Ok(status) => {
+                    let text = if status.all_ready {
+                        "环境检查通过：账号、Wi-Fi、蓝牙、互联均已就绪".to_string()
+                    } else {
+                        format!(
+                            "账号={} Wi-Fi={} 蓝牙={} 互联={}",
+                            yes_no(status.account_logged_in),
+                            yes_no(status.wifi_enabled),
+                            yes_no(status.bluetooth_enabled),
+                            yes_no(status.interconnect_enabled)
+                        )
+                    };
+                    this.screen_message = text.clone();
+                    this.toast(text, !status.all_ready);
+                }
+                Err(error) => this.toast(format!("环境检查失败：{}", error.message), true),
+            },
+        );
+    }
+
+    pub fn network_status(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.network_status().await },
+            |this, result, _cx| match result {
+                Ok(status) => {
+                    this.screen_message = format!(
+                        "网络：{}，局域网={}，热点={}",
+                        if status.network_type.is_empty() { if status.connected { "已连接" } else { "未连接" }.to_string() } else { status.network_type.clone() },
+                        yes_no(status.lan_available),
+                        yes_no(status.hotspot_active)
+                    );
+                }
+                Err(error) => this.toast(format!("读取网络状态失败：{}", error.message), true),
+            },
+        );
+    }
+
+    // ------------------------------------------------------------------ 设置
+
+    pub fn update_settings<F: FnOnce(&mut AppSettings)>(&mut self, cx: &mut Context<Self>, change: F) {
+        change(&mut self.settings);
+        self.settings.save();
+        self.theme = Theme::from_settings(&self.settings);
+        self.push_cc(cx);
+    }
+
+    pub fn set_theme_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
+        let mode = mode.to_string();
+        self.update_settings(cx, move |settings| settings.theme = mode);
+    }
+
+    pub fn set_accent_color(&mut self, color: Option<String>, cx: &mut Context<Self>) {
+        self.update_settings(cx, move |settings| settings.accent_color = color);
+    }
+
+    pub fn set_auto_start(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        platform::set_startup_enabled(enabled);
+        self.update_settings(cx, move |settings| settings.auto_start = enabled);
+    }
+
+    pub fn set_minimize_to_tray(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.update_settings(cx, move |settings| settings.minimize_to_tray = enabled);
+    }
+
+    pub fn set_minimize_on_minimize(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.update_settings(cx, move |settings| settings.minimize_to_tray_on_minimize = enabled);
+    }
+
+    pub fn set_check_updates_on_startup(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.update_settings(cx, move |settings| settings.check_updates_on_startup = enabled);
+    }
+
+    pub fn set_run_elevated(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.update_settings(cx, move |settings| settings.run_elevated = enabled);
+        self.toast(
+            if enabled {
+                "已保存：下次启动将以管理员权限运行（可在运行环境页立即重启提权）"
+            } else {
+                "已关闭：下次启动不再自动申请管理员权限"
+            },
+            false,
+        );
+    }
+
+    pub fn set_clipboard_shortcut(&mut self, shortcut: &str, cx: &mut Context<Self>) {
+        let shortcut = shortcut.to_string();
+        self.update_settings(cx, move |settings| {
+            settings.interconnect.clipboard_toggle_shortcut = shortcut;
+        });
+        let (registered, status) = self.hotkey.apply(Some(&self.settings.interconnect.clipboard_toggle_shortcut));
+        self.hotkey_registered = registered;
+        self.hotkey_status = status.clone();
+        self.toast(status, !registered);
+    }
+
+    pub fn refresh_notifications_list(&mut self) {
+        self.refresh_notifications();
+    }
+
+    pub fn close_dialog(&mut self) {
+        match self.dialog {
+            Dialog::IncomingTransfer => {
+                self.dialog = Dialog::None;
+            }
+            Dialog::CancelTransfer => self.dialog = Dialog::None,
+            Dialog::QrCode => self.dialog = Dialog::None,
+            Dialog::None => {}
+        }
+    }
+
+    pub fn on_close_request(&mut self, cx: &mut Context<Self>) {
+        if self.settings.minimize_to_tray {
+            let handle = self.main_window;
+            let _ = handle.update(cx, |_, window, _| window.minimize_window());
+        } else {
+            cx.quit();
+        }
+    }
+}
+
+impl Render for Root {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme.clone();
+        let dark = t.dark;
+
+        let titlebar = div()
+            .id("titlebar")
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .h(px(48.))
+            .flex_none()
+            .pl(px(16.))
+            .pr(px(0.))
+            .bg(t.window_bg)
+            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                window.start_window_move();
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .size(px(20.))
+                            .rounded(px(5.))
+                            .bg(t.accent)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(widgets::white())
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .child("米"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(t.title_text)
+                            .child("小米互联"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .mr(px(10.))
+                            .cursor_pointer()
+                            .id("account-chip")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.page = Page::Environment;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .size(px(26.))
+                                    .rounded(px(13.))
+                                    .bg(t.accent_soft)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(12.))
+                                    .text_color(t.accent)
+                                    .child("米"),
+                            )
+                            .child(
+                                div()
+                                    .max_w(px(120.))
+                                    .overflow_hidden()
+                                    .text_size(px(12.))
+                                    .text_color(t.text_secondary)
+                                    .child(self.account_name_text()),
+                            ),
+                    )
+                    .child(titlebar_button("titlebar-min", "─", &t, cx, |this, _, window, _cx| {
+                        let _ = this;
+                        window.minimize_window();
+                    }))
+                    .child(titlebar_button("titlebar-max", "□", &t, cx, |this, _, window, _cx| {
+                        let _ = this;
+                        window.zoom_window();
+                    }))
+                    .child(titlebar_button("titlebar-close", "✕", &t, cx, |this, _, _window, cx| {
+                        this.on_close_request(cx);
+                    })),
+            );
+
+        let nav_top = [
+            Page::Overview,
+            Page::Transfers,
+            Page::Screen,
+            Page::Clipboard,
+            Page::Environment,
+        ];
+        let nav_bottom = [Page::Notifications, Page::Logs, Page::Settings];
+        let unread = self.notifications.unread_count();
+
+        let mut rail = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w(px(96.))
+            .h_full()
+            .flex_none()
+            .pt(px(8.))
+            .pb(px(12.))
+            .gap(px(4.))
+            .bg(t.nav_panel);
+        for page in nav_top {
+            rail = rail.child(self.nav_item(page, page.title(), 0, cx));
+        }
+        rail = rail.child(div().flex_1());
+        for page in nav_bottom {
+            let badge = if page == Page::Notifications { unread } else { 0 };
+            rail = rail.child(self.nav_item(page, page.title(), badge, cx));
+        }
+
+        let page_view = self.render_page(cx);
+
+        let content = div()
+            .id("content-scroll")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .overflow_y_scroll()
+            .child(page_view);
+
+        let mut root = div()
+            .id("app-root")
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(t.window_bg)
+            .text_color(t.text_primary)
+            .font(tfont())
+            .child(titlebar)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .child(rail)
+                    .child(content),
+            );
+
+        // 底部 Toast
+        if let Some((text, is_error)) = self.toast.clone() {
+            let bg = if is_error { t.error } else { rgb(0x1D2129) };
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .right(px(0.))
+                    .bottom(px(24.))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .max_w(px(720.))
+                            .px(px(18.))
+                            .py(px(10.))
+                            .rounded(px(10.))
+                            .bg(bg)
+                            .text_color(widgets::white())
+                            .text_size(px(13.))
+                            .shadow_md()
+                            .child(text),
+                    ),
+            );
+        }
+
+        // 对话框遮罩
+        if let Some(dialog) = self.render_dialog(cx) {
+            root = root.child(
+                div()
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .right(px(0.))
+                    .bottom(px(0.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(argb(0x66000000))
+                    .child(dialog),
+            );
+        }
+        let _ = dark;
+        root
+    }
+}
+
+impl Root {
+    pub fn account_name_text(&self) -> String {
+        match self.account.as_ref() {
+            Some(account) if account.logged_in => {
+                let user_id = account.user_id.trim();
+                if user_id.is_empty() {
+                    "小米账号".to_string()
+                } else {
+                    format!("小米账号 {user_id}")
+                }
+            }
+            _ => "未登录".into(),
+        }
+    }
+
+    fn nav_item(&self, page: Page, label: &'static str, badge: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = &self.theme;
+        let selected = self.page == page;
+        let fg = if selected { t.accent } else { t.nav_rail_fg };
+        let bg = if selected { t.nav_rail_active } else { t.nav_rail_hover };
+        div()
+            .id(("nav", page as usize))
+            .relative()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .w(px(72.))
+            .h(px(60.))
+            .rounded(px(8.))
+            .gap(px(4.))
+            .cursor_pointer()
+            .when(selected, |el| el.bg(t.nav_item_selected))
+            .hover(move |style| style.bg(bg))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.page = page;
+                if page == Page::Notifications {
+                    this.refresh_notifications();
+                } else if page == Page::Logs {
+                    this.load_logs();
+                }
+                cx.notify();
+            }))
+            .child(icon(page.icon(self.theme.dark), 24., fg))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(fg)
+                    .child(label),
+            )
+            .when(badge > 0, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(6.))
+                        .right(px(12.))
+                        .min_w(px(16.))
+                        .h(px(16.))
+                        .px(px(4.))
+                        .rounded(px(8.))
+                        .bg(t.badge_bg)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(10.))
+                        .text_color(widgets::white())
+                        .child(if badge > 99 { "99+".to_string() } else { badge.to_string() }),
+                )
+            })
+    }
+}
+
+fn titlebar_button<V: 'static>(
+    id: &'static str,
+    symbol: &'static str,
+    t: &Theme,
+    cx: &mut Context<V>,
+    handler: impl Fn(&mut V, &ClickEvent, &mut Window, &mut Context<V>) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(40.))
+        .h(px(32.))
+        .rounded(px(6.))
+        .text_size(px(13.))
+        .text_color(t.title_text)
+        .cursor_pointer()
+        .hover(move |style| style.bg(t.caption_hover))
+        .active(move |style| style.bg(t.caption_pressed))
+        .on_click(cx.listener(handler))
+        .child(symbol)
+}
+
+fn backend_display(kind: BackendKind) -> &'static str {
+    match kind {
+        BackendKind::HyperConnect => "小米互联服务",
+        BackendKind::None => "互联服务",
+    }
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value {
+        "是"
+    } else {
+        "否"
+    }
+}
+
+pub fn error_text(error: &InterconnectError) -> String {
+    error.message.clone()
+}

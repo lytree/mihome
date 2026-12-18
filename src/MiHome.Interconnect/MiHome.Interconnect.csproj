@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>MiHome.Interconnect</RootNamespace>
     <AssemblyName>MiHome.Interconnect</AssemblyName>
-    <Description>设备互联 RPC 契约层：命名管道 / Thrift 编解码、设备 / 文件传输 / 共享桌面模型与客户端门面。</Description>
+    <Description>设备互联 RPC 契约层：命名管道 JSON-RPC、设备 / 文件传输 / 共享桌面模型与客户端门面。</Description>
   </PropertyGroup>
 
   <ItemGroup>

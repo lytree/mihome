@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using MiHome.Interconnect.Hosting;
-using MiHome.Interconnect.Xpm;
 
 namespace MiHome.Desktop.Services;
 
@@ -38,15 +37,10 @@ public sealed record InterconnectEnvironment(
     InterconnectProductInfo? HyperConnect,
     InterconnectProductInfo? AiService)
 {
-    /// <summary>后端的产品名（小米电脑管家 / 小米互联服务）；未检测到时给通用措辞。</summary>
-    public string ProductName => Backend switch
-    {
-        InterconnectBackend.Xpm => "小米电脑管家",
-        InterconnectBackend.HyperConnect => "小米互联服务",
-        _ => "互联服务",
-    };
+    /// <summary>后端的产品名；未检测到时给通用措辞。</summary>
+    public string ProductName => Backend == InterconnectBackend.HyperConnect ? "小米互联服务" : "互联服务";
 
-    /// <summary>宿主可执行文件名（<c>MiSmartShareHost.exe</c> / <c>MiPcContinuity.exe</c>）；未安装时为 null。</summary>
+    /// <summary>宿主可执行文件名（<c>MiPcContinuity.exe</c>）；未安装时为 null。</summary>
     public string? HostExecutableName =>
         string.IsNullOrEmpty(HostPath) ? null : Path.GetFileName(HostPath);
 
@@ -54,9 +48,7 @@ public sealed record InterconnectEnvironment(
     public string HostProcessName => Path.GetFileNameWithoutExtension(HostExecutableName ?? string.Empty)
         is { Length: > 0 } name
         ? name
-        : Backend == InterconnectBackend.Xpm
-            ? "MiSmartShareHost"
-            : NativeHostGuard.HostProcessName;
+        : NativeHostGuard.HostProcessName;
 
     /// <summary>核心服务里正在运行的个数。</summary>
     public int RunningCoreServiceCount => CoreServices.Count(service => service.Running);
@@ -74,21 +66,7 @@ public sealed record InterconnectEnvironment(
 /// </summary>
 public static class InterconnectEnvironmentProbe
 {
-    /// <summary>小米电脑管家（XPM）后端下，互传 / 妙享桌面 / 设备互联 / 剪贴板依赖的 6 个常驻服务。</summary>
-    public static readonly string[] XpmCoreServiceNames =
-    [
-        "micont_service",
-        "MAFSvr",
-        "DistributedService",
-        "handoff_service",
-        "dist_service",
-        "MiPlayCastService",
-    ];
-
-    /// <summary>
-    /// 小米互联服务（HyperConnect）后端下真正存在的常驻服务：它只带一套原生互联栈，
-    /// 上面那 5 个管家专属服务在这套安装里根本不存在，照着列只会显示一片「未安装」。
-    /// </summary>
+    /// <summary>小米互联服务（HyperConnect）后端下真正存在的常驻服务。</summary>
     public static readonly string[] HyperConnectCoreServiceNames =
     [
         "micont_service",
@@ -126,32 +104,21 @@ public static class InterconnectEnvironmentProbe
             hostProcessId,
             services,
             ProbeService("MiService"),
-            ProbeService(backend == InterconnectBackend.HyperConnect ? "MiPcContinuityService" : "XiaomiService"),
+            ProbeService("MiPcContinuityService"),
             FindProduct(HyperConnectRoot, "小米互联服务"),
             FindProduct(AiServiceRoot, "AIService"));
     }
 
-    /// <summary>
-    /// 先按小米电脑管家定位宿主，找不到再认小米互联服务；两者互斥（同一台机器只该装一套）。
-    /// </summary>
+    /// <summary>定位小米互联服务（HyperConnect）的原生宿主。</summary>
     private static (InterconnectBackend Backend, string? Path, string ProcessName) ResolveHost()
     {
-        var xpm = XpmHostLocator.Locate();
-        if (xpm is not null)
-        {
-            return (InterconnectBackend.Xpm, xpm.Path, "MiSmartShareHost");
-        }
-
         var native = NativeHostLocator.Locate();
         return native is null
             ? (InterconnectBackend.None, null, NativeHostGuard.HostProcessName)
             : (InterconnectBackend.HyperConnect, native.Path, NativeHostGuard.HostProcessName);
     }
 
-    /// <summary>
-    /// 启动组件自带的官方卸载程序（会触发 UAC）。只允许用于独立产品，
-    /// 不碰小米电脑管家本体。
-    /// </summary>
+    /// <summary>启动组件自带的官方卸载程序（会触发 UAC）。只允许用于独立产品。</summary>
     public static Process LaunchOfficialUninstaller(InterconnectProductInfo product)
     {
         if (!File.Exists(product.UninstallerPath))
@@ -171,9 +138,9 @@ public static class InterconnectEnvironmentProbe
     }
 
     /// <summary>
-    /// 从宿主路径里读版本：管家的布局是 <c>&lt;root&gt;\XiaomiPCManager\&lt;版本&gt;\MiSmartShare\MiSmartShareHost.exe</c>，
-    /// 互联服务是 <c>&lt;root&gt;\HyperConnect\&lt;版本&gt;\resources\native-interconnect\win32\MiPcContinuity.exe</c>，
-    /// 层级不同，统一向上找第一个形如版本号的目录名。
+    /// 从宿主路径里读版本：小米互联服务的布局是
+    /// <c>&lt;root&gt;\HyperConnect\&lt;版本&gt;\resources\native-interconnect\win32\MiPcContinuity.exe</c>，
+    /// 向上找第一个形如版本号的目录名。
     /// </summary>
     private static string? TryReadHostVersion(string hostPath)
     {

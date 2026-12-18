@@ -57,7 +57,7 @@ public static class ClipboardSyncPolicy
         {
             return new ClipboardSyncCheck(
                 ClipboardSyncBlock.Disconnected,
-                "小米电脑管家互联宿主未连接，无法确认跨设备剪贴板状态");
+                "小米互联服务宿主未连接，无法确认跨设备剪贴板状态");
         }
 
         if (!context.HasTargetDevice)
