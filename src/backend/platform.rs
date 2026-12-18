@@ -26,8 +26,8 @@ use windows::Win32::UI::Shell::{
     ShellExecuteExW, ShellExecuteW, SHELLEXECUTEINFOW, SEE_MASK_NOCLOSEPROCESS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextLengthW, IsWindowVisible, SetForegroundWindow,
-    ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
+    EnumWindows, FindWindowW, GetForegroundWindow, GetWindowTextLengthW, IsIconic, IsWindowVisible,
+    SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
 };
 
 fn wide(text: &str) -> Vec<u16> {
@@ -59,6 +59,51 @@ pub fn is_elevated() -> bool {
         .is_ok();
         let _ = CloseHandle(token);
         ok && elevation.TokenIsElevated != 0
+    }
+}
+
+/// 查找主窗口（标题「小米互联」；控制中心标题不同，避免误匹配）。
+fn find_main_window() -> HWND {
+    let title = wide("小米互联");
+    match unsafe { FindWindowW(PCWSTR::null(), pcwstr(&title)) } {
+        Ok(hwnd) => hwnd,
+        Err(_) => HWND::default(),
+    }
+}
+
+/// 还原当前活动窗口（GPUI 的 `zoom_window` 只做最大化，不负责还原）。
+pub fn restore_active_window() {
+    let hwnd = unsafe { GetForegroundWindow() };
+    if !hwnd.0.is_null() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+    }
+}
+
+/// 隐藏主窗口到托盘。
+pub fn hide_main_window() {
+    let hwnd = find_main_window();
+    if !hwnd.0.is_null() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
+/// 从托盘恢复并激活主窗口。
+pub fn show_main_window() {
+    let hwnd = find_main_window();
+    if hwnd.0.is_null() {
+        return;
+    }
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        } else if !IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        let _ = SetForegroundWindow(hwnd);
     }
 }
 

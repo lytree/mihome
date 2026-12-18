@@ -742,6 +742,7 @@ impl Root {
     // ------------------------------------------------------------------ 窗口 / 控制中心
 
     pub fn show_main(&mut self, cx: &mut Context<Self>) {
+        platform::show_main_window();
         let handle = self.main_window;
         let _ = handle.update(cx, |_, window, _| window.activate_window());
     }
@@ -785,7 +786,7 @@ impl Root {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("小米互联".into()),
+                    title: Some("小米互联控制中心".into()),
                     appears_transparent: true,
                     ..Default::default()
                 }),
@@ -1750,8 +1751,7 @@ impl Root {
 
     pub fn on_close_request(&mut self, cx: &mut Context<Self>) {
         if self.settings.minimize_to_tray {
-            let handle = self.main_window;
-            let _ = handle.update(cx, |_, window, _| window.minimize_window());
+            platform::hide_main_window();
         } else {
             cx.quit();
         }
@@ -1774,33 +1774,41 @@ impl Render for Root {
             .pl(px(16.))
             .pr(px(0.))
             .bg(t.window_bg)
-            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                window.start_window_move();
-            })
             .child(
                 div()
+                    .id("titlebar-drag")
                     .flex()
+                    .flex_row()
                     .items_center()
-                    .gap(px(8.))
+                    .flex_1()
+                    .h_full()
+                    .occlude()
+                    .window_control_area(WindowControlArea::Drag)
                     .child(
                         div()
-                            .size(px(20.))
-                            .rounded(px(5.))
-                            .bg(t.accent)
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .text_color(widgets::white())
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::BOLD)
-                            .child("米"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.title_text)
-                            .child("小米互联"),
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .size(px(20.))
+                                    .rounded(px(5.))
+                                    .bg(t.accent)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(widgets::white())
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("米"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.title_text)
+                                    .child("小米互联"),
+                            ),
                     ),
             )
             .child(
@@ -1842,12 +1850,19 @@ impl Render for Root {
                             ),
                     )
                     .child(titlebar_button("titlebar-min", "─", &t, cx, |this, _, window, _cx| {
-                        let _ = this;
-                        window.minimize_window();
+                        if this.settings.minimize_to_tray_on_minimize {
+                            platform::hide_main_window();
+                        } else {
+                            window.minimize_window();
+                        }
                     }))
                     .child(titlebar_button("titlebar-max", "□", &t, cx, |this, _, window, _cx| {
                         let _ = this;
-                        window.zoom_window();
+                        if window.is_maximized() {
+                            platform::restore_active_window();
+                        } else {
+                            window.zoom_window();
+                        }
                     }))
                     .child(titlebar_button("titlebar-close", "✕", &t, cx, |this, _, _window, cx| {
                         this.on_close_request(cx);
