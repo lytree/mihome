@@ -87,8 +87,8 @@ cargo build --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
 cargo run --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
 ```
 
-- 目标固定为 `x86_64-pc-windows-gnu` 并用 `rust-lld` 链接（`.cargo/config.toml` 已设 `[build] target`，
-  需要 `rustup target add x86_64-pc-windows-gnu`）；产物在 `target/x86_64-pc-windows-gnu/release/mihome.exe`。
+- 目标为 Windows MSVC（`x86_64-pc-windows-msvc`，默认主机目标），依赖 Visual Studio Build Tools 的
+  C++ 工具链与 Windows SDK；产物在 `target/release/mihome.exe`。
 - 依赖从 `Cargo.lock` 锁定；发布走 `cargo build --release --locked`。
 - CI / Release（`.github/workflows/ci.yml`、`release.yml`）只构建 Windows 运行包
   `mihome.exe`，产物目录 `artifacts/publish/desktop`；版本号与

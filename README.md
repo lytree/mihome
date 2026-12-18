@@ -36,5 +36,5 @@ cargo build --release --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
 cargo run --manifest-path src/MiHome.Desktop.Gpui/Cargo.toml
 ```
 
-产物：`src/MiHome.Desktop.Gpui/target/x86_64-pc-windows-gnu/release/mihome.exe`（图标、字体、着色器已内嵌）。
+产物：`src/MiHome.Desktop.Gpui/target/release/mihome.exe`（图标、字体、着色器已内嵌）。
 运行要求：Windows 10 1809 或更高版本（x64），本机安装小米互联服务。
