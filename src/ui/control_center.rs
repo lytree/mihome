@@ -126,7 +126,7 @@ impl CcSharedData {
             shared_desktop_status: String::new(),
             shared_desktop_message: String::new(),
             recent_apps: None,
-            account_name: "未登录".into(),
+            account_name: "未连接".into(),
             account_logged_in: false,
             device_count: 0,
             transfers: Vec::new(),
@@ -211,11 +211,12 @@ impl Render for ControlCenter {
         let is_home = self.page == CcPage::Home;
 
         // ---------------------------------------------------------------- 顶栏
-        let mut left = div().flex().flex_row().items_center().gap(px(4.));
+        let mut left = div().flex().flex_1().flex_row().items_center().gap(px(4.));
         if !is_home {
             left = left.child(
                 div()
                     .id("cc-back")
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .flex()
                     .items_center()
                     .justify_center()
@@ -251,7 +252,7 @@ impl Render for ControlCenter {
             .justify_between()
             .h(px(48.))
             .pl(px(if is_home { 20. } else { 8. }))
-            .pr(px(14.))
+            .pr(px(8.))
             .flex_none()
             .on_mouse_down(MouseButton::Left, |_, window, _| {
                 window.start_window_move();
@@ -260,6 +261,7 @@ impl Render for ControlCenter {
             .child(
                 div()
                     .id("cc-open-main")
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .flex()
                     .items_center()
                     .justify_center()
@@ -274,6 +276,24 @@ impl Render for ControlCenter {
                         this.send(CcCommand::OpenMain);
                     }))
                     .child("主界面"),
+            )
+            .child(
+                div()
+                    .id("cc-close")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(32.))
+                    .rounded(px(6.))
+                    .text_size(px(13.))
+                    .text_color(t.cc_primary)
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(open_main_hover))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, _, _| {
+                        this.send(CcCommand::CloseControlCenter);
+                    }))
+                    .child("✕"),
             );
 
         // ---------------------------------------------------------------- 页面内容
@@ -1804,7 +1824,7 @@ impl ControlCenter {
                         ),
                 )
                 .child(self.pill(
-                    if s.account_logged_in { "已登录" } else { "未登录" },
+                    if s.account_logged_in { "已登录".to_string() } else { s.account_name.clone() },
                     if s.account_logged_in { t.success } else { t.cc_secondary },
                     t.cc_device_icon_fill,
                     t,

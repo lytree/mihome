@@ -49,6 +49,8 @@ macro_rules! icons {
 }
 
 icons! {
+    "icons/btnicon/Light/general-arrow-left.svg" => "../../assets/icons/btnicon/Light/general-arrow-left.svg",
+    "icons/btnicon/Dark/general-arrow-left.svg" => "../../assets/icons/btnicon/Dark/general-arrow-left.svg",
     "icons/btnicon/Light/Clipboard.svg" => "../../assets/icons/btnicon/Light/Clipboard.svg",
     "icons/btnicon/Light/Clipboard_Normal.svg" => "../../assets/icons/btnicon/Light/Clipboard_Normal.svg",
     "icons/btnicon/Light/Clipboard_Opened.svg" => "../../assets/icons/btnicon/Light/Clipboard_Opened.svg",

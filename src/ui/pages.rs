@@ -152,6 +152,7 @@ impl Root {
                 .battery_level
                 .map(|lvl| format!("{}{}%", lvl, if device.charging { " · 充电中" } else { "" }))
                 .unwrap_or_else(|| "电量未知".into());
+            let menu_open = self.device_switcher_open;
             left = left
                 .child(
                     div()
@@ -172,8 +173,9 @@ impl Root {
                                 .rounded(px(8.))
                                 .cursor_pointer()
                                 .hover(|style| style.bg(t.nav_item_hover))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.device_switcher_open = !this.device_switcher_open;
+                                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                    // 点击触发器也会触发菜单的外部按下事件。
+                                    this.device_switcher_open = !menu_open;
                                     cx.notify();
                                 }))
                                 .child(title_text(name, &t, 16.))
@@ -190,9 +192,27 @@ impl Root {
                             if online { argb(0x1A05C575) } else { t.icon_bg },
                         )),
                 );
-            if self.device_switcher_open {
+            let mut preview = div()
+                .relative()
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(180.))
+                .child(img(ImageSource::from(image_path)).w(px(180.)).h(px(180.)));
+            if menu_open {
                 let mut menu = div()
                     .id("ov-device-menu")
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .w_full()
+                    .max_h(px(180.))
+                    .overflow_y_scroll()
+                    .occlude()
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.device_switcher_open = false;
+                        cx.notify();
+                    }))
                     .flex()
                     .flex_col()
                     .gap(px(2.))
@@ -208,6 +228,7 @@ impl Root {
                     menu = menu.child(
                         div()
                             .id(("ov-device-menu-row", index))
+                            .flex_none()
                             .flex()
                             .flex_row()
                             .items_center()
@@ -241,17 +262,10 @@ impl Root {
                             }),
                     );
                 }
-                left = left.child(menu);
+                preview = preview.child(menu);
             }
             left = left
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .h(px(180.))
-                        .child(img(ImageSource::from(image_path)).w(px(180.)).h(px(180.))),
-                )
+                .child(preview)
                 .child(
                     div()
                         .flex()
@@ -1528,7 +1542,7 @@ impl Root {
         }
 
         // 账号卡（只读展示互联宿主返回的账号状态）
-        let logged_in = self.account.as_ref().map(|a| a.logged_in).unwrap_or(false);
+        let logged_in = self.account.as_ref().is_some_and(|a| a.logged_in);
         let account_name = self.account_name_text();
         content = content.child(
             card_padded(&t)
@@ -1541,7 +1555,7 @@ impl Root {
                         .justify_between()
                         .child(title_text("小米账号", &t, 15.))
                         .child(pill(
-                            if logged_in { "已登录" } else { "未登录" },
+                            if logged_in { "已登录".to_string() } else { account_name.clone() },
                             if logged_in { t.success } else { t.text_secondary },
                             t.icon_bg,
                         )),

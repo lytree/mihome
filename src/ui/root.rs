@@ -118,6 +118,7 @@ pub struct Root {
     pub uninstall_target: Option<String>,
     pub device_switcher_open: bool,
     pub account: Option<AccountStatus>,
+    account_revision: u64,
     pub feature_settings: Option<FeatureSettings>,
     pub environment: Option<EnvironmentSnapshot>,
     pub firewall: FirewallInboundStatus,
@@ -217,6 +218,7 @@ impl Root {
             device_detail: false,
             device_switcher_open: false,
             account: None,
+            account_revision: 0,
             feature_settings: None,
             environment: None,
             firewall: FirewallInboundStatus::unavailable(),
@@ -355,6 +357,8 @@ impl Root {
     pub fn apply_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
         match event {
             SessionEvent::StateChanged => {
+                self.account_revision += 1;
+                self.account = None;
                 self.connected = self.session.is_connected();
                 self.status_text = self.session.status_text();
                 self.last_error = self.session.last_error();
@@ -480,7 +484,12 @@ impl Root {
                 }
             }
             SessionEvent::AccountChanged(account) => {
-                self.account = Some(account);
+                if self.connected && account.has_login_state {
+                    self.account_revision += 1;
+                    self.account = Some(account);
+                } else if self.connected {
+                    self.refresh_account(cx);
+                }
                 self.push_cc(cx);
             }
             SessionEvent::RecentAppsChanged { device_id, apps } => {
@@ -580,7 +589,27 @@ impl Root {
         self.selected_device().map(|d| d.id.clone())
     }
 
+    fn refresh_account(&mut self, cx: &mut Context<Self>) {
+        self.account_revision += 1;
+        let revision = self.account_revision;
+        let session = self.session.clone();
+        Self::run_task(
+            cx,
+            &self.rt,
+            async move { session.account_status().await },
+            move |this, result, _| {
+                // 旧查询不能覆盖后到的账号通知或新连接的状态。
+                if this.account_revision == revision {
+                    this.account = result.ok().filter(|account| account.has_login_state);
+                }
+            },
+        );
+    }
+
     pub fn refresh_devices(&mut self, cx: &mut Context<Self>) {
+        if self.connected {
+            self.refresh_account(cx);
+        }
         let session = self.session.clone();
         Self::run_task(
             cx,
@@ -935,7 +964,7 @@ impl Root {
         );
         let clipping_effective = self.clipboard_snapshot.effective;
         let account_name = self.account_name_text();
-        let account_logged_in = self.account.as_ref().map(|a| a.logged_in).unwrap_or(false);
+        let account_logged_in = self.account.as_ref().is_some_and(|a| a.logged_in);
         let clipboard_shortcut = self.settings.interconnect.clipboard_toggle_shortcut.clone();
         let hotkey_status = self.hotkey_status.clone();
         let shared_desktop_message = self.screen_message.clone();
@@ -2169,7 +2198,9 @@ impl Root {
                     format!("小米账号 {user_id}")
                 }
             }
-            _ => "未登录".into(),
+            Some(_) => "未登录".into(),
+            None if !self.connected => "未连接".into(),
+            None => "登录状态未知".into(),
         }
     }
 
