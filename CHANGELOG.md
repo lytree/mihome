@@ -3,6 +3,17 @@
 本文件记录各发布版本的中文修改说明，新版本条目追加在最上方。
 发布时 `release.yml` 会取对应版本小节作为 GitHub Release 说明；每次打 `v*` tag 前必须补齐条目。
 
+## 1.0.0 — 2026-12-19
+
+### 变更
+
+- **桌面端整体重写为纯 Rust + GPUI**：移除全部 C# 项目（`MiHome.Core` / `MiHome.Ble` / `MiHome.Interconnect` / `MiHome.Desktop` / 测试工程与 Cake 构建脚本），仓库根目录改为单一 Cargo 工程，产物为单文件 `target/release/mihome.exe`。无 WebView，MiSans 字体、图标、背景与预编译着色器（`.cso`）全部编译期内嵌，运行时不读外部资源。
+- **能力收敛为设备互联 4 项 + 运行环境管理**：保留小米互传、妙享桌面、设备互联、跨设备剪贴板，以及运行环境页（HyperConnect 宿主与核心服务检测 / 启停、防火墙入向放行、提权与官方卸载入口）；通知中心、日志、主题 / 强调色、托盘与单实例、更新检查一并保留。米家设备控制与系统工具等不再实现。
+- **后端只连 HyperConnect 原生宿主**：通过命名管道 JSON-RPC 对接 `MiPcContinuity.exe`；找不到宿主时界面保持未连接并显示原因，不提供 Mock 数据。
+- **窗口管理补充**：支持主窗口最小化与还原（`ShowWindow` + 前台窗口管理）。
+- **构建与 CI 只面向 Windows x64**：CI 在 `windows-latest` 上执行 `cargo build --release --locked` 并校验 `mihome.exe`；Release 工作流同步改为 Rust 构建，产出 `mihome-windows-<版本>-x64.zip` 与 `SHA256SUMS.txt`。
+- 清理 C# 专用工具（`tools/SvgIconGen` 等）与旧版文档。
+
 ## 0.10.0 — 2026-12-17
 
 ### 变更

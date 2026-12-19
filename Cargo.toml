@@ -1,6 +1,6 @@
 [package]
 name = "mihome-desktop-gpui"
-version = "0.10.0"
+version = "1.0.0"
 edition = "2024"
 description = "小米互联桌面端（Rust + GPUI 重写）：设备互联 4 项能力（小米互传 / 妙享桌面 / 设备互联 / 跨设备剪贴板）与运行环境管理。"
 license = "MIT"
