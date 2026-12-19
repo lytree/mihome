@@ -119,6 +119,7 @@ pub struct Root {
     pub device_switcher_open: bool,
     pub account: Option<AccountStatus>,
     account_revision: u64,
+    next_account_check: Option<Instant>,
     pub feature_settings: Option<FeatureSettings>,
     pub environment: Option<EnvironmentSnapshot>,
     pub firewall: FirewallInboundStatus,
@@ -219,6 +220,7 @@ impl Root {
             device_switcher_open: false,
             account: None,
             account_revision: 0,
+            next_account_check: None,
             feature_settings: None,
             environment: None,
             firewall: FirewallInboundStatus::unavailable(),
@@ -359,6 +361,7 @@ impl Root {
             SessionEvent::StateChanged => {
                 self.account_revision += 1;
                 self.account = None;
+                self.next_account_check = None;
                 self.connected = self.session.is_connected();
                 self.status_text = self.session.status_text();
                 self.last_error = self.session.last_error();
@@ -486,7 +489,7 @@ impl Root {
             SessionEvent::AccountChanged(account) => {
                 if self.connected && account.has_login_state {
                     self.account_revision += 1;
-                    self.account = Some(account);
+                    self.apply_account(Some(account));
                 } else if self.connected {
                     self.refresh_account(cx);
                 }
@@ -589,7 +592,23 @@ impl Root {
         self.selected_device().map(|d| d.id.clone())
     }
 
+    fn apply_account(&mut self, account: Option<AccountStatus>) {
+        let state = account.as_ref().map(|a| a.logged_in);
+        if self.account.as_ref().map(|a| a.logged_in) != state {
+            log::info(match state {
+                Some(true) => "互联宿主账号状态：已登录",
+                Some(false) => "互联宿主账号状态：未登录",
+                None => "互联宿主账号状态：读取失败或缺少有效登录态",
+            });
+        }
+        // 握手完成时账号可能尚未就绪，之后也可能收不到变更通知。
+        let seconds = if state == Some(true) { 30 } else { 5 };
+        self.next_account_check = Some(Instant::now() + Duration::from_secs(seconds));
+        self.account = account;
+    }
+
     fn refresh_account(&mut self, cx: &mut Context<Self>) {
+        self.next_account_check = None;
         self.account_revision += 1;
         let revision = self.account_revision;
         let session = self.session.clone();
@@ -600,7 +619,7 @@ impl Root {
             move |this, result, _| {
                 // 旧查询不能覆盖后到的账号通知或新连接的状态。
                 if this.account_revision == revision {
-                    this.account = result.ok().filter(|account| account.has_login_state);
+                    this.apply_account(result.ok().filter(|account| account.has_login_state));
                 }
             },
         );
@@ -766,6 +785,10 @@ impl Root {
             if self.cc_window.is_some() {
                 self.push_cc(cx);
             }
+        }
+
+        if self.connected && self.next_account_check.is_some_and(|due| Instant::now() >= due) {
+            self.refresh_account(cx);
         }
 
         // 收件箱轮询（约 5 秒一次）
