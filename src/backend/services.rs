@@ -110,16 +110,33 @@ pub fn set_service_running(name: &str, start: bool) -> ServiceOperationResult {
         };
 
         let result = if start {
-            match StartServiceW(service, None) {
-                Ok(()) => ServiceOperationResult::ok(name),
-                Err(error) => {
-                    let code = error.code().0 as u32 & 0xFFFF;
-                    if code == ERROR_ACCESS_DENIED.0 {
-                        ServiceOperationResult::denied(name, action)
-                    } else if code == ERROR_SERVICE_NOT_ACTIVE.0 {
-                        ServiceOperationResult::ok(name)
-                    } else {
-                        ServiceOperationResult::failed(name, format!("{name}：启动失败（错误 {code}）"))
+            let mut status = SERVICE_STATUS_PROCESS::default();
+            let mut needed = 0u32;
+            let already_running = QueryServiceStatusEx(
+                service,
+                SC_STATUS_PROCESS_INFO,
+                Some(std::slice::from_raw_parts_mut(
+                    &mut status as *mut SERVICE_STATUS_PROCESS as *mut u8,
+                    std::mem::size_of::<SERVICE_STATUS_PROCESS>(),
+                )),
+                &mut needed,
+            )
+            .map(|_| status.dwCurrentState == SERVICE_RUNNING)
+            .unwrap_or(false);
+            if already_running {
+                ServiceOperationResult::ok(name)
+            } else {
+                match StartServiceW(service, None) {
+                    Ok(()) => ServiceOperationResult::ok(name),
+                    Err(error) => {
+                        let code = error.code().0 as u32 & 0xFFFF;
+                        if code == ERROR_ACCESS_DENIED.0 {
+                            ServiceOperationResult::denied(name, action)
+                        } else if code == ERROR_SERVICE_NOT_ACTIVE.0 || code == 1056 {
+                            ServiceOperationResult::ok(name)
+                        } else {
+                            ServiceOperationResult::failed(name, format!("{name}：启动失败（错误 {code}）"))
+                        }
                     }
                 }
             }

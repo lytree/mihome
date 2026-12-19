@@ -188,6 +188,8 @@ impl NativeHost {
         self.launch_host(&location.path)?;
 
         let deadline = tokio::time::Instant::now() + self.launch_timeout;
+        let mut relaunched = false;
+        let mut grace_deadline: Option<tokio::time::Instant> = None;
         loop {
             if let Some(info) = self.session_info() {
                 log::info(format!(
@@ -198,20 +200,53 @@ impl NativeHost {
                 self.state.lock().unwrap().last_error = None;
                 return Ok(info);
             }
-            if let Ok(mut child) = self.child.lock() {
-                if let Some(child) = child.as_mut() {
-                    if let Ok(Some(status)) = child.try_wait() {
-                        let message = format!(
-                            "原生宿主启动后立即退出（exit code {}），没有留在运行状态；通常是缺少同目录依赖、被杀软拦截，或上一次会话异常结束，重启 MiPcContinuityService 后重试。",
-                            status.code().unwrap_or(-1)
-                        );
-                        self.state.lock().unwrap().last_error = Some(message.clone());
-                        return Err(InterconnectError::new(errors::NATIVE_HOST_NOT_READY, message));
+
+            let exited = {
+                let mut guard = self.child.lock().unwrap();
+                match guard.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(status)) => Some(status.code().unwrap_or(-1)),
+                        _ => None,
+                    },
+                    None => None,
+                }
+            };
+
+            if let Some(code) = exited {
+                // exit code 0 通常是检测到已有 MiPcContinuity 主进程（secondary launch ignored）：
+                // 先给旧宿主一点时间重新连回当前管道；超时仍无握手则结束旧宿主并重新拉起。
+                if code == 0 && !relaunched {
+                    let now = tokio::time::Instant::now();
+                    match grace_deadline {
+                        None => {
+                            log::warn("检测到已有 MiPcContinuity 主进程，等待其重新连接当前管道…");
+                            grace_deadline = Some(now + Duration::from_secs(2));
+                        }
+                        Some(until) if now >= until => {
+                            log::warn("已有 MiPcContinuity 主进程未重新连接，结束旧宿主进程后重新拉起");
+                            if let Ok(mut guard) = self.child.lock() {
+                                let _ = guard.take();
+                            }
+                            terminate_existing_hosts();
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                            self.launch_host(&location.path)?;
+                            relaunched = true;
+                            grace_deadline = None;
+                            continue;
+                        }
+                        _ => {}
                     }
+                } else {
+                    let message = format!(
+                        "原生宿主启动后立即退出（exit code {code}），没有留在运行状态；通常是缺少同目录依赖、被杀软拦截，或旧宿主进程未能结束，请重试。"
+                    );
+                    self.state.lock().unwrap().last_error = Some(message.clone());
+                    return Err(InterconnectError::new(errors::NATIVE_HOST_NOT_READY, message));
                 }
             }
+
             if tokio::time::Instant::now() >= deadline {
-                let message = "原生互联宿主在 20s 内没有完成握手（宿主已启动但没有连回本机管道；上一会话可能异常结束，请重启 MiPcContinuityService 或重启系统后重试）".to_string();
+                let message = "原生互联宿主在 20s 内没有完成握手（宿主已启动但没有连回本机管道；旧宿主可能仍被其他程序占用，请关闭占用程序后重试）".to_string();
                 self.state.lock().unwrap().last_error = Some(message.clone());
                 self.kill_host();
                 return Err(InterconnectError::new(errors::NATIVE_HOST_NOT_READY, message));
@@ -311,6 +346,7 @@ impl NativeHost {
                 format!("无法启动原生互联宿主进程：{error}"),
             )
         })?;
+        attach_child_to_job(&child);
         log::info(format!("已拉起原生宿主 pid={:?} socket={socket_path}", child.id()));
         *self.child.lock().unwrap() = Some(child);
         Ok(())
@@ -687,4 +723,69 @@ fn map_remote_error(error: Value) -> InterconnectError {
         if code_text.trim().is_empty() { errors::NATIVE_OPERATION_FAILED } else { &code_text },
         message,
     )
+}
+
+/// 把原生宿主进程挂到当前进程的 Job 对象上，应用退出（含异常退出）时由系统自动结束宿主，
+/// 避免残留 MiPcContinuity 主进程导致下次启动被 `secondary launch ignored` 拦下。
+fn attach_child_to_job(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::JobObjects::AssignProcessToJobObject;
+
+    let Some(job) = ensure_host_job() else {
+        return;
+    };
+    let child_handle = HANDLE(child.as_raw_handle());
+    if let Err(error) = unsafe { AssignProcessToJobObject(job, child_handle) } {
+        log::warn(format!("把原生宿主加入退出自动回收 Job 失败：{error}"));
+    }
+}
+
+fn ensure_host_job() -> Option<windows::Win32::Foundation::HANDLE> {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::JobObjects::{
+        CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    static HOST_JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let raw = *HOST_JOB.get_or_init(|| unsafe {
+        let Ok(job) = CreateJobObjectW(None, None) else {
+            return 0;
+        };
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let ok = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const c_void,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        )
+        .is_ok();
+        if !ok {
+            let _ = CloseHandle(job);
+            return 0;
+        }
+        job.0 as usize
+    });
+    if raw == 0 {
+        None
+    } else {
+        Some(HANDLE(raw as *mut c_void))
+    }
+}
+
+/// 结束所有残留的 MiPcContinuity 宿主进程，随后由调用方重新拉起主进程。
+fn terminate_existing_hosts() {
+    match std::process::Command::new("taskkill")
+        .args(["/F", "/IM", "MiPcContinuity.exe"])
+        .output()
+    {
+        Ok(output) if output.status.success() => {
+            log::info("已结束残留的 MiPcContinuity.exe 宿主进程");
+        }
+        Ok(_) => log::warn("结束残留 MiPcContinuity.exe 失败或不存在"),
+        Err(error) => log::warn(format!("结束残留 MiPcContinuity.exe 失败：{error}")),
+    }
 }
