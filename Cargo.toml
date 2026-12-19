@@ -1,6 +1,6 @@
 [package]
 name = "mihome-desktop-gpui"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 description = "小米互联桌面端（Rust + GPUI 重写）：设备互联 4 项能力（小米互传 / 妙享桌面 / 设备互联 / 跨设备剪贴板）与运行环境管理。"
 license = "MIT"
@@ -52,6 +52,9 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
     "Win32_Storage_FileSystem",
 ] }
+qrcode = { version = "0.14", default-features = false }
+image = { version = "0.25", default-features = false }
+base64 = "0.22"
 
 [profile.release]
 opt-level = 2

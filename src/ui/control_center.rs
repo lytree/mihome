@@ -24,6 +24,7 @@ pub enum CcCommand {
     RefreshClipboard,
     SetClipboardShortcut(String),
     Quit,
+    ChooseFiles,
     SendFiles(Vec<String>),
     OpenSharedDesktop,
     ActivateSharedDesktop,
@@ -43,7 +44,7 @@ pub enum CcCommand {
     CheckEnv,
     NetworkStatus,
     RefreshEnvironment,
-    ToggleService(Vec<String>, bool),
+
     FirewallFix,
 }
 
@@ -174,6 +175,7 @@ pub struct ControlCenter {
     shared: Arc<CcShared>,
     cmd_tx: async_channel::Sender<CcCommand>,
     page: CcPage,
+    show_preview: bool,
 }
 
 impl ControlCenter {
@@ -186,6 +188,7 @@ impl ControlCenter {
             shared,
             cmd_tx,
             page: CcPage::Home,
+            show_preview: false,
         }
     }
 
@@ -195,6 +198,7 @@ impl ControlCenter {
 
     fn go(&mut self, page: CcPage, cx: &mut Context<Self>) {
         self.page = page;
+        self.show_preview = false;
         cx.notify();
     }
 }
@@ -533,7 +537,7 @@ impl ControlCenter {
         let clipboard_desc = if s.clipboard_effective {
             "已开启"
         } else if s.clipboard_enabled {
-            "待生效"
+            "暂未生效"
         } else {
             "已关闭"
         };
@@ -547,7 +551,7 @@ impl ControlCenter {
         } else {
             "未打开"
         };
-        let transfer_desc = if s.connected { "拖拽发送" } else { "未连接" };
+        let transfer_desc = if s.connected { "发送文件" } else { "未连接" };
 
         let transfer_tile = self.func_tile(
             "cc-func-transfers",
@@ -659,7 +663,7 @@ impl ControlCenter {
         }
         column = column
             .child(func_grid)
-            .child(env_entry)
+            .when(!s.connected || s.firewall.has_blocks() || s.firewall.needs_allow(), |el| el.child(env_entry))
             .child(footer);
         column
     }
@@ -980,6 +984,7 @@ impl ControlCenter {
                 .bg(t.cc_device_icon_fill)
                 .cursor_pointer()
                 .hover(move |style| style.bg(drop_bg))
+                .on_click(cx.listener(|this, _, _, _| this.send(CcCommand::ChooseFiles)))
                 .can_drop(|value, _, _| value.is::<ExternalPaths>())
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, _, _| {
                     let files: Vec<String> = paths
@@ -994,7 +999,7 @@ impl ControlCenter {
                     div()
                         .text_size(px(12.))
                         .text_color(t.cc_primary)
-                        .child("拖拽文件到此处发送"),
+                        .child("拖入文件或点击选择文件"),
                 )
                 .child(
                     div()
@@ -1113,7 +1118,7 @@ impl ControlCenter {
                         .text_size(px(11.))
                         .text_color(t.cc_secondary)
                         .child(if s.inbox_text.trim().is_empty() {
-                            format!("operation={}", pending.operation_id)
+                            format!("收到 {} 个文件", pending.file_count)
                         } else {
                             s.inbox_text.clone()
                         }),
@@ -1411,71 +1416,61 @@ impl ControlCenter {
 
         // 防火墙
         let fw = &s.firewall;
-        let fw_tone = if fw.needs_allow() || fw.has_blocks() {
-            "需要处理"
-        } else if fw.supported {
-            "正常"
-        } else {
-            "未知"
-        };
-        let mut fw_card = div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .p(px(12.))
-            .rounded(px(14.))
-            .bg(t.card_fill_solid)
-            .border_1()
-            .border_color(t.card_border)
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.cc_primary)
-                            .child("入向防火墙"),
-                    )
-                    .child(self.pill(
-                        fw_tone,
-                        if fw.needs_allow() || fw.has_blocks() {
-                            t.warning
-                        } else if fw.supported {
-                            t.success
-                        } else {
-                            t.cc_secondary
-                        },
-                        t.cc_device_icon_fill,
-                        t,
-                    )),
-            )
-            .child(
-                div()
-                    .whitespace_normal()
-                    .text_size(px(11.))
-                    .text_color(t.cc_secondary)
-                    .child(fw.detail()),
-            );
-        if fw.supported {
-            fw_card = fw_card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(6.))
-                    .child(self.primary_small("cc-fw-fix", "一键修复", t, cx, |this| {
-                        this.send(CcCommand::FirewallFix);
-                    }))
-                    .child(self.small_button("cc-fw-refresh", "刷新检测", t, cx, |this| {
-                        this.send(CcCommand::RefreshEnvironment);
-                    })),
-            );
+        if fw.needs_allow() || fw.has_blocks() {
+
+            let mut fw_card = div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .p(px(12.))
+                .rounded(px(14.))
+                .bg(t.card_fill_solid)
+                .border_1()
+                .border_color(t.card_border)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.cc_primary)
+                                .child("入向防火墙"),
+                        )
+                        .child(self.pill(
+                            "需要处理",
+                            t.warning,
+                            t.cc_device_icon_fill,
+                            t,
+                        )),
+                )
+                .child(
+                    div()
+                        .whitespace_normal()
+                        .text_size(px(11.))
+                        .text_color(t.cc_secondary)
+                        .child(fw.detail()),
+                );
+            if fw.supported {
+                fw_card = fw_card.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .child(self.primary_small("cc-fw-fix", "一键修复", t, cx, |this| {
+                            this.send(CcCommand::FirewallFix);
+                        }))
+                        .child(self.small_button("cc-fw-refresh", "刷新检测", t, cx, |this| {
+                            this.send(CcCommand::RefreshEnvironment);
+                        })),
+                );
+            }
+            col = col.child(fw_card);
         }
-        col = col.child(fw_card);
 
         // 最近应用
         let mut apps = div()
@@ -1575,13 +1570,7 @@ impl ControlCenter {
     fn render_clipboard(&mut self, s: &CcSharedData, cx: &mut Context<Self>) -> Div {
         let t = &s.theme;
         let enabled = s.clipboard_enabled;
-        let status_line = if s.clipboard_effective {
-            "正在生效"
-        } else if enabled {
-            "已开启 · 暂未生效"
-        } else {
-            "已关闭"
-        };
+        let status_line = crate::ui::widgets::clipboard_state(enabled, s.clipboard_effective);
 
         let mut col = div()
             .flex()
@@ -1632,17 +1621,9 @@ impl ControlCenter {
                         })
                         .child(status_line),
                 )
-                .child(
-                    div()
-                        .whitespace_normal()
-                        .text_size(px(11.))
-                        .text_color(t.cc_secondary)
-                        .child(if s.clipboard_status.trim().is_empty() {
-                            "同步由小米互联服务原生组件负责".to_string()
-                        } else {
-                            s.clipboard_status.clone()
-                        }),
-                )
+                .when(enabled && !s.clipboard_effective && !s.clipboard_status.is_empty(), |el| {
+                    el.child(self.status_tip_box(s.clipboard_status.clone(), t))
+                })
                 .child(
                     div()
                         .flex()
@@ -1654,51 +1635,58 @@ impl ControlCenter {
                 ),
         );
 
-        // 当前剪贴板内容
-        let preview = &s.clipboard_preview;
-        col = col.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .p(px(12.))
-                .rounded(px(14.))
-                .bg(t.card_fill_solid)
-                .border_1()
-                .border_color(t.card_border)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(t.cc_primary)
-                                .child("当前剪贴板内容"),
-                        )
-                        .child(self.pill(
-                            preview.meta.clone(),
-                            t.cc_secondary,
-                            t.cc_device_icon_fill,
-                            t,
-                        )),
-                )
-                .child(
-                    div()
-                        .min_h(px(64.))
-                        .p(px(10.))
-                        .rounded(px(10.))
-                        .bg(t.cc_device_icon_fill)
-                        .whitespace_normal()
-                        .text_size(px(12.))
-                        .text_color(t.cc_primary)
-                        .line_clamp(8)
-                        .child(preview.text.clone()),
-                ),
-        );
+        col = col.child(self.small_button("cc-preview", if self.show_preview { "隐藏内容" } else { "显示剪贴板内容" }, t, cx, |this| {
+            this.show_preview = !this.show_preview;
+            if this.show_preview {
+                this.send(CcCommand::RefreshClipboard);
+            }
+        }));
+        if self.show_preview {
+            let preview = &s.clipboard_preview;
+            col = col.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .p(px(12.))
+                    .rounded(px(14.))
+                    .bg(t.card_fill_solid)
+                    .border_1()
+                    .border_color(t.card_border)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.cc_primary)
+                                    .child("当前剪贴板内容"),
+                            )
+                            .child(self.pill(
+                                preview.meta.clone(),
+                                t.cc_secondary,
+                                t.cc_device_icon_fill,
+                                t,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .min_h(px(64.))
+                            .p(px(10.))
+                            .rounded(px(10.))
+                            .bg(t.cc_device_icon_fill)
+                            .whitespace_normal()
+                            .text_size(px(12.))
+                            .text_color(t.cc_primary)
+                            .line_clamp(8)
+                            .child(preview.text.clone()),
+                    ),
+            );
+        }
 
         // 快捷键
         let shortcut = s.clipboard_shortcut.clone();
@@ -1825,7 +1813,7 @@ impl ControlCenter {
 
         // 宿主与核心服务
         if let Some(env) = s.environment.as_ref() {
-            let mut host = div()
+            let host = div()
                 .flex()
                 .flex_col()
                 .gap(px(6.))
@@ -1858,26 +1846,7 @@ impl ControlCenter {
                         .gap(px(2.))
                         .text_size(px(10.))
                         .text_color(t.cc_secondary)
-                        .child(format!("后端：{}", env.product_name()))
-                        .child(format!(
-                            "宿主版本：{}",
-                            env.host_version.clone().unwrap_or_else(|| "未知".into())
-                        ))
-                        .child(format!(
-                            "宿主进程：{}",
-                            match env.host_process_id {
-                                Some(pid) => format!("运行中（PID {pid}）"),
-                                None => "未运行".into(),
-                            }
-                        ))
-                        .child(
-                            div()
-                                .whitespace_normal()
-                                .child(format!(
-                                    "宿主路径：{}",
-                                    env.host_path.clone().unwrap_or_else(|| "未找到".into())
-                                )),
-                        ),
+                        .child(if env.host_process_id.is_some() { "运行中" } else { "未运行" }),
                 )
                 .child(div().h(px(1.)).w_full().bg(t.cc_border))
                 .child(
@@ -1904,112 +1873,7 @@ impl ControlCenter {
                         ),
                 );
 
-            for (index, service) in env.core_services.iter().enumerate() {
-                let name = service.name.clone();
-                let running = service.running;
-                let installed = service.installed;
-                let hover = t.cc_hover;
-                let mut row = div()
-                    .id(("cc-env-service", index))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .h(px(34.))
-                    .px(px(8.))
-                    .rounded(px(8.))
-                    .bg(t.cc_device_icon_fill)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .size(px(6.))
-                                    .rounded(px(3.))
-                                    .bg(if running { t.success } else { t.cc_secondary }),
-                            )
-                            .child(
-                                div()
-                                    .max_w(px(130.))
-                                    .truncate()
-                                    .text_size(px(11.))
-                                    .text_color(t.cc_primary)
-                                    .child(service.name.clone()),
-                            ),
-                    );
-                if installed {
-                    let action_label = if running { "停止" } else { "启动" };
-                    row = row.child(
-                        div()
-                            .id(("cc-env-service-btn", index))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .h(px(22.))
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .text_size(px(10.))
-                            .text_color(t.cc_primary)
-                            .cursor_pointer()
-                            .hover(move |style| style.bg(hover))
-                            .on_click(cx.listener(move |this, _, _, _| {
-                                this.send(CcCommand::ToggleService(vec![name.clone()], !running));
-                            }))
-                            .child(action_label),
-                    );
-                } else {
-                    row = row.child(
-                        div()
-                            .text_size(px(10.))
-                            .text_color(t.cc_secondary)
-                            .child("未安装"),
-                    );
-                }
-                host = host.child(row);
-            }
 
-            let installed_names: Vec<String> = env
-                .core_services
-                .iter()
-                .filter(|service| service.installed)
-                .map(|service| service.name.clone())
-                .collect();
-            if !installed_names.is_empty() {
-                let start_names = installed_names.clone();
-                let stop_names = installed_names;
-                host = host.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(px(6.))
-                        .child(self.primary_small("cc-env-start-core", "启动全部核心服务", t, cx, move |this| {
-                            this.send(CcCommand::ToggleService(start_names.clone(), true));
-                        }))
-                        .child(self.small_button("cc-env-stop-core", "停止全部核心服务", t, cx, move |this| {
-                            this.send(CcCommand::ToggleService(stop_names.clone(), false));
-                        })),
-                );
-            }
-
-            // MiService / 主服务
-            host = host.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(6.))
-                    .child(self.service_chip("MiService", env.mi_service.installed, env.mi_service.running, t))
-                    .child(self.service_chip(
-                        "MiPcContinuityService",
-                        env.main_service.installed,
-                        env.main_service.running,
-                        t,
-                    )),
-            );
             col = col.child(host);
         } else {
             col = col.child(self.status_tip_box("正在检测运行环境…".into(), t));
@@ -2017,7 +1881,7 @@ impl ControlCenter {
 
         // 防火墙
         let fw = &s.firewall;
-        let mut fw_card = div()
+        let fw_card = div()
             .flex()
             .flex_col()
             .gap(px(6.))
@@ -2057,31 +1921,11 @@ impl ControlCenter {
                         t.cc_device_icon_fill,
                         t,
                     )),
-            )
-            .child(
-                div()
-                    .whitespace_normal()
-                    .text_size(px(11.))
-                    .text_color(t.cc_secondary)
-                    .child(fw.detail()),
             );
-        if fw.supported {
-            fw_card = fw_card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(6.))
-                    .child(self.primary_small("cc-env-fw-fix", "放行 + 清除阻止", t, cx, |this| {
-                        this.send(CcCommand::FirewallFix);
-                    }))
-                    .child(self.small_button("cc-env-fw-refresh", "刷新检测", t, cx, |this| {
-                        this.send(CcCommand::RefreshEnvironment);
-                    })),
-            );
-        }
-        col = col.child(fw_card);
-        col
+        col.child(fw_card)
+            .child(self.small_button("cc-manage", "在主窗口管理运行环境", t, cx, |this| {
+                this.send(CcCommand::OpenPage(Page::Environment));
+            }))
     }
 
     // ================================================================== 小部件
@@ -2116,41 +1960,6 @@ impl ControlCenter {
             .child(label.into())
     }
 
-    fn service_chip(&self, label: &'static str, installed: bool, running: bool, t: &Theme) -> Div {
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(5.))
-            .h(px(26.))
-            .px(px(8.))
-            .rounded(px(13.))
-            .bg(t.cc_device_icon_fill)
-            .child(
-                div()
-                    .size(px(6.))
-                    .rounded(px(3.))
-                    .bg(if running { t.success } else { t.cc_secondary }),
-            )
-            .child(
-                div()
-                    .text_size(px(10.))
-                    .text_color(t.cc_primary)
-                    .child(label),
-            )
-            .child(
-                div()
-                    .text_size(px(10.))
-                    .text_color(t.cc_secondary)
-                    .child(if !installed {
-                        "未安装"
-                    } else if running {
-                        "运行中"
-                    } else {
-                        "已停止"
-                    }),
-            )
-    }
 
     fn small_link(
         &self,
@@ -2201,7 +2010,10 @@ impl ControlCenter {
             .text_color(t.cc_primary)
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .on_click(cx.listener(move |this, _, _, _| handler(this)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                handler(this);
+                cx.notify();
+            }))
             .child(label)
     }
 

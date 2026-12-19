@@ -44,7 +44,7 @@ impl Page {
             Self::Overview => "设备互联",
             Self::Transfers => "小米互传",
             Self::Screen => "妙享桌面",
-            Self::Clipboard => "跨设备剪贴板",
+            Self::Clipboard => "剪贴板",
             Self::Environment => "运行环境",
             Self::Notifications => "通知",
             Self::Logs => "日志",
@@ -108,6 +108,14 @@ pub struct Root {
     pub last_error: Option<String>,
     pub devices: Vec<Device>,
     pub device_detail: bool,
+    pub transfer_options: bool,
+    pub nearby_open: bool,
+    pub screen_options: bool,
+    pub advanced: bool,
+    pub show_preview: bool,
+    pub qr_image: Option<Arc<RenderImage>>,
+    pending_qr_events: Option<Vec<AddDeviceQrStatus>>,
+    pub uninstall_target: Option<String>,
     pub device_switcher_open: bool,
     pub account: Option<AccountStatus>,
     pub feature_settings: Option<FeatureSettings>,
@@ -193,6 +201,14 @@ impl Root {
             cc_cmd_rx,
             cc_cmd_tx,
             page: Page::Overview,
+            transfer_options: false,
+            nearby_open: false,
+            screen_options: false,
+            advanced: false,
+            show_preview: false,
+            qr_image: None,
+            pending_qr_events: None,
+            uninstall_target: None,
             connected,
             backend_name,
             status_text,
@@ -475,11 +491,27 @@ impl Root {
                 }
             }
             SessionEvent::AddDeviceQrStatus(status) => {
-                let session_id = status.session_id.clone();
+                // 宿主可能先推送二维码，随后才返回请求的会话 ID。
+                if let Some(events) = &mut self.pending_qr_events {
+                    if events.len() < 32 {
+                        events.push(status);
+                    }
+                    return;
+                }
+                let Some(session) = self.qr_session.as_mut() else { return };
+                if session.session_id != status.session_id {
+                    return;
+                }
+                if !status.qr_value.is_empty() {
+                    session.qr_value.clone_from(&status.qr_value);
+                    session.qr_kind.clone_from(&status.qr_kind);
+                    self.qr_image = Self::encode_qr(&session.qr_kind, &session.qr_value);
+                }
                 self.qr_status = Some(status.clone());
                 if status.status == "confirmed" || status.status == "success" || status.status == "done" {
                     self.dialog = Dialog::None;
                     self.qr_session = None;
+                    self.qr_image = None;
                     self.toast("已添加设备", false);
                     self.refresh_devices(cx);
                 } else if status.status == "expired" || status.status == "failed" || status.status == "cancelled" {
@@ -489,9 +521,9 @@ impl Root {
                         .unwrap_or_else(|| "二维码已失效".into());
                     self.dialog = Dialog::None;
                     self.qr_session = None;
+                    self.qr_image = None;
                     self.toast(format!("添加设备失败：{reason}"), true);
-                } else if self.qr_session.as_ref().map(|s| s.session_id.as_str()) == Some(session_id.as_str()) {
-                    // 等待扫码 / 确认中
+
                 }
             }
             SessionEvent::HotspotConfirmRequired(event) => {
@@ -826,6 +858,9 @@ impl Root {
             }
             CcCommand::OpenPage(page) => {
                 self.page = page;
+                if page == Page::Environment {
+                    self.refresh_environment(cx);
+                }
                 self.close_control_center(cx);
                 self.show_main(cx);
             }
@@ -834,6 +869,12 @@ impl Root {
             CcCommand::RefreshClipboard => self.refresh_clipboard(cx),
             CcCommand::SetClipboardShortcut(value) => self.set_clipboard_shortcut(&value, cx),
             CcCommand::Quit => cx.quit(),
+            CcCommand::ChooseFiles => {
+                self.page = Page::Transfers;
+                self.close_control_center(cx);
+                self.show_main(cx);
+                self.choose_files(cx);
+            }
             CcCommand::SendFiles(paths) => self.send_files(paths, cx),
             CcCommand::OpenSharedDesktop => {
                 let device_id = self
@@ -871,9 +912,7 @@ impl Root {
             CcCommand::CheckEnv => self.check_env(cx),
             CcCommand::NetworkStatus => self.network_status(cx),
             CcCommand::RefreshEnvironment => self.refresh_environment(cx),
-            CcCommand::ToggleService(names, start) => {
-                self.set_service_running(names, start, cx)
-            }
+
             CcCommand::FirewallFix => self.run_firewall_action(
                 crate::backend::firewall::FirewallElevatedAction::AllowAndUnblock,
                 cx,
@@ -1065,23 +1104,35 @@ impl Root {
     }
 
     pub fn add_device_qr(&mut self, cx: &mut Context<Self>) {
+        if self.pending_qr_events.is_some() || self.qr_session.is_some() {
+            return;
+        }
+        self.pending_qr_events = Some(Vec::new());
         let session = self.session.clone();
         Self::run_task(
             cx,
             &self.rt,
             async move { session.add_device_qr().await },
-            |this, result, _cx| match result {
-                Ok(qr) => {
-                    this.qr_session = Some(qr);
-                    this.qr_status = None;
-                    this.dialog = Dialog::QrCode;
+            |this, result, cx| {
+                let events = this.pending_qr_events.take().unwrap_or_default();
+                match result {
+                    Ok(qr) => {
+                        this.qr_image = Self::encode_qr(&qr.qr_kind, &qr.qr_value);
+                        this.qr_session = Some(qr);
+                        this.qr_status = None;
+                        this.dialog = Dialog::QrCode;
+                        for event in events {
+                            this.apply_event(SessionEvent::AddDeviceQrStatus(event), cx);
+                        }
+                    }
+                    Err(error) => this.toast(format!("获取二维码失败：{}", error.message), true),
                 }
-                Err(error) => this.toast(format!("获取二维码失败：{}", error.message), true),
             },
         );
     }
 
     pub fn cancel_add_device_qr(&mut self, cx: &mut Context<Self>) {
+        self.qr_image = None;
         if let Some(qr) = self.qr_session.take() {
             let session = self.session.clone();
             let session_id = qr.session_id.clone();
@@ -1201,6 +1252,72 @@ impl Root {
                 Err(error) => this.transfer_message = format!("读取传输状态失败：{}", error.message),
             },
         );
+    }
+
+    fn encode_qr(kind: &str, value: &str) -> Option<Arc<RenderImage>> {
+        if value.trim().is_empty() {
+            return None;
+        }
+        if kind.eq_ignore_ascii_case("image") || value.starts_with("data:image/") {
+            use base64::Engine;
+            let data = value.split_once(',').map_or(value, |(_, data)| data);
+            if data.len() > 4 * 1024 * 1024 {
+                return None;
+            }
+            let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
+            let mut reader = ::image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+            let mut limits = ::image::Limits::default();
+            limits.max_image_width = Some(2048);
+            limits.max_image_height = Some(2048);
+            reader.limits(limits);
+            let mut pixels = reader.decode().ok()?.into_rgba8();
+            // GPUI 的 RenderImage 使用 BGRA。
+            for pixel in pixels.pixels_mut() {
+                pixel.0.swap(0, 2);
+            }
+            return Some(Arc::new(RenderImage::new([::image::Frame::new(pixels)])));
+        }
+        let code = qrcode::QrCode::new(value.as_bytes()).ok()?;
+        let width = code.width();
+        let side = width + 8;
+        let scale = 768 / side;
+        let size = (side * scale) as u32;
+        let pixels = ::image::RgbaImage::from_fn(size, size, |x, y| {
+            let x = x as usize / scale;
+            let y = y as usize / scale;
+            let dark = (4..width + 4).contains(&x) && (4..width + 4).contains(&y)
+                && code[(x - 4, y - 4)] == qrcode::Color::Dark;
+            let c = if dark { 0 } else { 255 };
+            ::image::Rgba([c, c, c, 255])
+        });
+        Some(Arc::new(RenderImage::new([::image::Frame::new(pixels)])))
+    }
+
+    pub fn choose_files(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.selected_device_id() else {
+            self.toast("请先选择接收设备", true);
+            return;
+        };
+        let result = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("选择要发送的文件".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let paths = result.await;
+            let _ = this.update(cx, |this, cx| {
+                match paths {
+                    Ok(Ok(Some(files))) if this.selected_device_id().as_ref() == Some(&target) => {
+                        this.send_files(files.into_iter().map(|p| p.to_string_lossy().into_owned()).collect(), cx);
+                    }
+                    Ok(Ok(Some(_))) => this.toast("目标设备已切换，请重新选择文件", true),
+                    Ok(Ok(None)) => return,
+                    _ => this.toast("无法打开文件选择器", true),
+                }
+                cx.notify();
+            });
+        }).detach();
     }
 
     pub fn send_files(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
@@ -1888,6 +2005,7 @@ impl Render for Root {
                             .id("account-chip")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.page = Page::Environment;
+                                this.refresh_environment(cx);
                                 cx.notify();
                             }))
                             .child(
@@ -1936,9 +2054,9 @@ impl Render for Root {
             Page::Transfers,
             Page::Screen,
             Page::Clipboard,
-            Page::Environment,
+
         ];
-        let nav_bottom = [Page::Notifications, Page::Logs, Page::Settings];
+        let nav_bottom = [Page::Notifications, Page::Settings];
         let unread = self.notifications.unread_count();
 
         let mut rail = div()
@@ -2057,7 +2175,8 @@ impl Root {
 
     fn nav_item(&self, page: Page, label: &'static str, badge: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = &self.theme;
-        let selected = self.page == page;
+        let selected = self.page == page
+            || (page == Page::Settings && matches!(self.page, Page::Environment | Page::Logs));
         let fg = if selected { t.accent } else { t.nav_rail_fg };
         let bg = if selected { t.nav_rail_active } else { t.nav_rail_hover };
         div()
@@ -2078,8 +2197,8 @@ impl Root {
                 this.page = page;
                 if page == Page::Notifications {
                     this.refresh_notifications();
-                } else if page == Page::Logs {
-                    this.load_logs();
+                } else if page == Page::Screen && this.shared_desktop_active() {
+                    this.recent_apps_refresh(cx);
                 }
                 cx.notify();
             }))

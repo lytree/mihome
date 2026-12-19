@@ -792,6 +792,8 @@ impl AddDeviceQrSession {
 pub struct AddDeviceQrStatus {
     pub session_id: String,
     pub status: String,
+    pub qr_kind: String,
+    pub qr_value: String,
     pub device_id: Option<String>,
     pub device_name: Option<String>,
     pub error_code: Option<String>,
@@ -803,12 +805,14 @@ impl AddDeviceQrStatus {
         let Some(node) = value else {
             return Self::default();
         };
-        let _qr = node.get("qr");
+        let qr = node.get("qr");
         let device = node.get("device");
         let error = node.get("error");
         Self {
             session_id: jstr(node.get("sessionId")).unwrap_or_default(),
             status: jstr(node.get("status")).unwrap_or_default(),
+            qr_kind: qr.and_then(|q| jstr(q.get("kind"))).unwrap_or_default(),
+            qr_value: qr.and_then(|q| jstr(q.get("value"))).unwrap_or_default(),
             device_id: jstr(node.get("deviceId")).or_else(|| device.and_then(|d| jstr(d.get("id")))),
             device_name: device
                 .and_then(|d| jstr(d.get("name")).or_else(|| jstr(d.get("marketName")))),

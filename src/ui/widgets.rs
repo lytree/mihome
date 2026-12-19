@@ -211,3 +211,13 @@ pub fn icon(path: impl Into<SharedString>, size: f32, color: Rgba) -> Svg {
 pub fn divider(t: &Theme) -> Div {
     div().w_full().h(px(1.)).bg(t.divider)
 }
+
+pub fn clipboard_state(enabled: bool, effective: bool) -> &'static str {
+    if effective {
+        "已开启"
+    } else if enabled {
+        "已开启，暂未生效"
+    } else {
+        "已关闭"
+    }
+}

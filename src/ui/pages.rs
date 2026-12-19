@@ -13,6 +13,13 @@ use gpui::*;
 
 impl Root {
     pub fn render_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self.page != Page::Clipboard {
+            self.show_preview = false;
+        }
+        if self.page != Page::Environment {
+            self.advanced = false;
+            self.uninstall_target = None;
+        }
         match self.page {
             Page::Overview => self.page_overview(cx),
             Page::Transfers => self.page_transfers(cx),
@@ -33,26 +40,32 @@ impl Root {
             .gap(px(4.))
             .mb(px(16.))
             .child(title_text(title, t, 22.))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(t.text_secondary)
-                    .child(subtitle.to_string()),
-            )
+            .when(!subtitle.is_empty(), |el| el.child(subtitle_text(subtitle.to_owned(), t)))
     }
 
-    fn connection_banner(&self) -> Div {
+    fn settings_link(&self, page: Page, cx: &mut Context<Self>) -> Stateful<Div> {
+        let label = match page {
+            Page::Logs => "日志与诊断 ›",
+            Page::Environment => "运行环境 ›",
+            _ => "‹ 返回设置",
+        };
+        text_button(("settings-link", page as usize), label, &self.theme)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.page = page;
+                if page == Page::Logs {
+                    this.load_logs();
+                } else if page == Page::Environment {
+                    this.refresh_environment(cx);
+                }
+                cx.notify();
+            }))
+    }
+
+    fn connection_banner(&self, cx: &mut Context<Self>) -> Div {
         let t = &self.theme;
-        let (dot, text) = if self.connected {
-            (t.success, format!("{}已连接 · {}", self.backend_name, self.status_text))
-        } else {
-            (
-                t.warning,
-                match self.last_error.as_deref() {
-                    Some(error) if !error.is_empty() => format!("{}未连接：{error}", self.backend_name),
-                    _ => format!("{}未连接", self.backend_name),
-                },
-            )
+        let text = match self.last_error.as_deref() {
+            Some(error) if !error.is_empty() => format!("{}未连接：{error}", self.backend_name),
+            _ => format!("{}未连接", self.backend_name),
         };
         div()
             .flex()
@@ -66,7 +79,7 @@ impl Root {
             .bg(t.status_tip_bg)
             .border_1()
             .border_color(t.status_tip_border)
-            .child(div().size(px(8.)).flex_none().rounded(px(4.)).bg(dot))
+            .child(div().size(px(8.)).flex_none().rounded(px(4.)).bg(t.warning))
             .child(
                 div()
                     .flex_1()
@@ -76,6 +89,7 @@ impl Root {
                     .text_color(t.text_primary)
                     .child(text),
             )
+            .when(self.page != Page::Environment, |el| el.child(self.settings_link(Page::Environment, cx)))
     }
 
     // ================================================================== 概览
@@ -90,8 +104,8 @@ impl Root {
             .flex_col()
             .p(px(24.))
             .gap(px(16.))
-            .child(self.page_header("设备互联", "小米互传、妙享桌面与跨设备剪贴板"))
-            .child(self.connection_banner());
+            .child(self.page_header("设备互联", ""))
+            .when(!self.connected, |el| el.child(self.connection_banner(cx)));
 
         if !has_devices {
             let empty = card_padded(&t)
@@ -109,7 +123,7 @@ impl Root {
                         }),
                 )
                 .child(
-                    subtitle_text("在手机上打开小米互传 / 妙享桌面，或点击下方按钮扫码添加设备", &t),
+                    subtitle_text("使用手机上的小米互传或妙享桌面扫码", &t),
                 )
                 .child(
                     primary_button(("overview-add-device", 0usize), "扫码添加设备", &t)
@@ -449,7 +463,7 @@ impl Root {
                 div()
                     .text_size(px(13.))
                     .text_color(t.text_primary)
-                    .child("把文件拖到这里，发送给当前设备"),
+                        .child(if can_send { "拖入文件或点击选择文件" } else { "暂时无法发送" }),
             )
             .child(
                 div()
@@ -501,6 +515,7 @@ impl Root {
         let drop_zone = div()
             .id("overview-drop-zone")
             .w_full()
+            .when(can_send, |el| el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.choose_files(cx))))
             .can_drop(|value, _, _| value.is::<ExternalPaths>())
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let files: Vec<String> = paths
@@ -522,7 +537,7 @@ impl Root {
                     .justify_between()
                     .child(title_text("小米互传", &t, 15.))
                     .child(
-                        text_button(("ov-transfers-more", 0usize), "查看全部 →", &t).on_click(
+                        text_button(("ov-transfers-more", 0usize), "全部任务 ›", &t).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.page = Page::Transfers;
                                 cx.notify();
@@ -546,7 +561,7 @@ impl Root {
         let status_text = self.shared_desktop_status_text();
 
         let mut actions = div().flex().flex_row().gap(px(8.));
-        match (active, target_id) {
+        match (active, target_id.clone()) {
             (true, _) => {
                 actions = actions
                     .child(
@@ -568,9 +583,12 @@ impl Root {
             (false, None) => {}
         }
         actions = actions.child(
-            secondary_button(("ov-screen-more", 0usize), "详情", &t).on_click(cx.listener(
+            secondary_button(("ov-screen-more", 0usize), "详情 ›", &t).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.page = Page::Screen;
+                    if this.shared_desktop_active() {
+                        this.recent_apps_refresh(cx);
+                    }
                     cx.notify();
                 },
             )),
@@ -591,7 +609,9 @@ impl Root {
                         if active { argb(0x1A05C575) } else { t.icon_bg },
                     )),
             )
-            .child(subtitle_text(format!("目标设备：{target_name} · {status_text}"), &t))
+            .when(target_id != self.selected_device_id() || active, |el| {
+                el.child(subtitle_text(format!("{target_name} · {status_text}"), &t))
+            })
             .child(actions)
             .into_any_element()
     }
@@ -599,7 +619,7 @@ impl Root {
     fn overview_clipboard_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme.clone();
         let snap = self.clipboard_snapshot.clone();
-        let preview = self.clipboard_preview.clone();
+
 
         card_padded(&t)
             .gap(px(8.))
@@ -620,67 +640,21 @@ impl Root {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(if snap.effective { t.success } else { t.text_secondary })
-                                    .child(if snap.effective { "已开启" } else { "未生效" }),
+                                    .child(crate::ui::widgets::clipboard_state(snap.enabled, snap.effective)),
                             )
                             .child(toggle_switch("ov-clipboard-toggle", snap.enabled, &t).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    let enabled = this.clipboard_snapshot.enabled;
-                                    let svc = this.clipboard_sync.clone();
-                                    let rt = this.rt.clone();
-                                    let cx_handle = cx;
-                                    let _ = rt;
-                                    Self::run_task(
-                                        cx_handle,
-                                        &rt,
-                                        async move {
-                                            svc.set_enabled(!enabled).await;
-                                            svc.snapshot()
-                                        },
-                                        |this, snapshot, cx| {
-                                            this.clipboard_snapshot = snapshot;
-                                            this.toast(this.clipboard_snapshot.status_text.clone(), false);
-                                            this.refresh_clipboard_preview();
-                                            this.push_cc(cx);
-                                        },
-                                    );
-                                })),
+                            cx.listener(|this, _, _, cx| this.toggle_clipboard(cx))),
                             ),
                     ),
             )
-            .child(subtitle_text(snap.status_text.clone(), &t))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .p(px(12.))
-                    .rounded(px(10.))
-                    .bg(t.icon_bg)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_between()
-                            .text_size(px(11.))
-                            .text_color(t.text_secondary)
-                            .child("当前剪贴板")
-                            .child(preview.meta.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(t.text_primary)
-                            .line_clamp(4)
-                            .child(preview.text.clone()),
-                    ),
-            )
+
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .gap(px(8.))
                     .child(
-                        text_button(("ov-clipboard-more", 0usize), "详情 →", &t).on_click(
+                        text_button(("ov-clipboard-more", 0usize), "详情 ›", &t).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.page = Page::Clipboard;
                                 cx.notify();
@@ -698,23 +672,53 @@ impl Root {
         let selected = self.selected_device().cloned();
         let folder = self.settings.effective_transfer_save_directory();
         let local_name = self.local_device_name.clone();
-        let feature_name = self
-            .feature_settings
-            .as_ref()
-            .map(|s| s.file_transfer_save_directory.clone())
-            .unwrap_or_default();
+
 
         let mut content = div()
             .flex()
             .flex_col()
             .p(px(24.))
             .gap(px(16.))
-            .child(self.page_header("小米互传", "在手机、平板与电脑之间互传文件"))
-            .child(self.connection_banner());
+            .child(self.page_header("小米互传", ""))
+            .when(!self.connected, |el| el.child(self.connection_banner(cx)));
+
+        if self.pending_transfer.is_some() {
+            content = content.child(
+                card_padded(&t).gap(px(8.)).child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(title_text("待确认的传输请求", &t, 15.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(px(8.))
+                                .child(
+                                    primary_button(("tr-accept", 0usize), "接受", &t)
+                                        .on_click(cx.listener(|this, _, _, cx| this.respond_transfer(true, cx))),
+                                )
+                                .child(
+                                    secondary_button(("tr-reject", 0usize), "拒绝", &t)
+                                        .on_click(cx.listener(|this, _, _, cx| this.respond_transfer(false, cx))),
+                                )
+                                .child(
+                                    text_button(("tr-cancel-receive", 0usize), "取消接收", &t)
+                                        .on_click(cx.listener(|this, _, _, cx| this.cancel_receive(cx))),
+                                ),
+                        ),
+                )
+                .child(subtitle_text(self.inbox_text.clone(), &t)),
+            );
+        }
 
         // 拖放发送区
         let drop_zone = div()
             .id("transfers-drop-zone")
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| this.choose_files(cx)))
             .flex()
             .flex_col()
             .items_center()
@@ -740,7 +744,7 @@ impl Root {
                 div()
                     .text_size(px(14.))
                     .text_color(t.text_primary)
-                    .child("把文件拖到窗口任意位置，发送给当前设备"),
+                        .child("拖入文件或点击选择文件"),
             )
             .child(
                 div()
@@ -825,10 +829,10 @@ impl Root {
             }
             device_card = device_card.child(grid);
         }
-        content = content.child(device_card);
+
 
         // 传输设置
-        let name_for_button = local_name.clone();
+
         let mut settings_card = card_padded(&t)
             .gap(px(10.))
             .child(title_text("传输设置", &t, 15.))
@@ -854,14 +858,7 @@ impl Root {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(t.text_secondary)
-                                    .child(format!(
-                                        "{folder}{}",
-                                        if feature_name.is_empty() {
-                                            String::new()
-                                        } else {
-                                            format!("（原生：{feature_name}）")
-                                        }
-                                    )),
+                                    .child(folder.to_string()),
                             ),
                     )
                     .child(
@@ -883,39 +880,11 @@ impl Root {
                     ),
             )
             .child(divider(&t))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(t.text_primary)
-                                    .child(format!("本机设备名：{}", local_name)),
-                            )
-                            .child(subtitle_text("其他设备看到的本机名称", &t)),
-                    )
-                    .child(
-                        secondary_button(("tr-name-sync", 0usize), "使用设备名", &t).on_click(
-                            cx.listener(|this, _, _, _cx| {
-                                let _ = &this.settings;
-                                this.toast("本机设备名由系统账号提供，当前显示为以上内容", false);
-                            }),
-                        ),
-                    ),
-            );
+            .child(subtitle_text(format!("本机设备名：{local_name}"), &t));
         if !self.folder_message.is_empty() {
             settings_card = settings_card.child(subtitle_text(self.folder_message.clone(), &t));
         }
-        content = content.child(settings_card);
+
 
         // 传输任务
         let mut tasks_card = card_padded(&t).gap(px(8.)).child(
@@ -1067,41 +1036,25 @@ impl Root {
         }
         content = content.child(tasks_card);
 
-        // 待确认接收请求
-        if let Some(pending) = self.pending_transfer.clone() {
-            content = content.child(
-                card_padded(&t).gap(px(8.)).child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(title_text("待确认的传输请求", &t, 15.))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .gap(px(8.))
-                                .child(
-                                    primary_button(("tr-accept", 0usize), "接受", &t)
-                                        .on_click(cx.listener(|this, _, _, cx| this.respond_transfer(true, cx))),
-                                )
-                                .child(
-                                    secondary_button(("tr-reject", 0usize), "拒绝", &t)
-                                        .on_click(cx.listener(|this, _, _, cx| this.respond_transfer(false, cx))),
-                                )
-                                .child(
-                                    text_button(("tr-cancel-receive", 0usize), "取消接收", &t)
-                                        .on_click(cx.listener(|this, _, _, cx| this.cancel_receive(cx))),
-                                ),
-                        ),
-                )
-                .child(subtitle_text(self.inbox_text.clone(), &t))
-                .child(subtitle_text(format!("operation={}", pending.operation_id), &t)),
-            );
+        content = content.child(
+            div().flex().gap(px(12.))
+                .child(secondary_button("nearby-toggle", if self.nearby_open { "收起附近设备" } else { "附近设备 ▾" }, &t)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.nearby_open = !this.nearby_open;
+                        cx.notify();
+                    })))
+                .child(secondary_button("transfer-options", if self.transfer_options { "收起传输设置" } else { "传输设置 ▾" }, &t)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.transfer_options = !this.transfer_options;
+                        cx.notify();
+                    }))),
+        );
+        if self.nearby_open {
+            content = content.child(device_card);
         }
-
-        let _ = name_for_button;
+        if self.transfer_options {
+            content = content.child(settings_card);
+        }
         content.into_any_element()
     }
 
@@ -1122,8 +1075,8 @@ impl Root {
             .flex_col()
             .p(px(24.))
             .gap(px(16.))
-            .child(self.page_header("妙享桌面", "把手机或平板画面投到电脑上操作"))
-            .child(self.connection_banner());
+            .child(self.page_header("妙享桌面", ""))
+            .when(!self.connected, |el| el.child(self.connection_banner(cx)));
 
         // 设备与操作卡
         let target_id = target.as_ref().map(|d| d.id.clone());
@@ -1186,198 +1139,160 @@ impl Root {
             }
             (false, None) => {}
         }
-        buttons = buttons
-            .child(
-                secondary_button(("screen-check-env", 0usize), "环境检查", &t)
-                    .on_click(cx.listener(|this, _, _, cx| this.check_env(cx))),
-            )
-            .child(
-                secondary_button(("screen-network", 0usize), "网络状态", &t)
-                    .on_click(cx.listener(|this, _, _, cx| this.network_status(cx))),
-            );
+        if self.connected && (self.firewall.needs_allow() || self.firewall.has_blocks()) {
+            buttons = buttons.child(self.settings_link(Page::Environment, cx));
+        }
+        if active && self.recent_apps.as_ref().is_none_or(|apps| apps.is_empty()) {
+            buttons = buttons.child(text_button("load-recent", "获取最近应用", &t)
+                .on_click(cx.listener(|this, _, _, cx| this.recent_apps_refresh(cx))));
+        }
         operation_card = operation_card.child(buttons);
         if !self.screen_message.is_empty() {
             operation_card = operation_card.child(subtitle_text(self.screen_message.clone(), &t));
         }
         content = content.child(operation_card);
 
-        // 防火墙修复入口
-        let fw = self.firewall.clone();
-        let mut fw_card = card_padded(&t)
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(title_text("入向防火墙（投屏 / 互传）", &t, 15.))
-                    .child(pill(
-                        if fw.needs_allow() || fw.has_blocks() {
-                            "需要处理"
-                        } else if fw.supported {
-                            "正常"
-                        } else {
-                            "未知"
-                        },
-                        if fw.needs_allow() || fw.has_blocks() {
-                            t.warning
-                        } else if fw.supported {
-                            t.success
-                        } else {
-                            t.text_secondary
-                        },
-                        t.icon_bg,
-                    )),
-            )
-            .child(subtitle_text(fw.detail(), &t));
-        if fw.needs_allow() || fw.has_blocks() || fw.supported {
-            fw_card = fw_card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .child(
-                        primary_button(("screen-fw-fix", 0usize), "一键修复", &t).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.run_firewall_action(
-                                    crate::backend::firewall::FirewallElevatedAction::AllowAndUnblock,
-                                    cx,
-                                );
-                            },
+        content = content.child(
+            secondary_button("screen-options", if self.screen_options { "收起设置与诊断" } else { "设置与诊断 ▾" }, &t)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.screen_options = !this.screen_options;
+                    cx.notify();
+                })),
+        );
+        if self.screen_options {
+                content = content.child(div().flex().gap(px(8.))
+                .child(
+                    secondary_button(("screen-check-env", 0usize), "环境检查", &t)
+                        .on_click(cx.listener(|this, _, _, cx| this.check_env(cx))),
+                )
+                .child(
+                    secondary_button(("screen-network", 0usize), "网络状态", &t)
+                        .on_click(cx.listener(|this, _, _, cx| this.network_status(cx))),
+                ));
+
+            // 设置卡：控制栏位置、自动隐藏标题栏、任务栏入口、快捷键
+            let bar_pos = self.settings.interconnect.mirror_control_bar_position;
+            let bar_options = [("隐藏", 0), ("左侧", 1), ("右侧", 2)];
+            let mut bar_row = div().flex().flex_row().items_center().gap(px(8.));
+            for (label, value) in bar_options {
+                let selected = bar_pos == value;
+                bar_row = bar_row.child(
+                    div()
+                        .id(("screen-bar-pos", value as usize))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .h(px(30.))
+                        .px(px(14.))
+                        .rounded(px(15.))
+                        .when(selected, |el| el.bg(t.accent).text_color(white()))
+                        .when(!selected, |el| el.bg(t.segment_track).text_color(t.segment_fg))
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.update_settings(cx, move |settings| {
+                                settings.interconnect.mirror_control_bar_position = value;
+                            });
+                            this.toast(format!("控制栏位置：{label}"), false);
+                        }))
+                        .child(label),
+                );
+            }
+
+            let auto_hide = self.settings.interconnect.shared_desktop_auto_hide_title_bar;
+            let taskbar_entry = self
+                .feature_settings
+                .as_ref()
+                .map(|s| s.shared_desktop_taskbar_entry_enabled)
+                .unwrap_or(self.settings.interconnect.shared_desktop_taskbar_entry);
+            let (back_key, home_key, recent_key) = match self.feature_settings.as_ref() {
+                Some(s) => (
+                    s.shared_desktop_back_shortcut.clone(),
+                    s.shared_desktop_home_shortcut.clone(),
+                    s.shared_desktop_recent_shortcut.clone(),
+                ),
+                None => (
+                    self.settings.interconnect.shared_desktop_shortcut_back.clone(),
+                    self.settings.interconnect.shared_desktop_shortcut_desktop.clone(),
+                    self.settings.interconnect.shared_desktop_shortcut_recent_task.clone(),
+                ),
+            };
+
+            let settings_card = card_padded(&t)
+                .gap(px(12.))
+                .child(title_text("妙享桌面设置", &t, 15.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(t.text_primary)
+                                .child("控制栏位置"),
+                        )
+                        .child(bar_row),
+                )
+                .child(divider(&t))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(t.text_primary)
+                                .child("自动隐藏标题栏"),
+                        )
+                        .child(toggle_switch("screen-auto-hide", auto_hide, &t).on_click(
+                            cx.listener(move |this, _, _, cx| this.set_auto_hide_title(!auto_hide, cx)),
                         )),
-                    )
-                    .child(
-                        secondary_button(("screen-fw-refresh", 0usize), "刷新检测", &t)
-                            .on_click(cx.listener(|this, _, _, cx| this.refresh_environment(cx))),
-                    ),
-            );
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(t.text_primary)
+                                .child("任务栏入口"),
+                        )
+                        .child(toggle_switch("screen-taskbar", taskbar_entry, &t).on_click(
+                            cx.listener(move |this, _, _, cx| this.set_taskbar_entry(!taskbar_entry, cx)),
+                        )),
+                )
+                .child(divider(&t))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(title_text("快捷键", &t, 14.))
+                        .child(
+                            secondary_button(("screen-reset-shortcuts", 0usize), "恢复默认", &t)
+                                .on_click(cx.listener(|this, _, _, cx| this.reset_shared_desktop_shortcuts(cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .child(pill(format!("返回：{back_key}"), t.text_primary, t.icon_bg))
+                        .child(pill(format!("桌面：{home_key}"), t.text_primary, t.icon_bg))
+                        .child(pill(format!("最近任务：{recent_key}"), t.text_primary, t.icon_bg)),
+                );
+            content = content.child(settings_card);
         }
-        content = content.child(fw_card);
-
-        // 设置卡：控制栏位置、自动隐藏标题栏、任务栏入口、快捷键
-        let bar_pos = self.settings.interconnect.mirror_control_bar_position;
-        let bar_options = [("隐藏", 0), ("左侧", 1), ("右侧", 2)];
-        let mut bar_row = div().flex().flex_row().items_center().gap(px(8.));
-        for (label, value) in bar_options {
-            let selected = bar_pos == value;
-            bar_row = bar_row.child(
-                div()
-                    .id(("screen-bar-pos", value as usize))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h(px(30.))
-                    .px(px(14.))
-                    .rounded(px(15.))
-                    .when(selected, |el| el.bg(t.accent).text_color(white()))
-                    .when(!selected, |el| el.bg(t.segment_track).text_color(t.segment_fg))
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_settings(cx, move |settings| {
-                            settings.interconnect.mirror_control_bar_position = value;
-                        });
-                        this.toast(format!("控制栏位置：{label}"), false);
-                    }))
-                    .child(label),
-            );
-        }
-
-        let auto_hide = self.settings.interconnect.shared_desktop_auto_hide_title_bar;
-        let taskbar_entry = self
-            .feature_settings
-            .as_ref()
-            .map(|s| s.shared_desktop_taskbar_entry_enabled)
-            .unwrap_or(self.settings.interconnect.shared_desktop_taskbar_entry);
-        let (back_key, home_key, recent_key) = match self.feature_settings.as_ref() {
-            Some(s) => (
-                s.shared_desktop_back_shortcut.clone(),
-                s.shared_desktop_home_shortcut.clone(),
-                s.shared_desktop_recent_shortcut.clone(),
-            ),
-            None => (
-                self.settings.interconnect.shared_desktop_shortcut_back.clone(),
-                self.settings.interconnect.shared_desktop_shortcut_desktop.clone(),
-                self.settings.interconnect.shared_desktop_shortcut_recent_task.clone(),
-            ),
-        };
-
-        let settings_card = card_padded(&t)
-            .gap(px(12.))
-            .child(title_text("妙享桌面设置", &t, 15.))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(t.text_primary)
-                            .child("控制栏位置"),
-                    )
-                    .child(bar_row),
-            )
-            .child(divider(&t))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(t.text_primary)
-                            .child("自动隐藏标题栏"),
-                    )
-                    .child(toggle_switch("screen-auto-hide", auto_hide, &t).on_click(
-                        cx.listener(move |this, _, _, cx| this.set_auto_hide_title(!auto_hide, cx)),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(t.text_primary)
-                            .child("任务栏入口"),
-                    )
-                    .child(toggle_switch("screen-taskbar", taskbar_entry, &t).on_click(
-                        cx.listener(move |this, _, _, cx| this.set_taskbar_entry(!taskbar_entry, cx)),
-                    )),
-            )
-            .child(divider(&t))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(title_text("快捷键", &t, 14.))
-                    .child(
-                        secondary_button(("screen-reset-shortcuts", 0usize), "恢复默认", &t)
-                            .on_click(cx.listener(|this, _, _, cx| this.reset_shared_desktop_shortcuts(cx))),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .child(pill(format!("返回：{back_key}"), t.text_primary, t.icon_bg))
-                    .child(pill(format!("桌面：{home_key}"), t.text_primary, t.icon_bg))
-                    .child(pill(format!("最近任务：{recent_key}"), t.text_primary, t.icon_bg)),
-            );
-        content = content.child(settings_card);
 
         // 最近应用
         let mut apps_card = card_padded(&t).gap(px(8.)).child(
@@ -1432,12 +1347,10 @@ impl Root {
                     );
                 }
                 apps_card = apps_card.child(grid);
+                content = content.child(apps_card);
             }
-            _ => {
-                apps_card = apps_card.child(subtitle_text("连接设备后，这里会显示设备上最近使用的应用", &t));
-            }
+            _ => {}
         }
-        content = content.child(apps_card);
 
         content.into_any_element()
     }
@@ -1455,8 +1368,8 @@ impl Root {
             .flex_col()
             .p(px(24.))
             .gap(px(16.))
-            .child(self.page_header("跨设备剪贴板", "在一台设备复制，在另一台设备粘贴"))
-            .child(self.connection_banner());
+            .child(self.page_header("跨设备剪贴板", ""))
+            .when(!self.connected, |el| el.child(self.connection_banner(cx)));
 
         // 主开关卡
         let enabled = snap.enabled;
@@ -1469,32 +1382,10 @@ impl Root {
                 div()
                     .text_size(px(12.))
                     .text_color(if snap.effective { t.success } else { t.text_secondary })
-                    .child(if snap.effective {
-                        "正在生效"
-                    } else if enabled {
-                        "已开启 · 暂未生效"
-                    } else {
-                        "已关闭"
-                    }),
+                    .child(crate::ui::widgets::clipboard_state(enabled, snap.effective)),
             )
             .child(toggle_switch("clipboard-toggle", enabled, &t).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let svc = this.clipboard_sync.clone();
-                    Self::run_task(
-                        cx,
-                        &this.rt.clone(),
-                        async move {
-                            svc.set_enabled(!enabled).await;
-                            svc.snapshot()
-                        },
-                        |this, snapshot, cx| {
-                            this.clipboard_snapshot = snapshot;
-                            this.toast(this.clipboard_snapshot.status_text.clone(), false);
-                            this.refresh_clipboard_preview();
-                            this.push_cc(cx);
-                        },
-                    );
-                },
+                |this, _, _, cx| this.toggle_clipboard(cx),
             )));
 
         content = content.child(
@@ -1506,10 +1397,10 @@ impl Root {
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .child(title_text("跨设备剪贴板", &t, 15.))
+                    .child(title_text("跨设备同步", &t, 15.))
                         .child(svc_toggle),
                 )
-                .child(subtitle_text(snap.status_text.clone(), &t))
+                .when(enabled && !snap.effective, |el| el.child(subtitle_text(snap.status_text.clone(), &t)))
                 .child(
                     div()
                         .flex()
@@ -1533,9 +1424,16 @@ impl Root {
                         .items_center()
                         .justify_between()
                         .child(title_text("当前剪贴板内容", &t, 15.))
-                        .child(pill(preview.meta.clone(), t.text_secondary, t.icon_bg)),
+                        .child(text_button("preview-toggle", if self.show_preview { "隐藏内容" } else { "显示内容" }, &t)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_preview = !this.show_preview;
+                                if this.show_preview {
+                                    this.refresh_clipboard_preview();
+                                }
+                                cx.notify();
+                            }))),
                 )
-                .child(
+                .when(self.show_preview, |el| el.child(subtitle_text(preview.meta.clone(), &t)).child(
                     div()
                         .min_h(px(80.))
                         .p(px(14.))
@@ -1545,8 +1443,7 @@ impl Root {
                         .text_color(t.text_primary)
                         .line_clamp(8)
                         .child(preview.text.clone()),
-                )
-                .child(subtitle_text("内容同步由小米互联服务原生组件负责，本应用只读展示当前剪贴板。", &t)),
+                )),
         );
 
         // 全局热键
@@ -1601,8 +1498,9 @@ impl Root {
             .flex_col()
             .p(px(24.))
             .gap(px(16.))
-            .child(self.page_header("运行环境", "小米互联服务的组件、服务与权限"))
-            .child(self.connection_banner());
+            .child(self.page_header("运行环境", ""))
+            .child(self.settings_link(Page::Settings, cx))
+            .when(!self.connected, |el| el.child(self.connection_banner(cx)));
 
         if !self.env_message.is_empty() {
             content = content.child(
@@ -1656,6 +1554,13 @@ impl Root {
                 ),
         );
 
+        content = content.child(div().flex().gap(px(12.))
+            .child(secondary_button("advanced", if self.advanced { "收起高级管理" } else { "高级管理 ▾" }, &t)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.advanced = !this.advanced;
+                    this.uninstall_target = None;
+                    cx.notify();
+                }))));
         // 宿主与核心服务
         if let Some(env) = self.environment.clone() {
             let mut host_card = card_padded(&t)
@@ -1672,14 +1577,15 @@ impl Root {
                                 .on_click(cx.listener(|this, _, _, cx| this.refresh_environment(cx))),
                         ),
                 )
-                .child(
+                .child(subtitle_text(if env.host_process_id.is_some() { "运行中" } else { "未运行" }, &t))
+                .when(self.advanced, |el| el.child(
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(4.))
                         .text_size(px(12.))
                         .text_color(t.text_secondary)
-                        .child(format!("后端：{}", env.product_name()))
+
                         .child(format!(
                             "宿主版本：{}",
                             env.host_version.clone().unwrap_or_else(|| "未知".into())
@@ -1695,69 +1601,8 @@ impl Root {
                             "宿主路径：{}",
                             env.host_path.clone().unwrap_or_else(|| "未找到".into())
                         )),
-                );
+                ));
 
-            // 核心服务行
-            let mut services = div().flex().flex_col().gap(px(4.));
-            for (index, service) in env.core_services.iter().enumerate() {
-                let name = service.name.clone();
-                let running = service.running;
-                services = services.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .h(px(40.))
-                        .px(px(10.))
-                        .rounded(px(8.))
-                        .bg(t.icon_bg)
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(div().size(px(8.)).rounded(px(4.)).bg(if running { t.success } else { t.text_tertiary }))
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .text_color(t.text_primary)
-                                        .child(service.name.clone()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(t.text_secondary)
-                                        .child(if service.installed {
-                                            if running { "运行中" } else { "已停止" }
-                                        } else {
-                                            "未安装"
-                                        }),
-                                )
-                                .when(service.installed, |el| {
-                                    let service_name = name.clone();
-                                    el.child(
-                                        text_button(
-                                            ("env-svc-toggle", index),
-                                            if running { "停止" } else { "启动" },
-                                            &t,
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.set_service_running(vec![service_name.clone()], !running, cx);
-                                        })),
-                                    )
-                                }),
-                        ),
-                );
-            }
             host_card = host_card.child(
                 div()
                     .flex()
@@ -1772,76 +1617,140 @@ impl Root {
                         env.core_services.len()
                     )),
             );
-            host_card = host_card.child(services);
+            if self.advanced {
+                // 核心服务行
+                let mut services = div().flex().flex_col().gap(px(4.));
+                for (index, service) in env.core_services.iter().enumerate() {
+                    let name = service.name.clone();
+                    let running = service.running;
+                    services = services.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .h(px(40.))
+                            .px(px(10.))
+                            .rounded(px(8.))
+                            .bg(t.icon_bg)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(div().size(px(8.)).rounded(px(4.)).bg(if running { t.success } else { t.text_tertiary }))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(t.text_primary)
+                                            .child(service.name.clone()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(t.text_secondary)
+                                            .child(if service.installed {
+                                                if running { "运行中" } else { "已停止" }
+                                            } else {
+                                                "未安装"
+                                            }),
+                                    )
+                                    .when(service.installed, |el| {
+                                        let service_name = name.clone();
+                                        el.child(
+                                            text_button(
+                                                ("env-svc-toggle", index),
+                                                if running { "停止" } else { "启动" },
+                                                &t,
+                                            )
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.set_service_running(vec![service_name.clone()], !running, cx);
+                                            })),
+                                        )
+                                    }),
+                            ),
+                    );
+                }
 
-            // MiService / 主服务
-            let mut extra = div().flex().flex_row().flex_wrap().gap(px(8.));
-            for (label, service) in [
-                ("MiService", &env.mi_service),
-                ("MiPcContinuityService", &env.main_service),
-            ] {
-                let running = service.running;
-                extra = extra.child(
+                host_card = host_card.child(services);
+
+                // MiService / 主服务
+                let mut extra = div().flex().flex_row().flex_wrap().gap(px(8.));
+                for (label, service) in [
+                    ("MiService", &env.mi_service),
+                    ("MiPcContinuityService", &env.main_service),
+                ] {
+                    let running = service.running;
+                    extra = extra.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .px(px(10.))
+                            .h(px(30.))
+                            .rounded(px(15.))
+                            .bg(t.icon_bg)
+                            .child(div().size(px(8.)).rounded(px(4.)).bg(if running { t.success } else { t.text_tertiary }))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(t.text_primary)
+                                    .child(label.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(t.text_secondary)
+                                    .child(if service.installed {
+                                        if running { "运行中" } else { "已停止" }
+                                    } else {
+                                        "未安装"
+                                    }),
+                            ),
+                    );
+                }
+                host_card = host_card.child(extra);
+
+                // 运行管理
+                let service_names: Vec<String> = env
+                    .core_services
+                    .iter()
+                    .filter(|s| s.installed)
+                    .map(|s| s.name.clone())
+                    .collect();
+                let names_start = service_names.clone();
+                let names_stop = service_names.clone();
+                host_card = host_card.child(divider(&t)).child(
                     div()
                         .flex()
                         .flex_row()
-                        .items_center()
-                        .gap(px(6.))
-                        .px(px(10.))
-                        .h(px(30.))
-                        .rounded(px(15.))
-                        .bg(t.icon_bg)
-                        .child(div().size(px(8.)).rounded(px(4.)).bg(if running { t.success } else { t.text_tertiary }))
+                        .flex_wrap()
+                        .gap(px(8.))
                         .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(t.text_primary)
-                                .child(label.to_string()),
+                            primary_button(("env-start-core", 0usize), "启动全部核心服务", &t).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.set_service_running(names_start.clone(), true, cx);
+                                }),
+                            ),
                         )
                         .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(t.text_secondary)
-                                .child(if service.installed {
-                                    if running { "运行中" } else { "已停止" }
-                                } else {
-                                    "未安装"
+                            secondary_button(("env-stop-core", 0usize), "停止全部核心服务", &t).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.set_service_running(names_stop.clone(), false, cx);
                                 }),
+                            ),
                         ),
                 );
             }
-            host_card = host_card.child(extra);
-
-            // 运行管理
-            let service_names: Vec<String> = env
-                .core_services
-                .iter()
-                .filter(|s| s.installed)
-                .map(|s| s.name.clone())
-                .collect();
-            let names_start = service_names.clone();
-            let names_stop = service_names.clone();
-            host_card = host_card.child(divider(&t)).child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .child(
-                        primary_button(("env-start-core", 0usize), "启动全部核心服务", &t).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.set_service_running(names_start.clone(), true, cx);
-                            }),
-                        ),
-                    )
-                    .child(
-                        secondary_button(("env-stop-core", 0usize), "停止全部核心服务", &t).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.set_service_running(names_stop.clone(), false, cx);
-                            }),
-                        ),
-                    ),
-            );
             content = content.child(host_card);
         } else {
             content = content.child(card_padded(&t).child(subtitle_text("正在检测运行环境…", &t)));
@@ -1876,9 +1785,19 @@ impl Root {
                         t.icon_bg,
                     )),
             )
-            .child(subtitle_text(fw.detail(), &t));
+            .when(self.advanced || fw.needs_allow() || fw.has_blocks(), |el| el.child(subtitle_text(fw.detail(), &t)));
 
-        if fw.supported {
+        if fw.supported && !self.advanced && (fw.needs_allow() || fw.has_blocks()) {
+            use crate::backend::firewall::FirewallElevatedAction;
+            let (label, action) = match (fw.needs_allow(), fw.has_blocks()) {
+                (true, true) => ("放行并清除阻止", FirewallElevatedAction::AllowAndUnblock),
+                (_, true) => ("清除阻止", FirewallElevatedAction::Unblock),
+                _ => ("放行入向", FirewallElevatedAction::Allow),
+            };
+            fw_card = fw_card.child(primary_button("env-repair", label, &t)
+                .on_click(cx.listener(move |this, _, _, cx| this.run_firewall_action(action, cx))));
+        }
+        if fw.supported && self.advanced {
             fw_card = fw_card.child(
                 div()
                     .flex()
@@ -1930,56 +1849,25 @@ impl Root {
                             .on_click(cx.listener(|this, _, _, cx| this.refresh_environment(cx))),
                     ),
             );
-            let commands = crate::backend::firewall::build_manual_commands(None);
-            fw_card = fw_card.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .p(px(10.))
-                    .rounded(px(10.))
-                    .bg(t.icon_bg)
-                    .child(subtitle_text("等价手动命令（管理员命令行）：", &t))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(t.text_secondary)
-                            .child(commands),
-                    ),
-            );
+
         }
         content = content.child(fw_card);
 
         // 提权
-        let run_elevated = self.settings.run_elevated;
+
         content = content.child(
             card_padded(&t)
                 .gap(px(10.))
                 .child(title_text("管理员权限", &t, 15.))
                 .child(subtitle_text(
                     if elevated {
-                        "当前进程已以管理员权限运行，可直接管理系统服务与防火墙规则。"
+                    "已以管理员权限运行"
                     } else {
-                        "部分系统服务与防火墙规则需要管理员权限才能修改；普通权限下会按需弹出 UAC 授权。"
+                    "管理服务和防火墙时按需申请授权"
                     },
                     &t,
                 ))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .text_color(t.text_primary)
-                                .child("默认以管理员权限运行（下次启动生效）"),
-                        )
-                        .child(toggle_switch("env-run-elevated", run_elevated, &t).on_click(
-                            cx.listener(move |this, _, _, cx| this.set_run_elevated(!run_elevated, cx)),
-                        )),
-                )
+
                 .child(
                     div()
                         .flex()
@@ -1994,120 +1882,70 @@ impl Root {
                 ),
         );
 
-        // 独立组件
-        let env_opt = self.environment.clone();
-        let mut components = card_padded(&t).gap(px(10.)).child(title_text("独立组件", &t, 15.));
-        let mut any_product = false;
-        if let Some(env) = env_opt {
-            for (label, product) in [
-                ("小米互联服务（HyperConnect）", env.hyper_connect.clone()),
-                ("AIService", env.ai_service.clone()),
-            ] {
-                if let Some(product) = product {
-                    any_product = true;
-                    let display = product.display_name.clone();
-                    let uninstall = product.clone();
-                    components = components.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .text_color(t.text_primary)
-                                            .child(format!("{label} · {}", product.version)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(t.text_secondary)
-                                            .child(product.install_directory.clone()),
-                                    ),
-                            )
-                            .child(
-                                secondary_button(("env-uninstall", product.version.len()), format!("卸载 {}", display), &t)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.launch_uninstaller(uninstall.clone(), cx);
-                                    })),
-                            ),
-                    );
+        if self.advanced {
+            // 独立组件
+            let env_opt = self.environment.clone();
+            let mut components = card_padded(&t).gap(px(10.)).child(title_text("独立组件", &t, 15.));
+            let mut any_product = false;
+            if let Some(env) = env_opt {
+                for (label, product) in [
+                    ("小米互联服务（HyperConnect）", env.hyper_connect.clone()),
+                    ("AIService", env.ai_service.clone()),
+                ] {
+                    if let Some(product) = product {
+                        any_product = true;
+                        let display = product.display_name.clone();
+                        let uninstall = product.clone();
+                        components = components.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .text_size(px(13.))
+                                                .text_color(t.text_primary)
+                                                .child(format!("{label} · {}", product.version)),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(t.text_secondary)
+                                                .child(product.install_directory.clone()),
+                                        ),
+                                )
+                                .child(
+                                    danger_button(("env-uninstall", usize::from(label == "AIService")),
+                                        if self.uninstall_target.as_deref() == Some(label) {
+                                            format!("确认卸载 {display}")
+                                        } else {
+                                            format!("卸载 {display}")
+                                        }, &t)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if this.uninstall_target.as_deref() == Some(label) {
+                                                this.uninstall_target = None;
+                                                this.launch_uninstaller(uninstall.clone(), cx);
+                                            } else {
+                                                this.uninstall_target = Some(label.to_owned());
+                                            }
+                                            cx.notify();
+                                        })),
+                                ),
+                        );
+                    }
                 }
             }
-        }
-        if !any_product {
-            components = components.child(subtitle_text("未检测到独立组件（HyperConnect / AIService）", &t));
-        }
-        content = content.child(components);
-
-        // 更新
-        let update = self.update_result.clone();
-        let mut update_card = card_padded(&t).gap(px(8.)).child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(title_text("版本更新", &t, 15.))
-                .child(
-                    secondary_button(
-                        ("env-check-update", 0usize),
-                        if self.update_checking { "检查中…" } else { "检查更新" },
-                        &t,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx))),
-                ),
-        );
-        update_card = update_card.child(subtitle_text(
-            format!("当前版本：{}", crate::backend::updater::CURRENT_VERSION),
-            &t,
-        ));
-        if let Some(update) = update {
-            if let Some(error) = update.error.clone() {
-                update_card = update_card.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(t.error)
-                        .child(format!("检查失败：{error}")),
-                );
-            } else if update.has_update {
-                let url = update.release_url.clone();
-                update_card = update_card
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(t.accent)
-                            .child(format!("发现新版本：{}", update.latest_version)),
-                    )
-                    .when_some(update.notes.clone(), |el, notes| {
-                        el.child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(t.text_secondary)
-                                .line_clamp(6)
-                                .child(notes),
-                        )
-                    })
-                    .child(
-                        primary_button(("env-open-release", 0usize), "打开 Release 页面", &t).on_click(
-                            cx.listener(move |this, _, _, _cx| {
-                                if !crate::backend::updater::open_release_page(url.as_deref()) {
-                                    this.toast("无法打开 Release 页面", true);
-                                }
-                            }),
-                        ),
-                    );
-            } else if self.update_checking_done {
-                update_card = update_card
-                    .child(subtitle_text(format!("已是最新版本：{}", update.latest_version), &t));
+            if !any_product {
+                components = components.child(subtitle_text("未检测到独立组件（HyperConnect / AIService）", &t));
             }
+            content = content.child(components);
+
         }
-        content = content.child(update_card);
 
         content.into_any_element()
     }
@@ -2136,7 +1974,7 @@ impl Root {
                             .flex()
                             .flex_row()
                             .gap(px(8.))
-                            .child(
+                        .when(unread > 0, |el| el.child(
                                 secondary_button(("notif-read-all", 0usize), "全部已读", &t)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.notifications.mark_all_read();
@@ -2144,8 +1982,8 @@ impl Root {
                                         this.push_cc(cx);
                                         cx.notify();
                                     })),
-                            )
-                            .child(
+                        ))
+                        .when(!entries.is_empty(), |el| el.child(
                                 danger_button(("notif-clear", 0usize), "清空", &t)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.notifications.clear();
@@ -2153,7 +1991,7 @@ impl Root {
                                         this.push_cc(cx);
                                         cx.notify();
                                     })),
-                            ),
+                        )),
                     ),
             );
 
@@ -2260,6 +2098,7 @@ impl Root {
             .flex_col()
             .p(px(24.))
             .gap(px(12.))
+            .child(self.settings_link(Page::Settings, cx))
             .child(
                 div()
                     .flex()
@@ -2333,7 +2172,10 @@ impl Root {
             .flex_col()
             .p(px(24.))
             .gap(px(16.))
-            .child(self.page_header("设置", "外观、启动与更新行为"));
+            .child(self.page_header("设置", ""))
+            .child(div().flex().gap(px(16.))
+                .child(self.settings_link(Page::Environment, cx))
+                .child(self.settings_link(Page::Logs, cx)));
 
         // 外观
         let current_theme = self.settings.theme.clone();
@@ -2489,7 +2331,7 @@ impl Root {
                 ))
                 .child(self.setting_switch_row(
                     "默认以管理员权限运行",
-                    "下次启动时申请管理员权限（可在运行环境页立即重启提权）",
+                "下次启动时申请管理员权限",
                     "settings-run-elevated",
                     run_elevated,
                     cx,
@@ -2513,6 +2355,69 @@ impl Root {
                 ),
         );
 
+        // 更新
+        let update = self.update_result.clone();
+        let mut update_card = card_padded(&t).gap(px(8.)).child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(title_text("版本更新", &t, 15.))
+                .child(
+                    secondary_button(
+                        ("env-check-update", 0usize),
+                        if self.update_checking { "检查中…" } else { "检查更新" },
+                        &t,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx))),
+                ),
+        );
+        update_card = update_card.child(subtitle_text(
+            format!("当前版本：{}", crate::backend::updater::CURRENT_VERSION),
+            &t,
+        ));
+        if let Some(update) = update {
+            if let Some(error) = update.error.clone() {
+                update_card = update_card.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(t.error)
+                        .child(format!("检查失败：{error}")),
+                );
+            } else if update.has_update {
+                let url = update.release_url.clone();
+                update_card = update_card
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(t.accent)
+                            .child(format!("发现新版本：{}", update.latest_version)),
+                    )
+                    .when_some(update.notes.clone(), |el, notes| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(t.text_secondary)
+                                .line_clamp(6)
+                                .child(notes),
+                        )
+                    })
+                    .child(
+                        primary_button(("env-open-release", 0usize), "打开 Release 页面", &t).on_click(
+                            cx.listener(move |this, _, _, _cx| {
+                                if !crate::backend::updater::open_release_page(url.as_deref()) {
+                                    this.toast("无法打开 Release 页面", true);
+                                }
+                            }),
+                        ),
+                    );
+            } else if self.update_checking_done {
+                update_card = update_card
+                    .child(subtitle_text(format!("已是最新版本：{}", update.latest_version), &t));
+            }
+        }
+        content = content.child(update_card);
         content.into_any_element()
     }
 
@@ -2600,10 +2505,7 @@ impl Root {
                             div()
                                 .text_size(px(11.))
                                 .text_color(t.text_secondary)
-                                .child(format!(
-                                    "文件数：{} · operation={}",
-                                    pending.file_count, pending.operation_id
-                                )),
+                                .child(format!("文件数：{}", pending.file_count)),
                         )
                     })
                     .child(
@@ -2670,16 +2572,7 @@ impl Root {
                 Some(card.into_any_element())
             }
             Dialog::QrCode => {
-                let session = self.qr_session.clone();
-                let status_text = self
-                    .qr_status
-                    .as_ref()
-                    .map(|s| s.status.clone())
-                    .unwrap_or_else(|| "waiting".into());
-                let (qr_value, session_id) = match session {
-                    Some(session) => (session.qr_value.clone(), session.session_id.clone()),
-                    None => ("（未获取到二维码）".to_string(), String::new()),
-                };
+                let scanned = self.qr_status.as_ref().is_some_and(|s| matches!(s.status.as_str(), "scanned" | "confirming"));
                 let card = div()
                     .flex()
                     .flex_col()
@@ -2693,18 +2586,15 @@ impl Root {
                     .shadow_lg()
                     .child(title_text("扫码添加设备", &t, 16.))
                     .child(subtitle_text(
-                        "在手机上打开小米互传 / 妙享桌面，扫描二维码确认添加（当前状态：等待确认）",
+                        if scanned { "请在手机上确认添加" } else { "使用手机上的小米互传或妙享桌面扫码" },
                         &t,
                     ))
-                    .child(
-                        div()
-                            .p(px(12.))
-                            .rounded(px(10.))
-                            .bg(t.icon_bg)
-                            .text_size(px(11.))
-                            .text_color(t.text_secondary)
-                            .child(format!("二维码内容：{qr_value}\n会话：{session_id}\n状态：{status_text}")),
-                    )
+                    .child(div().flex().justify_center().child(match self.qr_image.clone() {
+                        Some(image) => img(image).size(px(288.)).into_any_element(),
+                        None if self.qr_session.as_ref().is_some_and(|s| s.qr_value.is_empty()) =>
+                            subtitle_text("正在等待设备二维码…", &t).into_any_element(),
+                        None => subtitle_text("二维码不可用，请取消后重试", &t).into_any_element(),
+                    }))
                     .child(
                         div()
                             .flex()
