@@ -108,6 +108,7 @@ pub struct Root {
     pub last_error: Option<String>,
     pub devices: Vec<Device>,
     pub device_detail: bool,
+    pub device_switcher_open: bool,
     pub account: Option<AccountStatus>,
     pub feature_settings: Option<FeatureSettings>,
     pub environment: Option<EnvironmentSnapshot>,
@@ -198,6 +199,7 @@ impl Root {
             last_error,
             devices: Vec::new(),
             device_detail: false,
+            device_switcher_open: false,
             account: None,
             feature_settings: None,
             environment: None,
@@ -311,6 +313,7 @@ impl Root {
             if let Ok(value) = rx.recv().await {
                 let _ = this.update(cx, |this, cx| {
                     handler(this, value, cx);
+                    this.push_cc(cx);
                     cx.notify();
                 });
             }
@@ -699,6 +702,9 @@ impl Root {
         if self.last_clipboard_tick.elapsed() >= Duration::from_secs(2) {
             self.last_clipboard_tick = Instant::now();
             self.refresh_clipboard_preview();
+            if self.cc_window.is_some() {
+                self.push_cc(cx);
+            }
         }
 
         // 收件箱轮询（约 5 秒一次）
@@ -825,12 +831,10 @@ impl Root {
             }
             CcCommand::CloseControlCenter => self.close_control_center(cx),
             CcCommand::ToggleClipboard => self.toggle_clipboard(cx),
+            CcCommand::RefreshClipboard => self.refresh_clipboard(cx),
+            CcCommand::SetClipboardShortcut(value) => self.set_clipboard_shortcut(&value, cx),
             CcCommand::Quit => cx.quit(),
-            CcCommand::SendFiles => {
-                self.page = Page::Transfers;
-                self.close_control_center(cx);
-                self.show_main(cx);
-            }
+            CcCommand::SendFiles(paths) => self.send_files(paths, cx),
             CcCommand::OpenSharedDesktop => {
                 let device_id = self
                     .screen_target_id()
@@ -839,7 +843,13 @@ impl Root {
                     self.open_shared_desktop(device_id, cx);
                 }
             }
+            CcCommand::ActivateSharedDesktop => self.activate_shared_desktop(cx),
             CcCommand::DisconnectSharedDesktop => self.disconnect_shared_desktop(cx),
+            CcCommand::SendBackNavigation => self.send_back_navigation(cx),
+            CcCommand::RefreshRecentApps => self.recent_apps_refresh(cx),
+            CcCommand::OpenRecentApp(device_id, app_id) => {
+                self.open_recent_app(device_id, app_id, cx)
+            }
             CcCommand::RingDevice => {
                 if let Some(device) = self.selected_device().cloned() {
                     let active = self
@@ -850,6 +860,24 @@ impl Root {
                     self.ring_device(device.id, !active, cx);
                 }
             }
+            CcCommand::SwitchDevice(device_id) => self.switch_device(device_id, cx),
+            CcCommand::RefreshDevices => self.refresh_devices(cx),
+            CcCommand::RefreshDiscovery => self.refresh_discovery(cx),
+            CcCommand::RefreshTransferStatus => self.refresh_transfer_status(cx),
+            CcCommand::CancelTransfer(operation_id) => self.cancel_transfer(operation_id, cx),
+            CcCommand::RespondTransfer(accept) => self.respond_transfer(accept, cx),
+            CcCommand::CancelReceive => self.cancel_receive(cx),
+            CcCommand::OpenSaveFolder => self.open_save_folder(),
+            CcCommand::CheckEnv => self.check_env(cx),
+            CcCommand::NetworkStatus => self.network_status(cx),
+            CcCommand::RefreshEnvironment => self.refresh_environment(cx),
+            CcCommand::ToggleService(names, start) => {
+                self.set_service_running(names, start, cx)
+            }
+            CcCommand::FirewallFix => self.run_firewall_action(
+                crate::backend::firewall::FirewallElevatedAction::AllowAndUnblock,
+                cx,
+            ),
         }
     }
 
@@ -868,6 +896,23 @@ impl Root {
         );
         let clipping_effective = self.clipboard_snapshot.effective;
         let account_name = self.account_name_text();
+        let account_logged_in = self.account.as_ref().map(|a| a.logged_in).unwrap_or(false);
+        let clipboard_shortcut = self.settings.interconnect.clipboard_toggle_shortcut.clone();
+        let hotkey_status = self.hotkey_status.clone();
+        let shared_desktop_message = self.screen_message.clone();
+        let recent_apps = self.recent_apps.clone();
+        let transfers = self.transfers.clone();
+        let pending_transfer = self.pending_transfer.clone();
+        let inbox_text = self.inbox_text.clone();
+        let inbox_status = self.inbox_status.clone();
+        let transfer_message = self.transfer_message.clone();
+        let save_folder = self.settings.effective_transfer_save_directory();
+        let local_device_name = self.local_device_name.clone();
+        let environment = self.environment.clone();
+        let firewall = self.firewall.clone();
+        let env_message = self.env_message.clone();
+        let env_busy = self.env_busy;
+        let clipboard_preview = self.clipboard_preview.clone();
         self.cc_shared.update(|shared| {
             shared.theme = self.theme.clone();
             shared.connected = self.connected;
@@ -878,10 +923,27 @@ impl Root {
             shared.clipboard_enabled = self.clipboard_snapshot.enabled;
             shared.clipboard_effective = clipping_effective;
             shared.clipboard_status = self.clipboard_snapshot.tray_status_text.clone();
+            shared.clipboard_preview = clipboard_preview;
+            shared.clipboard_shortcut = clipboard_shortcut;
+            shared.hotkey_status = hotkey_status;
             shared.shared_desktop_active = shared_desktop_active;
             shared.shared_desktop_status = self.shared_desktop.status.clone();
+            shared.shared_desktop_message = shared_desktop_message;
+            shared.recent_apps = recent_apps;
             shared.account_name = account_name;
+            shared.account_logged_in = account_logged_in;
             shared.device_count = self.devices.len();
+            shared.transfers = transfers;
+            shared.pending_transfer = pending_transfer;
+            shared.inbox_text = inbox_text;
+            shared.inbox_status = inbox_status;
+            shared.transfer_message = transfer_message;
+            shared.save_folder = save_folder;
+            shared.local_device_name = local_device_name;
+            shared.environment = environment;
+            shared.firewall = firewall;
+            shared.env_message = env_message;
+            shared.env_busy = env_busy;
         });
         if let Some(handle) = self.cc_window {
             let _ = handle.update(cx, |_, window, _cx| {

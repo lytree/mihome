@@ -145,13 +145,91 @@ impl Root {
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .child(title_text(name, &t, 16.))
+                        .child(
+                            div()
+                                .id("ov-device-switch")
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(4.))
+                                .px(px(6.))
+                                .py(px(4.))
+                                .ml(px(-6.))
+                                .rounded(px(8.))
+                                .cursor_pointer()
+                                .hover(|style| style.bg(t.nav_item_hover))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.device_switcher_open = !this.device_switcher_open;
+                                    cx.notify();
+                                }))
+                                .child(title_text(name, &t, 16.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(t.text_secondary)
+                                        .child("▾"),
+                                ),
+                        )
                         .child(pill(
                             if online { "在线" } else { "离线" },
                             if online { t.success } else { t.text_secondary },
                             if online { argb(0x1A05C575) } else { t.icon_bg },
                         )),
-                )
+                );
+            if self.device_switcher_open {
+                let mut menu = div()
+                    .id("ov-device-menu")
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .p(px(6.))
+                    .rounded(px(12.))
+                    .bg(t.panel_bg_alt)
+                    .border_1()
+                    .border_color(t.card_border)
+                    .shadow_md();
+                for (index, device) in self.devices.clone().iter().enumerate() {
+                    let device_id = device.id.clone();
+                    let selected_flag = device.selected;
+                    menu = menu.child(
+                        div()
+                            .id(("ov-device-menu-row", index))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .h(px(40.))
+                            .px(px(8.))
+                            .rounded(px(8.))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(t.nav_item_hover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.device_switcher_open = false;
+                                this.switch_device(device_id.clone(), cx);
+                                cx.notify();
+                            }))
+                            .child(icon(
+                                device_icon_path(&device.device_type),
+                                22.,
+                                t.text_primary,
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .text_color(t.text_primary)
+                                    .child(device.display_name()),
+                            )
+                            .when(selected_flag, |el| {
+                                el.child(pill("常用", t.accent, t.accent_soft))
+                            }),
+                    );
+                }
+                left = left.child(menu);
+            }
+            left = left
                 .child(
                     div()
                         .flex()
@@ -2645,6 +2723,14 @@ impl Root {
                 Some(card.into_any_element())
             }
         }
+    }
+}
+
+fn device_icon_path(device_type: &str) -> &'static str {
+    match device_type.to_lowercase().as_str() {
+        "pad" | "tablet" => "icons/device/ApplePad.svg",
+        "pc" | "computer" => "icons/device/ApplePC.svg",
+        _ => "icons/device/ApplePhone.svg",
     }
 }
 
