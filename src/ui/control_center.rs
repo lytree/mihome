@@ -40,6 +40,7 @@ pub enum CcCommand {
     CancelTransfer(Option<String>),
     RespondTransfer(bool),
     CancelReceive,
+    ClearFinishedTransfers,
     OpenSaveFolder,
     CheckEnv,
     NetworkStatus,
@@ -1181,7 +1182,18 @@ impl ControlCenter {
         }
 
         // 传输任务
-        col = col.child(self.device_section_title("传输任务", t));
+        col = col.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(self.device_section_title("传输任务", t))
+                .when(s.transfers.iter().any(TransferProgress::is_finished), |row| {
+                    row.child(self.small_link("cc-tr-clear", "清理已结束", t, cx, |this| {
+                        this.send(CcCommand::ClearFinishedTransfers);
+                    }))
+                }),
+        );
         if s.transfers.is_empty() {
             col = col.child(
                 div()
@@ -1216,10 +1228,7 @@ impl ControlCenter {
         cx: &mut Context<Self>,
     ) -> Div {
         let pct = compute_percent(progress.progress, progress.current_size, progress.total_size);
-        let active = !matches!(
-            progress.status.as_str(),
-            "completed" | "done" | "success" | "failed" | "cancelled" | "canceled"
-        );
+        let active = !progress.is_finished();
         let name = progress
             .file_name
             .clone()

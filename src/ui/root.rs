@@ -960,6 +960,11 @@ impl Root {
             CcCommand::CancelTransfer(operation_id) => self.cancel_transfer(operation_id, cx),
             CcCommand::RespondTransfer(accept) => self.respond_transfer(accept, cx),
             CcCommand::CancelReceive => self.cancel_receive(cx),
+            CcCommand::ClearFinishedTransfers => {
+                self.transfers.retain(|progress| !progress.is_finished());
+                self.push_cc(cx);
+                cx.notify();
+            }
             CcCommand::OpenSaveFolder => self.open_save_folder(),
             CcCommand::CheckEnv => self.check_env(cx),
             CcCommand::NetworkStatus => self.network_status(cx),

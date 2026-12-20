@@ -375,6 +375,13 @@ pub struct TransferProgress {
 }
 
 impl TransferProgress {
+    pub fn is_finished(&self) -> bool {
+        matches!(
+            self.status.trim().to_ascii_lowercase().as_str(),
+            "completed" | "done" | "success" | "failed" | "cancelled" | "canceled"
+        )
+    }
+
     pub fn is_active(&self) -> bool {
         matches!(
             self.status.trim().to_ascii_lowercase().as_str(),
