@@ -34,7 +34,7 @@ pub fn card_padded(t: &Theme) -> Div {
 pub fn title_text(text: impl Into<SharedString>, t: &Theme, size: f32) -> Div {
     div()
         .text_size(px(size))
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(FontWeight::MEDIUM)
         .text_color(t.text_primary)
         .child(text.into())
 }

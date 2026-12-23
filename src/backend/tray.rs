@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::DataExchange::{AddClipboardFormatListener, RemoveClipboardFormatListener};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
@@ -15,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LR_LOADFROMFILE, LoadImageW, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
     SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TrackPopupMenu, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WNDCLASSEXW, WNDCLASS_STYLES, WM_CLOSE,
-    WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
+    WM_CLIPBOARDUPDATE, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
 };
 use windows::core::{GUID, PCWSTR};
 
@@ -35,6 +36,8 @@ pub enum TrayEvent {
     LeftClick,
     OpenMain,
     OpenSettings,
+    ClipboardChanged,
+    ClipboardListenerFailed,
     Exit,
 }
 
@@ -111,6 +114,7 @@ fn run_tray_thread(icon_path: PathBuf) {
         ) {
             Ok(hwnd) => hwnd,
             Err(error) => {
+                send_event(TrayEvent::ClipboardListenerFailed);
                 super::log::warn(format!("创建托盘窗口失败：{error}"));
                 return;
             }
@@ -119,6 +123,10 @@ fn run_tray_thread(icon_path: PathBuf) {
             shared.hwnd.store(hwnd.0 as isize, Ordering::Relaxed);
         }
 
+        let listening = AddClipboardFormatListener(hwnd).is_ok();
+        if !listening {
+            send_event(TrayEvent::ClipboardListenerFailed);
+        }
         let icon = load_icon(&icon_path);
         let mut data = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -146,6 +154,9 @@ fn run_tray_thread(icon_path: PathBuf) {
             DispatchMessageW(&message);
         }
 
+        if listening {
+            let _ = RemoveClipboardFormatListener(hwnd);
+        }
         let _ = Shell_NotifyIconW(NIM_DELETE, &data);
         let _ = DestroyWindow(hwnd);
     }
@@ -157,6 +168,10 @@ unsafe extern "system" fn tray_wndproc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if message == WM_CLIPBOARDUPDATE {
+        send_event(TrayEvent::ClipboardChanged);
+        return LRESULT(0);
+    }
     if message == WM_APP_TRAY {
         let mouse_message = (lparam.0 as u32) & 0xFFFF;
         match mouse_message {

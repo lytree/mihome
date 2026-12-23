@@ -109,17 +109,21 @@ pub struct Root {
     pub devices: Vec<Device>,
     pub device_detail: bool,
     pub transfer_options: bool,
+    pub history_expanded: bool,
     pub nearby_open: bool,
     pub screen_options: bool,
     pub advanced: bool,
+    cc_preview: bool,
+    responding: bool,
     pub show_preview: bool,
     pub qr_image: Option<Arc<RenderImage>>,
     pending_qr_events: Option<Vec<AddDeviceQrStatus>>,
     pub uninstall_target: Option<String>,
     pub device_switcher_open: bool,
     pub account: Option<AccountStatus>,
+    connection_revision: u64,
     account_revision: u64,
-    next_account_check: Option<Instant>,
+    account_timer: Option<Task<()>>,
     pub feature_settings: Option<FeatureSettings>,
     pub environment: Option<EnvironmentSnapshot>,
     pub firewall: FirewallInboundStatus,
@@ -136,11 +140,12 @@ pub struct Root {
     pub update_result: Option<UpdateCheckResult>,
     pub update_checking: bool,
     pub logs: Vec<(String, String)>,
+    pub notification_list: ListState,
     pub notification_entries: Vec<NotificationEntry>,
     pub toast: Option<(String, bool)>,
-    pub toast_until: Option<Instant>,
-    last_clipboard_tick: Instant,
-    last_poll_tick: Instant,
+    toast_until: Option<Instant>,
+    toast_timer: Option<Task<()>>,
+    clipboard_fallback: bool,
     pub dialog: Dialog,
     pub qr_session: Option<AddDeviceQrSession>,
     pub qr_status: Option<AddDeviceQrStatus>,
@@ -204,9 +209,12 @@ impl Root {
             cc_cmd_tx,
             page: Page::Overview,
             transfer_options: false,
+            history_expanded: false,
             nearby_open: false,
             screen_options: false,
             advanced: false,
+            cc_preview: false,
+            responding: false,
             show_preview: false,
             qr_image: None,
             pending_qr_events: None,
@@ -219,8 +227,9 @@ impl Root {
             device_detail: false,
             device_switcher_open: false,
             account: None,
+            connection_revision: 0,
             account_revision: 0,
-            next_account_check: None,
+            account_timer: None,
             feature_settings: None,
             environment: None,
             firewall: FirewallInboundStatus::unavailable(),
@@ -240,11 +249,12 @@ impl Root {
             update_result: None,
             update_checking: false,
             logs: Vec::new(),
+            notification_list: ListState::new(entries.len(), ListAlignment::Top, px(100.)),
             notification_entries: entries,
             toast: None,
             toast_until: None,
-            last_clipboard_tick: Instant::now(),
-            last_poll_tick: Instant::now(),
+            toast_timer: None,
+            clipboard_fallback: false,
             dialog: Dialog::None,
             qr_session: None,
             qr_status: None,
@@ -277,20 +287,71 @@ impl Root {
         })
         .detach();
 
-        // 周期任务：托盘事件、热键、剪贴板预览、收件箱轮询、Toast 过期
+        let tray = self.tray_rx.clone();
         cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(200)).await;
-                let alive = this.update(cx, |this, cx| {
-                    this.on_tick(cx);
-                    cx.notify();
-                });
-                if alive.is_err() {
+            while let Ok(event) = tray.recv().await {
+                if this.update(cx, |this, cx| this.handle_tray(event, cx)).is_err() {
                     break;
                 }
             }
-        })
-        .detach();
+        }).detach();
+
+        let commands = self.cc_cmd_rx.clone();
+        cx.spawn(async move |this, cx| {
+            while let Ok(command) = commands.recv().await {
+                if this.update(cx, |this, cx| {
+                    this.handle_cc_command(command, cx);
+                    this.push_cc(cx);
+                    cx.notify();
+                }).is_err() {
+                    break;
+                }
+            }
+        }).detach();
+
+        let keys = self.hotkey_pressed_rx.clone();
+        cx.spawn(async move |this, cx| {
+            while keys.recv().await.is_ok() {
+                while keys.try_recv().is_ok() {}
+                if this.update(cx, |this, cx| this.toggle_clipboard(cx)).is_err() {
+                    break;
+                }
+            }
+        }).detach();
+
+        // 宿主可能漏发接收请求，保留低频状态核对。
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                let Ok(request) = this.update(cx, |this, cx| {
+                    if this.clipboard_fallback || this.clipboard_preview.kind == "busy" {
+                        this.clipboard_changed(cx);
+                    }
+                    (this.connected && this.pending_transfer.is_none())
+                        .then(|| (this.rt.clone(), this.session.clone(), this.connection_revision))
+                }) else { break };
+                let Some((rt, session, revision)) = request else { continue };
+                let Ok(Ok(status)) = rt.spawn(async move { session.file_transfer_status().await }).await else {
+                    continue;
+                };
+                if this.update(cx, |this, cx| {
+                    if !this.connected || this.connection_revision != revision || this.pending_transfer.is_some() {
+                        return;
+                    }
+                    if let Some(item) = status.transfers.iter().find(|item| {
+                        inbox::is_incoming_waiting(&item.direction, &item.status)
+                    }) {
+                        let _ = this.inbox.adopt(
+                            item.operation_id.as_deref(), item.device_id.as_deref(),
+                            item.file_name.as_deref(), item.file_count.unwrap_or(0), true,
+                        );
+                    }
+                    this.sync_inbox(cx);
+                }).is_err() {
+                    break;
+                }
+            }
+        }).detach();
 
         // 连接会话（tokio 运行时里跑命名管道 / RPC）
         let session = self.session.clone();
@@ -351,7 +412,49 @@ impl Root {
     }
 
     pub fn refresh_clipboard_preview(&mut self) {
-        self.clipboard_preview = clipboard_content::read(4);
+        if self.preview_visible() {
+            self.clipboard_preview = clipboard_content::read(4);
+        } else {
+            self.clipboard_preview = ClipboardContentPreview::default();
+            clipboard_content::clear_cache();
+        }
+    }
+
+    fn preview_visible(&self) -> bool {
+        (self.page == Page::Clipboard && self.show_preview) || self.cc_preview
+    }
+
+    pub fn ordered_transfers(&self) -> impl Iterator<Item = &TransferProgress> {
+        self.transfers.iter().filter(|p| !p.is_finished())
+            .chain(self.transfers.iter().filter(|p| p.is_finished()))
+    }
+
+    fn record_transfer(&mut self, mut next: TransferProgress) {
+        let existing = self.transfers.iter().position(|old| {
+            if let (Some(a), Some(b)) = (&old.operation_id, &next.operation_id) {
+                return !a.is_empty() && a == b;
+            }
+            old.native_task_id.as_ref().is_some_and(|id| !id.is_empty()
+                && Some(id) == next.native_task_id.as_ref()
+                && old.device_id == next.device_id && old.direction == next.direction)
+        });
+        if let Some(index) = existing {
+            if self.transfers[index].is_finished() && !next.is_finished() {
+                return;
+            }
+            let old = self.transfers.remove(index);
+            next.operation_id = next.operation_id.or(old.operation_id);
+            next.native_task_id = next.native_task_id.or(old.native_task_id);
+        }
+        self.transfers.insert(0, next);
+        if self.transfers.len() > 50 {
+            let mut finished = 0;
+            self.transfers.retain(|item| {
+                if !item.is_finished() { return true; }
+                finished += 1;
+                finished <= 50
+            });
+        }
     }
 
     // ------------------------------------------------------------------ 事件
@@ -359,9 +462,10 @@ impl Root {
     pub fn apply_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
         match event {
             SessionEvent::StateChanged => {
+                self.connection_revision += 1;
                 self.account_revision += 1;
                 self.account = None;
-                self.next_account_check = None;
+                self.account_timer = None;
                 self.connected = self.session.is_connected();
                 self.status_text = self.session.status_text();
                 self.last_error = self.session.last_error();
@@ -397,20 +501,7 @@ impl Root {
                 self.apply_devices(devices, cx);
             }
             SessionEvent::TransferProgress(progress) => {
-                if let Some(operation_id) = progress.operation_id.clone() {
-                    if let Some(existing) = self.transfers.iter_mut().find(|item| {
-                        item.operation_id.as_deref() == Some(operation_id.as_str())
-                            || (item.operation_id.is_none()
-                                && item.file_name == progress.file_name
-                                && item.device_id == progress.device_id)
-                    }) {
-                        *existing = progress.clone();
-                    } else {
-                        self.transfers.insert(0, progress.clone());
-                    }
-                } else {
-                    self.transfers.insert(0, progress.clone());
-                }
+                self.record_transfer(progress.clone());
 
                 if inbox::is_completed_status(&progress.status) {
                     if let Some((device_name, file_name, size, direction)) =
@@ -489,7 +580,7 @@ impl Root {
             SessionEvent::AccountChanged(account) => {
                 if self.connected && account.has_login_state {
                     self.account_revision += 1;
-                    self.apply_account(Some(account));
+                    self.apply_account(Some(account), cx);
                 } else if self.connected {
                     self.refresh_account(cx);
                 }
@@ -592,7 +683,7 @@ impl Root {
         self.selected_device().map(|d| d.id.clone())
     }
 
-    fn apply_account(&mut self, account: Option<AccountStatus>) {
+    fn apply_account(&mut self, account: Option<AccountStatus>, cx: &mut Context<Self>) {
         let state = account.as_ref().map(|a| a.logged_in);
         if self.account.as_ref().map(|a| a.logged_in) != state {
             log::info(match state {
@@ -603,26 +694,39 @@ impl Root {
         }
         // 握手完成时账号可能尚未就绪，之后也可能收不到变更通知。
         let seconds = if state == Some(true) { 30 } else { 5 };
-        self.next_account_check = Some(Instant::now() + Duration::from_secs(seconds));
+        self.account_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(seconds)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.connected {
+                    this.refresh_account(cx);
+                }
+            });
+        }));
         self.account = account;
     }
 
     fn refresh_account(&mut self, cx: &mut Context<Self>) {
-        self.next_account_check = None;
+        self.account_timer = None;
         self.account_revision += 1;
         let revision = self.account_revision;
         let session = self.session.clone();
-        Self::run_task(
-            cx,
-            &self.rt,
-            async move { session.account_status().await },
-            move |this, result, _| {
+        let query = self.rt.spawn(async move { session.account_status().await });
+        cx.spawn(async move |this, cx| {
+            let account = query.await.ok().and_then(Result::ok).filter(|a| a.has_login_state);
+            let _ = this.update(cx, |this, cx| {
                 // 旧查询不能覆盖后到的账号通知或新连接的状态。
-                if this.account_revision == revision {
-                    this.apply_account(result.ok().filter(|account| account.has_login_state));
+                if this.account_revision != revision {
+                    return;
                 }
-            },
-        );
+                let changed = this.account.as_ref().map(|a| (a.logged_in, &a.user_id))
+                    != account.as_ref().map(|a| (a.logged_in, &a.user_id));
+                this.apply_account(account, cx);
+                if changed {
+                    this.push_cc(cx);
+                    cx.notify();
+                }
+            });
+        }).detach();
     }
 
     pub fn refresh_devices(&mut self, cx: &mut Context<Self>) {
@@ -716,109 +820,44 @@ impl Root {
         self.logs = log::read_recent_logs(256 * 1024);
     }
 
-    // ------------------------------------------------------------------ 周期任务
-
-    fn on_tick(&mut self, cx: &mut Context<Self>) {
-        // 托盘事件
-        loop {
-            match self.tray_rx.try_recv() {
-                Ok(TrayEvent::LeftClick) => {
-                    self.toggle_control_center(cx);
-                }
-                Ok(TrayEvent::OpenMain) => self.show_main(cx),
-                Ok(TrayEvent::OpenSettings) => {
-                    self.page = Page::Settings;
-                    self.show_main(cx);
-                }
-                Ok(TrayEvent::Exit) => {
-                    cx.quit();
-                }
-                Err(_) => break,
+    fn handle_tray(&mut self, event: TrayEvent, cx: &mut Context<Self>) {
+        match event {
+            TrayEvent::LeftClick => self.toggle_control_center(cx),
+            TrayEvent::OpenMain => self.show_main(cx),
+            TrayEvent::OpenSettings => {
+                self.page = Page::Settings;
+                self.show_main(cx);
+                cx.notify();
             }
+            TrayEvent::ClipboardChanged => self.clipboard_changed(cx),
+            TrayEvent::ClipboardListenerFailed => self.clipboard_fallback = true,
+            TrayEvent::Exit => cx.quit(),
         }
+    }
 
-        // 控制中心命令
-        loop {
-            match self.cc_cmd_rx.try_recv() {
-                Ok(command) => self.handle_cc_command(command, cx),
-                Err(_) => break,
-            }
+    fn clipboard_changed(&mut self, cx: &mut Context<Self>) {
+        if !self.preview_visible() {
+            return;
         }
+        let preview = clipboard_content::read(4);
+        if preview == self.clipboard_preview {
+            return;
+        }
+        self.clipboard_preview = preview;
+        if self.cc_preview {
+            self.push_cc(cx);
+        }
+        if self.show_preview {
+            cx.notify();
+        }
+    }
 
-        // 剪贴板全局热键
-        let mut pressed = false;
-        loop {
-            match self.hotkey_pressed_rx.try_recv() {
-                Ok(()) => pressed = true,
-                Err(_) => break,
-            }
-        }
-        if pressed {
-            let svc = self.clipboard_sync.clone();
-            Self::run_task(
-                cx,
-                &self.rt,
-                async move {
-                    svc.toggle().await;
-                    svc.snapshot()
-                },
-                |this, snapshot, _cx| {
-                    this.clipboard_snapshot = snapshot;
-                    this.toast(this.clipboard_snapshot.status_text.clone(), false);
-                    this.refresh_clipboard_preview();
-                },
-            );
-        }
-
-        // Toast 过期
-        if let Some(until) = self.toast_until {
-            if Instant::now() >= until {
-                self.toast = None;
-                self.toast_until = None;
-            }
-        }
-
-        // 剪贴板预览（约 2 秒一次）
-        if self.last_clipboard_tick.elapsed() >= Duration::from_secs(2) {
-            self.last_clipboard_tick = Instant::now();
-            self.refresh_clipboard_preview();
-            if self.cc_window.is_some() {
-                self.push_cc(cx);
-            }
-        }
-
-        if self.connected && self.next_account_check.is_some_and(|due| Instant::now() >= due) {
-            self.refresh_account(cx);
-        }
-
-        // 收件箱轮询（约 5 秒一次）
-        if self.last_poll_tick.elapsed() >= Duration::from_secs(5) {
-            self.last_poll_tick = Instant::now();
-            if self.connected && self.pending_transfer.is_none() {
-                let session = self.session.clone();
-                let inbox = self.inbox.clone();
-                let rt = self.rt.clone();
-                rt.spawn(async move {
-                    if let Ok(status) = session.file_transfer_status().await {
-                        if let Some(item) = status.transfers.iter().find(|item| {
-                            inbox::is_incoming_waiting(&item.direction, &item.status)
-                        }) {
-                            let _ = inbox.adopt(
-                                item.operation_id.as_deref(),
-                                item.device_id.as_deref(),
-                                item.file_name.as_deref(),
-                                item.file_count.unwrap_or(0),
-                                true,
-                            );
-                        }
-                    }
-                });
-            }
-        }
-
+    fn sync_inbox(&mut self, cx: &mut Context<Self>) {
+        let mut dirty = false;
         // 收件箱状态同步到界面
         if self.pending_transfer.is_none() {
             if let Some(pending) = self.inbox.pending() {
+                dirty = true;
                 self.pending_transfer = Some(pending);
                 self.inbox_text = self.inbox.incoming_text();
                 if self.dialog == Dialog::None {
@@ -826,7 +865,15 @@ impl Root {
                 }
             }
         }
-        self.inbox_status = self.inbox.status_message();
+        let status = self.inbox.status_message();
+        if status != self.inbox_status {
+            self.inbox_status = status;
+            dirty = true;
+        }
+        if dirty {
+            self.push_cc(cx);
+            cx.notify();
+        }
     }
 
     // ------------------------------------------------------------------ 窗口 / 控制中心
@@ -848,10 +895,11 @@ impl Root {
             }
         }
         if closed {
+            self.release_cc();
             return;
         }
 
-        self.push_cc(cx);
+        self.write_cc(cx);
         let shared = self.cc_shared.clone();
         let cmd_tx = self.cc_cmd_tx.clone();
         let bounds = cx
@@ -896,6 +944,7 @@ impl Root {
                 let any: AnyWindowHandle = handle.into();
                 let _ = this.update(cx, |this, _cx| {
                     this.cc_window = Some(any);
+                    this.push_cc(_cx);
                 });
             }
         })
@@ -917,6 +966,10 @@ impl Root {
                 self.show_main(cx);
             }
             CcCommand::CloseControlCenter => self.close_control_center(cx),
+            CcCommand::Preview(visible) => {
+                self.cc_preview = visible && self.cc_window.is_some();
+                self.refresh_clipboard_preview();
+            }
             CcCommand::ToggleClipboard => self.toggle_clipboard(cx),
             CcCommand::RefreshClipboard => self.refresh_clipboard(cx),
             CcCommand::SetClipboardShortcut(value) => self.set_clipboard_shortcut(&value, cx),
@@ -978,6 +1031,7 @@ impl Root {
     }
 
     fn close_control_center(&mut self, cx: &mut Context<Self>) {
+        self.release_cc();
         if let Some(handle) = self.cc_window.take() {
             let _ = handle.update(cx, |_, window, _| window.remove_window());
         }
@@ -985,6 +1039,18 @@ impl Root {
 
     /// 把当前状态写入控制中心共享快照并通知其重绘。
     pub fn push_cc(&mut self, cx: &mut Context<Self>) {
+        if self.cc_window.is_some() {
+            self.write_cc(cx);
+        }
+    }
+
+    fn release_cc(&mut self) {
+        self.cc_preview = false;
+        self.cc_shared = Arc::new(CcShared::new(&self.theme));
+        self.refresh_clipboard_preview();
+    }
+
+    fn write_cc(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected_device().cloned();
         let shared_desktop_active = matches!(
             self.shared_desktop.status.as_str(),
@@ -997,7 +1063,7 @@ impl Root {
         let hotkey_status = self.hotkey_status.clone();
         let shared_desktop_message = self.screen_message.clone();
         let recent_apps = self.recent_apps.clone();
-        let transfers = self.transfers.clone();
+        let transfers = self.ordered_transfers().take(8).cloned().collect();
         let pending_transfer = self.pending_transfer.clone();
         let inbox_text = self.inbox_text.clone();
         let inbox_status = self.inbox_status.clone();
@@ -1008,7 +1074,11 @@ impl Root {
         let firewall = self.firewall.clone();
         let env_message = self.env_message.clone();
         let env_busy = self.env_busy;
-        let clipboard_preview = self.clipboard_preview.clone();
+        let clipboard_preview = if self.cc_preview {
+            self.clipboard_preview.clone()
+        } else {
+            ClipboardContentPreview::default()
+        };
         self.cc_shared.update(|shared| {
             shared.theme = self.theme.clone();
             shared.connected = self.connected;
@@ -1029,6 +1099,7 @@ impl Root {
             shared.account_name = account_name;
             shared.account_logged_in = account_logged_in;
             shared.device_count = self.devices.len();
+            shared.transfer_count = self.transfers.len();
             shared.transfers = transfers;
             shared.pending_transfer = pending_transfer;
             shared.inbox_text = inbox_text;
@@ -1209,6 +1280,10 @@ impl Root {
     }
 
     pub fn respond_transfer(&mut self, accept: bool, cx: &mut Context<Self>) {
+        if self.responding || self.pending_transfer.is_none() {
+            return;
+        }
+        self.responding = true;
         let session = self.session.clone();
         let inbox = self.inbox.clone();
         Self::run_task(
@@ -1219,6 +1294,7 @@ impl Root {
                 (accept, ok, inbox.status_message(), inbox.pending())
             },
             |this, (_accept, ok, message, pending), cx| {
+                this.responding = false;
                 this.inbox_status = message.clone();
                 if ok {
                     this.pending_transfer = None;
@@ -1272,10 +1348,11 @@ impl Root {
             async move { session.file_transfer_status().await },
             |this, result, _cx| match result {
                 Ok(status) => {
-                    let list = status.transfers;
-                    for item in list {
-                        let mut progress = TransferProgress {
-                            operation_id: item.operation_id.clone(),
+                    // 无编号行只来自状态快照，整批替换以保留同名并发任务。
+                    this.transfers.retain(|p| p.operation_id.is_some() || p.native_task_id.is_some());
+                    for item in status.transfers.into_iter().rev() {
+                        let progress = TransferProgress {
+                            operation_id: item.operation_id.filter(|id| !id.trim().is_empty()),
                             native_task_id: None,
                             device_id: item.device_id.clone(),
                             direction: item.direction.clone(),
@@ -1289,21 +1366,7 @@ impl Root {
                             error: item.message.clone(),
                             message: item.message.clone(),
                         };
-                        if progress.operation_id.is_none() {
-                            progress.operation_id = Some(format!(
-                                "{}:{}",
-                                progress.file_name.clone().unwrap_or_default(),
-                                progress.device_id.clone().unwrap_or_default()
-                            ));
-                        }
-                        if let Some(existing) = this.transfers.iter_mut().find(|existing| {
-                            existing.operation_id == progress.operation_id
-                                && existing.operation_id.is_some()
-                        }) {
-                            *existing = progress;
-                        } else {
-                            this.transfers.insert(0, progress);
-                        }
+                        this.record_transfer(progress);
                     }
                 }
                 Err(error) => this.transfer_message = format!("读取传输状态失败：{}", error.message),
@@ -1385,6 +1448,10 @@ impl Root {
             self.toast("没有可接收文件的设备", true);
             return;
         };
+        if !self.connected || !device.online {
+            self.toast("目标设备已离线，请重新选择", true);
+            return;
+        }
         if !device.capabilities.file_transfer {
             self.toast("当前设备不支持小米互传", true);
             return;
@@ -1987,6 +2054,8 @@ impl Root {
 
     pub fn on_close_request(&mut self, cx: &mut Context<Self>) {
         if self.settings.minimize_to_tray {
+            self.show_preview = false;
+            self.refresh_clipboard_preview();
             platform::hide_main_window();
         } else {
             cx.quit();
@@ -1997,6 +2066,10 @@ impl Root {
 impl Render for Root {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme.clone();
+        if self.page != Page::Clipboard && self.show_preview {
+            self.show_preview = false;
+            self.refresh_clipboard_preview();
+        }
         let dark = t.dark;
 
         let titlebar = div()
@@ -2035,7 +2108,7 @@ impl Render for Root {
                                     .justify_center()
                                     .text_color(widgets::white())
                                     .text_size(px(12.))
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .child("米"),
                             )
                             .child(
@@ -2087,6 +2160,8 @@ impl Render for Root {
                             ),
                     )
                     .child(titlebar_button("titlebar-min", "─", &t, cx, |this, _, window, _cx| {
+                        this.show_preview = false;
+                        this.refresh_clipboard_preview();
                         if this.settings.minimize_to_tray_on_minimize {
                             platform::hide_main_window();
                         } else {
@@ -2169,6 +2244,17 @@ impl Render for Root {
             );
 
         // 底部 Toast
+        if let Some(until) = self.toast_until.take() {
+            self.toast_timer = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(until.saturating_duration_since(Instant::now())).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.toast_until.is_none() {
+                        this.toast = None;
+                        cx.notify();
+                    }
+                });
+            }));
+        }
         if let Some((text, is_error)) = self.toast.clone() {
             let bg = if is_error { t.error } else { rgb(0x1D2129) };
             root = root.child(

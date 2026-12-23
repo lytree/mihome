@@ -90,7 +90,6 @@ fn main() {
             let fonts: Vec<Cow<'static, [u8]>> = vec![
                 Cow::Borrowed(ui::assets::FONT_REGULAR),
                 Cow::Borrowed(ui::assets::FONT_MEDIUM),
-                Cow::Borrowed(ui::assets::FONT_DEMIBOLD),
             ];
             if let Err(error) = cx.text_system().add_fonts(fonts) {
                 log::warn(format!("加载 MiSans 字体失败：{error}"));

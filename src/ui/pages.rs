@@ -1,6 +1,5 @@
 //! 主窗口各页面视图：概览 / 互传 / 妙享桌面 / 剪贴板 / 运行环境 / 通知 / 日志 / 设置。
 
-use crate::backend::models::*;
 use crate::backend::util::{compute_percent, format_size};
 use crate::ui::root::{Dialog, Page, Root};
 use crate::ui::theme::argb;
@@ -104,9 +103,19 @@ impl Root {
             .flex_col()
             .p(px(24.))
             .gap(px(16.))
-            .child(self.page_header("设备互联", ""))
+            .child(div().flex().items_center().justify_between()
+                .child(title_text("设备互联", &t, 22.))
+                .when(self.connected && has_devices, |row| row
+                    .child(div().flex().gap(px(12.))
+                        .child(text_button("ov-refresh", "刷新设备", &t)
+                            .on_click(cx.listener(|this, _, _, cx| this.refresh_devices(cx))))
+                        .child(secondary_button("ov-add", "扫码添加设备", &t)
+                            .on_click(cx.listener(|this, _, _, cx| this.add_device_qr(cx)))))))
             .when(!self.connected, |el| el.child(self.connection_banner(cx)));
 
+        if !self.connected {
+            return content.into_any_element();
+        }
         if !has_devices {
             let empty = card_padded(&t)
                 .items_center()
@@ -116,10 +125,10 @@ impl Root {
                     div()
                         .text_size(px(14.))
                         .text_color(t.text_primary)
-                        .child(if self.connected {
-                            "尚未添加可互联的设备"
-                        } else {
-                            "等待连接互联服务…"
+                        .child(match self.account.as_ref() {
+                            None => "正在确认小米账号状态…",
+                            Some(account) if !account.logged_in => "请先在小米互联服务中登录账号",
+                            Some(_) => "尚未添加可互联的设备",
                         }),
                 )
                 .child(
@@ -133,17 +142,9 @@ impl Root {
             return content.into_any_element();
         }
 
-        // 左：当前设备卡；右：三张快捷卡
-        let mut left = card_padded(&t).w(px(360.)).flex_none().gap(px(12.));
+        let mut left = card_padded(&t).gap(px(10.));
         if let Some(device) = selected.clone() {
             let name = device.display_name();
-            let is_pad = device.device_type.to_lowercase().contains("pad")
-                || device.model_name.to_lowercase().contains("pad");
-            let image_path = if is_pad {
-                "device/device_connect_pad.png"
-            } else {
-                "device/device_connect_iphone.png"
-            };
             let online = device.online;
             let switch_id = device.id.clone();
             let ring_id = device.id.clone();
@@ -153,12 +154,12 @@ impl Root {
                 .map(|lvl| format!("{}{}%", lvl, if device.charging { " · 充电中" } else { "" }))
                 .unwrap_or_else(|| "电量未知".into());
             let menu_open = self.device_switcher_open;
-            left = left
+            let mut row = div().flex().items_center().gap(px(16.)).flex_wrap()
                 .child(
                     div()
                         .flex()
                         .flex_row()
-                        .items_center()
+                        .gap(px(10.))
                         .justify_between()
                         .child(
                             div()
@@ -192,20 +193,13 @@ impl Root {
                             if online { argb(0x1A05C575) } else { t.icon_bg },
                         )),
                 );
-            let mut preview = div()
-                .relative()
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(180.))
-                .child(img(ImageSource::from(image_path)).w(px(180.)).h(px(180.)));
+            let mut preview = div().relative().w(px(0.)).h(px(0.));
             if menu_open {
                 let mut menu = div()
                     .id("ov-device-menu")
                     .absolute()
-                    .top(px(0.))
                     .left(px(0.))
-                    .w_full()
+                    .w(px(320.))
                     .max_h(px(180.))
                     .overflow_y_scroll()
                     .occlude()
@@ -222,7 +216,7 @@ impl Root {
                     .border_1()
                     .border_color(t.card_border)
                     .shadow_md();
-                for (index, device) in self.devices.clone().iter().enumerate() {
+                for (index, device) in self.devices.iter().enumerate() {
                     let device_id = device.id.clone();
                     let selected_flag = device.selected;
                     menu = menu.child(
@@ -262,27 +256,11 @@ impl Root {
                             }),
                     );
                 }
-                preview = preview.child(menu);
+                preview = preview.child(deferred(menu));
             }
-            left = left
-                .child(preview)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_between()
-                        .text_size(px(12.))
-                        .text_color(t.text_secondary)
-                        .child(format!("{} {}", device.model_name, device.model_code))
-                        .child(battery),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(t.text_tertiary)
-                        .child(device.capabilities_text()),
-                )
-                .child(divider(&t))
+            row = row
+                .child(subtitle_text(battery, &t))
+                .child(div().flex_1())
                 .child(
                     div()
                         .flex()
@@ -319,6 +297,7 @@ impl Root {
                         ),
                 );
 
+            left = left.child(row).child(preview);
             if self.device_detail {
                 left = left.child(divider(&t)).child(
                     div()
@@ -327,6 +306,7 @@ impl Root {
                         .gap(px(6.))
                         .text_size(px(12.))
                         .text_color(t.text_secondary)
+                        .child(device.capabilities_text())
                         .child(format!("设备 ID：{}", device.id))
                         .child(format!("型号：{}", device.model_name))
                         .child(format!("市场名：{}", device.market_name))
@@ -344,105 +324,13 @@ impl Root {
             }
         }
 
-        // 其它设备列表
-        let other_devices: Vec<Device> = self
-            .devices
-            .iter()
-            .filter(|d| selected.as_ref().map(|s| s.id != d.id).unwrap_or(true))
-            .cloned()
-            .collect();
-        if !other_devices.is_empty() {
-            let mut list = card_padded(&t).gap(px(4.)).child(title_text("我的设备", &t, 14.));
-            for (index, device) in other_devices.iter().enumerate() {
-                let id = device.id.clone();
-                list = list.child(
-                    div()
-                        .id(("ov-device", index))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .h(px(48.))
-                        .px(px(8.))
-                        .rounded(px(8.))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(t.nav_item_hover))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.device_detail = {
-                                let _ = &this.device_detail;
-                                this.device_detail
-                            };
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .text_color(t.text_primary)
-                                        .child(device.display_name()),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(t.text_secondary)
-                                        .child(format!(
-                                            "{} · {}",
-                                            if device.online { "在线" } else { "离线" },
-                                            device.capabilities_text()
-                                        )),
-                                ),
-                        )
-                        .child(
-                            text_button(("ov-pick", index), "设为常用", &t).on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.switch_device(id.clone(), cx);
-                                },
-                            )),
-                        ),
-                );
-            }
-            left = left.child(list);
-        }
-
-        // 右列卡片
-        let right_col = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w(px(0.))
-            .gap(px(16.))
-            .child(self.overview_transfer_card(cx))
-            .child(self.overview_screen_card(cx))
-            .child(self.overview_clipboard_card(cx));
-
-        content = content.child(
-            div()
-                .flex()
-                .flex_row()
-                .gap(px(16.))
-                .items_start()
-                .child(left)
-                .child(right_col),
-        );
-
-        // 底部：添加设备
-        content = content.child(
-            div()
-                .flex()
-                .flex_row()
-                .gap(px(8.))
-                .child(
-                    secondary_button(("ov-add", 0usize), "扫码添加设备", &t)
-                        .on_click(cx.listener(|this, _, _, cx| this.add_device_qr(cx))),
-                )
-                .child(
-                    secondary_button(("ov-refresh", 0usize), "刷新设备列表", &t)
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh_devices(cx))),
-                ),
-        );
+        content = content.child(left)
+            .child(div().flex().flex_wrap().gap(px(16.))
+                .child(div().flex_1().min_w(px(320.)).child(self.overview_transfer_card(cx)))
+                .child(div().w(px(364.)).max_w_full().flex().flex_col().gap(px(16.))
+                    .child(self.overview_screen_card(cx))
+                    .child(self.overview_clipboard_card(cx))))
+            .child(self.transfer_tasks(true, cx));
 
         content.into_any_element()
     }
@@ -454,19 +342,13 @@ impl Root {
             .as_ref()
             .map(|d| d.online && d.capabilities.file_transfer)
             .unwrap_or(false);
-        let active_transfer = self
-            .transfers
-            .iter()
-            .find(|p| !matches!(p.status.as_str(), "completed" | "done" | "success" | "failed" | "cancelled" | "canceled"))
-            .cloned();
-
-        let mut body = div()
+        let body = div()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
             .gap(px(8.))
-            .h(px(120.))
+            .h(px(172.))
             .rounded(px(12.))
             .border_1()
             .border_dashed()
@@ -490,41 +372,6 @@ impl Root {
                         None => "没有目标设备".into(),
                     }),
             );
-
-        if let Some(progress) = active_transfer {
-            let pct = compute_percent(progress.progress, progress.current_size, progress.total_size);
-            let name = progress
-                .file_name
-                .clone()
-                .unwrap_or_else(|| "传输任务".into());
-            body = body.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .w_full()
-                    .px(px(16.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_between()
-                            .text_size(px(11.))
-                            .text_color(t.text_secondary)
-                            .child(name)
-                            .child(format_size(progress.current_size, progress.total_size)),
-                    )
-                    .child(
-                        div().w_full().h(px(6.)).rounded(px(3.)).bg(t.progress_track).child(
-                            div()
-                                .w(relative(pct as f32))
-                                .h(px(6.))
-                                .rounded(px(3.))
-                                .bg(t.accent),
-                        ),
-                    ),
-            );
-        }
 
         let drop_zone = div()
             .id("overview-drop-zone")
@@ -900,155 +747,7 @@ impl Root {
         }
 
 
-        // 传输任务
-        let mut tasks_card = card_padded(&t).gap(px(8.)).child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(title_text("传输任务", &t, 15.))
-                .child(
-                    text_button(("tr-refresh-status", 0usize), "刷新状态", &t)
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh_transfer_status(cx))),
-                ),
-        );
-        if self.inbox_status_visible() {
-            tasks_card = tasks_card.child(
-                div()
-                    .rounded(px(10.))
-                    .bg(t.status_tip_bg)
-                    .border_1()
-                    .border_color(t.status_tip_border)
-                    .p(px(10.))
-                    .text_size(px(12.))
-                    .text_color(t.text_primary)
-                    .child(self.inbox_status.clone()),
-            );
-        }
-        if self.transfers.is_empty() {
-            tasks_card = tasks_card.child(subtitle_text("暂无传输任务", &t));
-        } else {
-            let list = self.transfers.clone();
-            for (index, progress) in list.iter().enumerate() {
-                let pct = compute_percent(progress.progress, progress.current_size, progress.total_size);
-                let op_id = progress.operation_id.clone();
-                let status_text = transfer_status_text(&progress.status);
-                let name = progress
-                    .file_name
-                    .clone()
-                    .unwrap_or_else(|| "文件".to_string());
-                let device_name = progress
-                    .device_id
-                    .as_deref()
-                    .and_then(|id| {
-                        self.devices
-                            .iter()
-                            .find(|d| d.id.eq_ignore_ascii_case(id))
-                            .map(|d| d.display_name())
-                    })
-                    .unwrap_or_else(|| "未知设备".into());
-                let direction = if progress.direction.eq_ignore_ascii_case("receive") {
-                    "接收"
-                } else {
-                    "发送"
-                };
-                let active = !matches!(
-                    progress.status.as_str(),
-                    "completed" | "done" | "success" | "failed" | "cancelled" | "canceled"
-                );
-                tasks_card = tasks_card.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(12.))
-                        .h(px(68.))
-                        .px(px(8.))
-                        .rounded(px(10.))
-                        .hover(|style| style.bg(t.nav_item_hover))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .gap(px(4.))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .justify_between()
-                                        .child(
-                                            div()
-                                                .text_size(px(13.))
-                                                .text_color(t.text_primary)
-                                                .child(format!("{direction} · {name}")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(11.))
-                                                .text_color(t.text_secondary)
-                                                .child(format!("{device_name} · {status_text}")),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap(px(8.))
-                                        .child(
-                                            div().flex_1().h(px(6.)).rounded(px(3.)).bg(t.progress_track).child(
-                                                div()
-                                                    .w(relative(pct as f32))
-                                                    .h(px(6.))
-                                                    .rounded(px(3.))
-                                                    .bg(t.accent),
-                                            ),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(11.))
-                                                .text_color(t.text_secondary)
-                                                .child(format_size(progress.current_size, progress.total_size)),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(4.))
-                                .when(active, |el| {
-                                    el.child(
-                                        div()
-                                            .id(("tr-cancel", index))
-                                            .size(px(24.))
-                                            .rounded(px(12.))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .cursor_pointer()
-                                            .text_size(px(12.))
-                                            .text_color(t.text_secondary)
-                                            .hover(|style| style.bg(t.icon_bg))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                if let Some(op) = op_id.clone() {
-                                                    this.cancel_transfer(Some(op), cx);
-                                                } else {
-                                                    this.cancel_transfer(None, cx);
-                                                }
-                                            }))
-                                            .child("✕"),
-                                    )
-                                }),
-                        ),
-                );
-            }
-        }
-        content = content.child(tasks_card);
+        content = content.child(self.transfer_tasks(false, cx));
 
         content = content.child(
             div().flex().gap(px(12.))
@@ -1070,6 +769,201 @@ impl Root {
             content = content.child(settings_card);
         }
         content.into_any_element()
+    }
+
+    fn transfer_tasks(&self, compact: bool, cx: &mut Context<Self>) -> Div {
+        let t = self.theme.clone();
+        let finished = self.transfers.iter().filter(|p| p.is_finished()).count();
+        let mut tasks_card = card_padded(&t).gap(px(8.)).child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(title_text("传输任务", &t, 15.))
+                .when(compact && self.pending_transfer.is_some(), |row| row.child(
+                    text_button("pending", "查看待确认请求", &t).on_click(cx.listener(|this, _, _, cx| {
+                        this.page = Page::Transfers;
+                        cx.notify();
+                    }))))
+                .when(!compact && finished > 2, |row| row.child(
+                    text_button("tr-history", if self.history_expanded { "收起历史" } else { "展开全部历史" }, &t)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.history_expanded = !this.history_expanded;
+                            cx.notify();
+                        }))))
+                .when(finished > 0, |row| row.child(
+                    text_button("clear-finished", "清理已结束", &t).on_click(cx.listener(|this, _, _, cx| {
+                        this.transfers.retain(|item| !item.is_finished());
+                        this.push_cc(cx);
+                        cx.notify();
+                    }))))
+                .child(
+                    text_button(("tr-refresh-status", 0usize), "刷新状态", &t)
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh_transfer_status(cx))),
+                ),
+        );
+        if self.inbox_status_visible() {
+            tasks_card = tasks_card.child(
+                div()
+                    .rounded(px(10.))
+                    .bg(t.status_tip_bg)
+                    .border_1()
+                    .border_color(t.status_tip_border)
+                    .p(px(10.))
+                    .text_size(px(12.))
+                    .text_color(t.text_primary)
+                    .child(self.inbox_status.clone()),
+            );
+        }
+        if self.transfers.is_empty() {
+            tasks_card = tasks_card.child(subtitle_text("暂无传输任务", &t));
+        } else {
+            let limit = if compact {
+                2
+            } else if self.history_expanded {
+                self.transfers.len()
+            } else {
+                self.transfers.len() - finished + 2
+            };
+            let count = limit.min(self.transfers.len());
+            if compact || count <= 4 {
+                for (index, progress) in self.ordered_transfers().take(count).enumerate() {
+                    tasks_card = tasks_card.child(self.transfer_row(index, progress, cx));
+                }
+            } else {
+                tasks_card = tasks_card.child(uniform_list(
+                    "transfer-rows",
+                    count,
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        this.ordered_transfers().enumerate()
+                            .skip(range.start).take(range.len())
+                            .map(|(index, progress)| this.transfer_row(index, progress, cx))
+                            .collect::<Vec<_>>()
+                    }),
+                ).w_full().h(px(340.)));
+            }
+        }
+        tasks_card
+    }
+
+    fn transfer_row(&self, index: usize, progress: &crate::backend::models::TransferProgress, cx: &mut Context<Self>) -> Div {
+        let t = &self.theme;
+        let pct = compute_percent(progress.progress, progress.current_size, progress.total_size);
+        let op_id = progress.operation_id.clone();
+        let status_text = transfer_status_text(&progress.status);
+        let name = progress
+            .file_name
+            .clone()
+            .unwrap_or_else(|| "文件".to_string());
+        let device_name = progress
+            .device_id
+            .as_deref()
+            .and_then(|id| {
+                self.devices
+                    .iter()
+                    .find(|d| d.id.eq_ignore_ascii_case(id))
+                    .map(|d| d.display_name())
+            })
+            .unwrap_or_else(|| "未知设备".into());
+        let direction = if progress.direction.eq_ignore_ascii_case("receive") {
+            "接收"
+        } else {
+            "发送"
+        };
+        let active = !progress.is_finished() && op_id.is_some();
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(12.))
+            .h(px(68.))
+            .px(px(8.))
+            .rounded(px(10.))
+            .hover(|style| style.bg(t.nav_item_hover))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(t.text_primary)
+                                    .child(format!("{direction} · {name}")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(t.text_secondary)
+                                    .child(format!("{device_name} · {status_text}")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div().flex_1().h(px(6.)).rounded(px(3.)).bg(t.progress_track).child(
+                                    div()
+                                        .w(relative(pct as f32))
+                                        .h(px(6.))
+                                        .rounded(px(3.))
+                                        .bg(t.accent),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(t.text_secondary)
+                                    .child(format_size(progress.current_size, progress.total_size)),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.))
+                    .when(progress.direction.eq_ignore_ascii_case("receive")
+                        && crate::backend::inbox::is_completed_status(&progress.status), |row| {
+                        row.child(text_button(("tr-folder", index), "打开保存目录", t)
+                            .on_click(cx.listener(|this, _, _, _| this.open_save_folder())))
+                    })
+                    .when(active, |el| {
+                        el.child(
+                            div()
+                                .id(("tr-cancel", index))
+                                .size(px(24.))
+                                .rounded(px(12.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .text_size(px(12.))
+                                .text_color(t.text_secondary)
+                                .hover(|style| style.bg(t.icon_bg))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(op) = op_id.clone() {
+                                        this.cancel_transfer(Some(op), cx);
+                                    } else {
+                                        this.cancel_transfer(None, cx);
+                                    }
+                                }))
+                                .child("✕"),
+                        )
+                    }),
+            )
     }
 
     fn inbox_status_visible(&self) -> bool {
@@ -1441,9 +1335,7 @@ impl Root {
                         .child(text_button("preview-toggle", if self.show_preview { "隐藏内容" } else { "显示内容" }, &t)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_preview = !this.show_preview;
-                                if this.show_preview {
-                                    this.refresh_clipboard_preview();
-                                }
+                                this.refresh_clipboard_preview();
                                 cx.notify();
                             }))),
                 )
@@ -1968,7 +1860,7 @@ impl Root {
 
     fn page_notifications(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme.clone();
-        let entries = self.notification_entries.clone();
+        let entries = &self.notification_entries;
         let unread = entries.iter().filter(|e| !e.is_read).count();
 
         let mut content = div()
@@ -2017,90 +1909,99 @@ impl Root {
                     .child(subtitle_text("暂无通知", &t)),
             );
         } else {
-            let mut list = card_padded(&t).gap(px(4.)).p(px(8.));
-            for (index, entry) in entries.iter().enumerate() {
-                let id = entry.id.clone();
-                let is_read = entry.is_read;
-                let glyph = entry.glyph().to_string();
-                let category_text = entry.category_text().to_string();
-                list = list.child(
-                    div()
-                        .id(("notif-item", index))
-                        .flex()
-                        .flex_row()
-                        .items_start()
-                        .gap(px(12.))
-                        .px(px(12.))
-                        .py(px(10.))
-                        .rounded(px(10.))
-                        .cursor_pointer()
-                        .when(!is_read, |el| el.bg(t.accent_soft))
-                        .hover(|style| style.bg(t.nav_item_hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.notifications.mark_read(&id);
-                            this.refresh_notifications_list();
-                            this.push_cc(cx);
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .size(px(34.))
-                                .rounded(px(17.))
-                                .bg(t.icon_bg)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(px(16.))
-                                .text_color(t.accent)
-                                .font_family("Segoe Fluent Icons")
-                                .child(glyph),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .gap(px(2.))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .justify_between()
-                                        .child(
-                                            div()
-                                                .text_size(px(13.))
-                                                .text_color(t.text_primary)
-                                                .child(entry.title.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(11.))
-                                                .text_color(t.text_tertiary)
-                                                .child(format!("{category_text} · {}", entry.time_text())),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(t.text_secondary)
-                                        .child(entry.body.clone()),
-                                ),
-                        )
-                        .when(!is_read, |el| {
-                            el.child(
-                                div()
-                                    .mt(px(8.))
-                                    .size(px(8.))
-                                    .rounded(px(4.))
-                                    .bg(t.badge_bg),
-                            )
-                        }),
-                );
+            if self.notification_list.item_count() != entries.len() {
+                self.notification_list.reset(entries.len());
             }
-            content = content.child(list);
+            let rows = list(self.notification_list.clone(), cx.processor(|this, index, _, cx| {
+                this.notification_row(index, cx)
+            })).w_full().h(px(520.));
+            content = content.child(card_padded(&t).p(px(8.)).child(rows));
         }
         content.into_any_element()
+    }
+
+    fn notification_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let t = &self.theme;
+        let Some(entry) = self.notification_entries.get(index) else {
+            return div().into_any_element();
+        };
+        let id = entry.id.clone();
+        let is_read = entry.is_read;
+        let glyph = entry.glyph().to_string();
+        let category_text = entry.category_text().to_string();
+        div()
+            .id(("notif-item", index))
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap(px(12.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded(px(10.))
+            .cursor_pointer()
+            .when(!is_read, |el| el.bg(t.accent_soft))
+            .hover(|style| style.bg(t.nav_item_hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.notifications.mark_read(&id);
+                this.refresh_notifications_list();
+                this.push_cc(cx);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .size(px(34.))
+                    .rounded(px(17.))
+                    .bg(t.icon_bg)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(16.))
+                    .text_color(t.accent)
+                    .font_family("Segoe Fluent Icons")
+                    .child(glyph),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(t.text_primary)
+                                    .child(entry.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(t.text_tertiary)
+                                    .child(format!("{category_text} · {}", entry.time_text())),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(t.text_secondary)
+                            .child(entry.body.clone()),
+                    ),
+            )
+            .when(!is_read, |el| {
+                el.child(
+                    div()
+                        .mt(px(8.))
+                        .size(px(8.))
+                        .rounded(px(4.))
+                        .bg(t.badge_bg),
+                )
+            })
+            .into_any_element()
     }
 
     // ================================================================== 日志

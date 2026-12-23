@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 /// 控制中心发回主窗口的命令。
 #[derive(Debug, Clone)]
 pub enum CcCommand {
+    Preview(bool),
     OpenMain,
     OpenPage(Page),
     CloseControlCenter,
@@ -96,6 +97,7 @@ pub struct CcSharedData {
     pub account_logged_in: bool,
     pub device_count: usize,
     pub transfers: Vec<TransferProgress>,
+    pub transfer_count: usize,
     pub pending_transfer: Option<PendingTransfer>,
     pub inbox_text: String,
     pub inbox_status: String,
@@ -131,6 +133,7 @@ impl CcSharedData {
             account_logged_in: false,
             device_count: 0,
             transfers: Vec::new(),
+            transfer_count: 0,
             pending_transfer: None,
             inbox_text: String::new(),
             inbox_status: String::new(),
@@ -147,24 +150,24 @@ impl CcSharedData {
 
 /// 主窗口与控制中心共享的可变快照（内部加锁）。
 pub struct CcShared {
-    inner: Mutex<CcSharedData>,
+    inner: Mutex<Arc<CcSharedData>>,
 }
 
 impl CcShared {
     pub fn new(theme: &Theme) -> Self {
         Self {
-            inner: Mutex::new(CcSharedData::new(theme)),
+            inner: Mutex::new(Arc::new(CcSharedData::new(theme))),
         }
     }
 
     pub fn update(&self, f: impl FnOnce(&mut CcSharedData)) {
         match self.inner.lock() {
-            Ok(mut guard) => f(&mut guard),
-            Err(poisoned) => f(&mut poisoned.into_inner()),
+            Ok(mut guard) => f(Arc::make_mut(&mut guard)),
+            Err(poisoned) => f(Arc::make_mut(&mut poisoned.into_inner())),
         }
     }
 
-    pub fn snapshot(&self) -> CcSharedData {
+    pub fn snapshot(&self) -> Arc<CcSharedData> {
         match self.inner.lock() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
@@ -199,7 +202,10 @@ impl ControlCenter {
 
     fn go(&mut self, page: CcPage, cx: &mut Context<Self>) {
         self.page = page;
-        self.show_preview = false;
+        if self.show_preview {
+            self.send(CcCommand::Preview(false));
+            self.show_preview = false;
+        }
         cx.notify();
     }
 }
@@ -698,7 +704,7 @@ impl ControlCenter {
         target: CcPage,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let t = self.shared.snapshot().theme;
+        let t = self.shared.snapshot().theme.clone();
         let hover_bg = t.cc_hover;
         let circle_fill = t.cc_circle_dark_fill;
         let circle_border = t.cc_border;
@@ -755,7 +761,7 @@ impl ControlCenter {
         command: CcCommand,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let t = self.shared.snapshot().theme;
+        let t = self.shared.snapshot().theme.clone();
         let fg = t.cc_secondary;
         let hover_bg = t.cc_hover;
         div()
@@ -1207,6 +1213,12 @@ impl ControlCenter {
             }
         }
 
+        if s.transfer_count > s.transfers.len() {
+            col = col.child(self.small_link("cc-all-transfers", "到主窗口查看全部任务", t, cx, |this| {
+                this.send(CcCommand::OpenPage(Page::Transfers));
+            }));
+        }
+
         if !s.save_folder.trim().is_empty() {
             col = col.child(
                 div()
@@ -1279,7 +1291,7 @@ impl ControlCenter {
                             .text_color(t.cc_primary)
                             .child(format!("{direction} · {name}")),
                     )
-                    .when(active, |el| {
+                    .when(active && op_id.is_some(), |el| {
                         el.child(
                             div()
                                 .id(("cc-tr-cancel", index))
@@ -1666,9 +1678,7 @@ impl ControlCenter {
 
         col = col.child(self.small_button("cc-preview", if self.show_preview { "隐藏内容" } else { "显示剪贴板内容" }, t, cx, |this| {
             this.show_preview = !this.show_preview;
-            if this.show_preview {
-                this.send(CcCommand::RefreshClipboard);
-            }
+            this.send(CcCommand::Preview(this.show_preview));
         }));
         if self.show_preview {
             let preview = &s.clipboard_preview;

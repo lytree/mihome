@@ -5,7 +5,6 @@ use std::borrow::Cow;
 
 pub const FONT_REGULAR: &[u8] = include_bytes!("../../assets/font/misans-regular.ttf");
 pub const FONT_MEDIUM: &[u8] = include_bytes!("../../assets/font/misans-medium.ttf");
-pub const FONT_DEMIBOLD: &[u8] = include_bytes!("../../assets/font/misans-demibold.ttf");
 pub const APP_ICON: &[u8] = include_bytes!("../../assets/mihome.ico");
 
 const DEVICE_IPHONE: &[u8] = include_bytes!("../../assets/device/device_connect_iphone.png");

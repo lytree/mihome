@@ -6,7 +6,7 @@ use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
     OpenClipboard,
 };
-use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 
 const CF_UNICODETEXT: u32 = 13;
@@ -14,13 +14,19 @@ const CF_HDROP: u32 = 15;
 const CF_DIB: u32 = 8;
 const MAX_PREVIEW_LENGTH: usize = 280;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClipboardContentPreview {
     /// text / files / image / empty / busy
     pub kind: String,
     pub text: String,
     pub meta: String,
     pub has_content: bool,
+}
+
+pub fn clear_cache() {
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = None;
+    }
 }
 
 struct Cache {
@@ -79,7 +85,7 @@ fn read_core(max_lines: i32) -> ClipboardContentPreview {
                             return ClipboardContentPreview {
                                 kind: "text".into(),
                                 text,
-                                meta: format!("文本 · {} 字", raw.chars().count()),
+                                meta: if raw.len() > MAX_PREVIEW_LENGTH { "文本 · 节选".into() } else { format!("文本 · {} 字", raw.chars().count()) },
                                 has_content: true,
                             };
                         }
@@ -155,8 +161,12 @@ fn read_wide_from_handle(handle: HANDLE) -> Option<String> {
             return None;
         }
         let mut length = 0usize;
-        while *pointer.add(length) != 0 && length < 1_000_000 {
+        let limit = (GlobalSize(HGLOBAL(handle.0)) / 2).min(MAX_PREVIEW_LENGTH * 2 + 2);
+        while length < limit && *pointer.add(length) != 0 {
             length += 1;
+        }
+        if length > 0 && (0xd800..=0xdbff).contains(&*pointer.add(length - 1)) {
+            length -= 1;
         }
         let slice = std::slice::from_raw_parts(pointer, length);
         let text = String::from_utf16_lossy(slice);
