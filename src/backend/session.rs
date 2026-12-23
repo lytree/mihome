@@ -33,6 +33,7 @@ pub struct ActiveSession {
     pub kind: BackendKind,
     pub backend_name: String,
     pub host_executable: String,
+    pub screen_share_installed: bool,
     pub host_location: String,
     pub native: Option<Arc<NativeHost>>,
 }
@@ -218,6 +219,9 @@ impl InterconnectSession {
         Ok(ActiveSession {
             kind: BackendKind::HyperConnect,
             backend_name: "小米互联服务".into(),
+            screen_share_installed: std::path::Path::new(&host.location.as_ref().unwrap_or(&location).path)
+                .with_file_name("MiScreenShare.exe")
+                .is_file(),
             host_executable: native::locate_host()
                 .and_then(|loc| std::path::Path::new(&loc.path).file_name().map(|name| name.to_string_lossy().to_string()))
                 .unwrap_or_else(|| "MiPcContinuity.exe".into()),
@@ -452,6 +456,11 @@ impl InterconnectSession {
         } else {
             return Err(InterconnectError::new(errors::NATIVE_HOST_NOT_READY, "尚未连接互联服务"));
         }
+    }
+
+    pub fn supports_shared_desktop(&self) -> bool {
+        self.active().is_some_and(|host| host.screen_share_installed)
+            && self.is_host_implemented("interconnect.openSharedDesktop")
     }
 
     pub async fn open_shared_desktop(&self, device_id: &str) -> Result<NativeReceipt, InterconnectError> {

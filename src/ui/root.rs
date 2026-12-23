@@ -982,10 +982,7 @@ impl Root {
             }
             CcCommand::SendFiles(paths) => self.send_files(paths, cx),
             CcCommand::OpenSharedDesktop => {
-                let device_id = self
-                    .screen_target_id()
-                    .or_else(|| self.selected_device_id());
-                if let Some(device_id) = device_id {
+                if let Some(device_id) = self.screen_target_id() {
                     self.open_shared_desktop(device_id, cx);
                 }
             }
@@ -1052,10 +1049,7 @@ impl Root {
 
     fn write_cc(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected_device().cloned();
-        let shared_desktop_active = matches!(
-            self.shared_desktop.status.as_str(),
-            "connected" | "streaming" | "opened" | "active" | "running"
-        );
+        let shared_desktop_active = self.shared_desktop_active();
         let clipping_effective = self.clipboard_snapshot.effective;
         let account_name = self.account_name_text();
         let account_logged_in = self.account.as_ref().is_some_and(|a| a.logged_in);
@@ -1093,6 +1087,7 @@ impl Root {
             shared.clipboard_shortcut = clipboard_shortcut;
             shared.hotkey_status = hotkey_status;
             shared.shared_desktop_active = shared_desktop_active;
+            shared.screen_unavailable = self.screen_unavailable();
             shared.shared_desktop_status = self.shared_desktop.status.clone();
             shared.shared_desktop_message = shared_desktop_message;
             shared.recent_apps = recent_apps;
@@ -1618,51 +1613,51 @@ impl Root {
         );
     }
 
-    pub fn screen_target_id(&self) -> Option<String> {
-        self.devices
-            .iter()
-            .find(|d| d.selected && (d.capabilities.shared_desktop || d.capabilities.screen_mirroring))
-            .or_else(|| {
-                self.devices
-                    .iter()
-                    .find(|d| d.capabilities.shared_desktop || d.capabilities.screen_mirroring)
-            })
-            .map(|d| d.id.clone())
+    pub fn screen_unavailable(&self) -> Option<&'static str> {
+        if !self.connected {
+            Some("互联服务未连接")
+        } else if let Some(device) = self.selected_device() {
+            if !device.capabilities.shared_desktop {
+                Some("当前设备不支持妙享桌面")
+            } else if !self.session.supports_shared_desktop() {
+                Some("当前互联服务未提供妙享桌面组件")
+            } else if !device.online {
+                Some("当前设备离线")
+            } else {
+                None
+            }
+        } else {
+            Some("未选择设备")
+        }
     }
 
-    pub fn screen_target(&self) -> Option<&Device> {
-        let id = self.screen_target_id()?;
-        self.devices.iter().find(|d| d.id == id)
+    pub fn screen_target_id(&self) -> Option<String> {
+        self.selected_device_id().filter(|_| self.screen_unavailable().is_none())
     }
 
     pub fn shared_desktop_active(&self) -> bool {
         matches!(
             self.shared_desktop.status.as_str(),
-            "connected" | "streaming" | "opened" | "active" | "running"
+            "open" | "connected" | "streaming" | "opened" | "active" | "running"
         )
     }
 
     pub fn shared_desktop_status_text(&self) -> String {
         match self.shared_desktop.status.as_str() {
-            "connected" | "streaming" | "opened" | "active" | "running" => "妙享桌面进行中".into(),
+            "open" | "connected" | "streaming" | "opened" | "active" | "running" => "妙享桌面进行中".into(),
             "closed" | "disconnected" | "stopped" | "" => "妙享桌面未打开".into(),
             other => format!("妙享桌面状态：{other}"),
         }
     }
 
     pub fn open_shared_desktop(&mut self, device_id: String, cx: &mut Context<Self>) {
-        let device = self.devices.iter().find(|d| d.id == device_id).cloned();
-        if let Some(device) = &device {
-            if !device.online {
-                self.screen_message = "目标设备当前离线，无法打开妙享桌面".into();
-                self.toast(self.screen_message.clone(), true);
-                return;
-            }
-            if !(device.capabilities.shared_desktop || device.capabilities.screen_mirroring) {
-                self.screen_message = "目标设备不支持妙享桌面".into();
-                self.toast(self.screen_message.clone(), true);
-                return;
-            }
+        if let Some(reason) = self.screen_unavailable() {
+            self.toast(reason, true);
+            return;
+        }
+        if self.selected_device_id().as_deref() != Some(device_id.as_str()) {
+            self.toast("当前设备已切换，请重新打开妙享桌面", true);
+            return;
         }
         let session = self.session.clone();
         Self::run_task(

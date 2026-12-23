@@ -90,6 +90,7 @@ pub struct CcSharedData {
     pub clipboard_shortcut: String,
     pub hotkey_status: String,
     pub shared_desktop_active: bool,
+    pub screen_unavailable: Option<&'static str>,
     pub shared_desktop_status: String,
     pub shared_desktop_message: String,
     pub recent_apps: Option<Vec<RecentApp>>,
@@ -126,6 +127,7 @@ impl CcSharedData {
             clipboard_shortcut: String::new(),
             hotkey_status: String::new(),
             shared_desktop_active: false,
+            screen_unavailable: Some("互联服务未连接"),
             shared_desktop_status: String::new(),
             shared_desktop_message: String::new(),
             recent_apps: None,
@@ -573,7 +575,9 @@ impl ControlCenter {
         } else {
             format!("{} 台设备", s.device_count)
         };
-        let screen_desc = if s.shared_desktop_active {
+        let screen_desc = if s.screen_unavailable.is_some() {
+            "不可用"
+        } else if s.shared_desktop_active {
             "进行中"
         } else {
             "未打开"
@@ -1342,20 +1346,10 @@ impl ControlCenter {
 
     fn render_screen(&mut self, s: &CcSharedData, cx: &mut Context<Self>) -> Div {
         let t = &s.theme;
-        let active = s.shared_desktop_active;
-        let target = s
-            .devices
-            .iter()
-            .find(|d| {
-                d.selected && (d.capabilities.shared_desktop || d.capabilities.screen_mirroring)
-            })
-            .or_else(|| {
-                s.devices
-                    .iter()
-                    .find(|d| d.capabilities.shared_desktop || d.capabilities.screen_mirroring)
-            })
-            .cloned();
-        let status_text = shared_desktop_status_text(&s.shared_desktop_status);
+        let active = s.shared_desktop_active && s.screen_unavailable.is_none();
+        let target = &s.selected;
+        let status_text = s.screen_unavailable.map(String::from)
+            .unwrap_or_else(|| shared_desktop_status_text(&s.shared_desktop_status));
 
         let mut col = div()
             .flex()
@@ -1375,7 +1369,7 @@ impl ControlCenter {
                     if d.online { "在线" } else { "离线" }
                 )
             })
-            .unwrap_or_else(|| "没有支持妙享桌面的设备".into());
+            .unwrap_or_else(|| "未选择设备".into());
         let mut op = div()
             .flex()
             .flex_col()
@@ -1399,7 +1393,7 @@ impl ControlCenter {
                             .child("投屏目标"),
                     )
                     .child(self.pill(
-                        if active { "进行中" } else { "未打开" },
+                        if active { "进行中" } else if s.screen_unavailable.is_some() { "不可用" } else { "未打开" },
                         if active { t.success } else { t.cc_secondary },
                         if active { t.status_tip_bg } else { t.cc_device_icon_fill },
                         t,
@@ -1431,7 +1425,11 @@ impl ControlCenter {
                 .child(self.small_button("cc-screen-disconnect", "断开", t, cx, |this| {
                     this.send(CcCommand::DisconnectSharedDesktop);
                 }));
-        } else if target.is_some() {
+        } else if s.shared_desktop_active {
+            buttons = buttons.child(self.small_button("cc-screen-disconnect", "断开已有会话", t, cx, |this| {
+                this.send(CcCommand::DisconnectSharedDesktop);
+            }));
+        } else if s.screen_unavailable.is_none() {
             buttons = buttons.child(self.primary_small("cc-screen-open", "打开妙享桌面", t, cx, |this| {
                 this.send(CcCommand::OpenSharedDesktop);
             }));
@@ -2099,7 +2097,7 @@ fn transfer_status_label(status: &str) -> String {
 
 fn shared_desktop_status_text(status: &str) -> String {
     match status.trim().to_ascii_lowercase().as_str() {
-        "connected" | "streaming" | "opened" | "active" | "running" => "妙享桌面进行中".into(),
+        "open" | "connected" | "streaming" | "opened" | "active" | "running" => "妙享桌面进行中".into(),
         "closed" | "disconnected" | "stopped" | "" => "妙享桌面未打开".into(),
         other => format!("妙享桌面状态：{other}"),
     }

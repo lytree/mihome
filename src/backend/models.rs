@@ -75,7 +75,7 @@ impl Device {
         if c.file_transfer {
             parts.push("互传");
         }
-        if c.shared_desktop || c.screen_mirroring {
+        if c.shared_desktop {
             parts.push("投屏");
         }
         if c.keyboard_mouse_share {

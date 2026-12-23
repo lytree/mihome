@@ -412,18 +412,19 @@ impl Root {
 
     fn overview_screen_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme.clone();
-        let active = self.shared_desktop_active();
-        let target = self.screen_target().cloned();
-        let target_id = target.as_ref().map(|d| d.id.clone());
-        let target_name = target
-            .as_ref()
-            .map(|d| d.display_name())
-            .unwrap_or_else(|| "没有可用设备".into());
-        let status_text = self.shared_desktop_status_text();
+        let target_id = self.screen_target_id();
+        let unavailable = self.screen_unavailable();
+        let active = self.shared_desktop_active() && unavailable.is_none();
 
         let mut actions = div().flex().flex_row().gap(px(8.));
-        match (active, target_id.clone()) {
-            (true, _) => {
+        match (self.shared_desktop_active(), target_id) {
+            (true, None) => {
+                actions = actions.child(
+                    secondary_button(("ov-screen-disconnect", 0usize), "断开已有会话", &t)
+                        .on_click(cx.listener(|this, _, _, cx| this.disconnect_shared_desktop(cx))),
+                );
+            }
+            (true, Some(_)) => {
                 actions = actions
                     .child(
                         primary_button(("ov-screen-activate", 0usize), "激活窗口", &t)
@@ -465,14 +466,12 @@ impl Root {
                     .justify_between()
                     .child(title_text("妙享桌面", &t, 15.))
                     .child(pill(
-                        if active { "进行中" } else { "未打开" },
+                        if active { "进行中" } else if unavailable.is_some() { "不可用" } else { "未打开" },
                         if active { t.success } else { t.text_secondary },
                         if active { argb(0x1A05C575) } else { t.icon_bg },
                     )),
             )
-            .when(target_id != self.selected_device_id() || active, |el| {
-                el.child(subtitle_text(format!("{target_name} · {status_text}"), &t))
-            })
+            .when_some(unavailable, |el, reason| el.child(subtitle_text(reason, &t)))
             .child(actions)
             .into_any_element()
     }
@@ -974,9 +973,10 @@ impl Root {
 
     fn page_screen(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme.clone();
-        let target = self.screen_target().cloned();
-        let active = self.shared_desktop_active();
-        let status_text = self.shared_desktop_status_text();
+        let target = self.selected_device().cloned();
+        let unavailable = self.screen_unavailable();
+        let active = self.shared_desktop_active() && unavailable.is_none();
+        let status_text = unavailable.map(String::from).unwrap_or_else(|| self.shared_desktop_status_text());
 
         let mut content = div()
             .flex()
@@ -987,7 +987,7 @@ impl Root {
             .when(!self.connected, |el| el.child(self.connection_banner(cx)));
 
         // 设备与操作卡
-        let target_id = target.as_ref().map(|d| d.id.clone());
+        let target_id = self.screen_target_id();
         let target_name = target
             .as_ref()
             .map(|d| {
@@ -997,7 +997,7 @@ impl Root {
                     if d.online { "在线" } else { "离线" }
                 )
             })
-            .unwrap_or_else(|| "没有支持妙享桌面的设备".into());
+            .unwrap_or_else(|| "未选择设备".into());
         let mut operation_card = card_padded(&t)
             .gap(px(12.))
             .child(
@@ -1008,7 +1008,7 @@ impl Root {
                     .justify_between()
                     .child(title_text("投屏目标", &t, 15.))
                     .child(pill(
-                        if active { "进行中" } else { "未打开" },
+                        if active { "进行中" } else if unavailable.is_some() { "不可用" } else { "未打开" },
                         if active { t.success } else { t.text_secondary },
                         if active { argb(0x1A05C575) } else { t.icon_bg },
                     )),
@@ -1022,8 +1022,14 @@ impl Root {
             .child(subtitle_text(status_text.clone(), &t));
 
         let mut buttons = div().flex().flex_row().flex_wrap().gap(px(8.));
-        match (active, target_id.clone()) {
-            (true, _) => {
+        match (self.shared_desktop_active(), target_id) {
+            (true, None) => {
+                buttons = buttons.child(
+                    danger_button(("screen-disconnect", 0usize), "断开已有会话", &t)
+                        .on_click(cx.listener(|this, _, _, cx| this.disconnect_shared_desktop(cx))),
+                );
+            }
+            (true, Some(_)) => {
                 buttons = buttons
                     .child(
                         primary_button(("screen-activate", 0usize), "激活窗口", &t)
