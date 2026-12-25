@@ -84,7 +84,7 @@ jobs:
           MiHome Windows 运行包 $env:VERSION
 
           目录说明：
-          - mihome.exe   小米互联桌面端（Rust + GPUI），双击即可运行；图标、字体与着色器已内嵌。
+          - mihome.exe   小米互联桌面端（Rust + GPUI），双击即可运行；图标与着色器已内嵌。
           - LICENSE      开源许可。
 
           运行要求：

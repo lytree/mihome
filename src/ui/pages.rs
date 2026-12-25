@@ -12,6 +12,11 @@ use gpui::*;
 
 impl Root {
     pub fn render_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self.page != Page::Logs && !self.logs.is_empty() {
+            // 日志正文最多 4 × 256 KB，离开日志页后及时释放，避免长期驻留。
+            self.logs.clear();
+            self.logs.shrink_to_fit();
+        }
         if self.page != Page::Clipboard {
             self.show_preview = false;
         }

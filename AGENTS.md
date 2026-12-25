@@ -65,12 +65,17 @@
 ## 3. 界面与代码约束
 
 - **界面栈是 Rust + GPUI**（仓库根目录 `Cargo.toml` / `src`，`gpui` / `gpui_platform` 0.3.0）。
-  主窗口 1160×756（48 顶栏 + 96 图标导航栏）+ 托盘控制中心浮层 328×568，MiSans 字体、
+  主窗口 1160×756（48 顶栏 + 96 图标导航栏）+ 托盘控制中心浮层 328×568，系统 UI 字体、
   强调色 `#3482FF`、卡片圆角 16。
 - **无 WebView**：不引 WebView2、不内嵌浏览器、不走 JS 桥。
-- 字体 / 图标 / 背景 / 预编译着色器（`.cso`）全部内嵌进二进制（`src/ui/assets.rs` 的
+- 图标 / 预编译着色器（`.cso`）内嵌进二进制（`src/ui/assets.rs` 的
   `include_bytes!` 与 `icons!` 静态表），运行时不读外部资源文件；图标源文件在
-  `assets/`。改着色器后用 `tools/shader-build` 重新生成。
+  `assets/`。未使用的背景 / 设备 PNG 与 `assets/font/` 不参与构建，`icons!` 只登记界面
+  实际引用到的图标。改着色器后用 `tools/shader-build` 重新生成。
+- **界面不内嵌字体，统一使用系统 UI 字体**：`src/ui/widgets.rs` 的 `FONT_FAMILY` 为
+  `.SystemUIFont`，由 GPUI 映射到 Windows 系统界面字体（中文环境为 Microsoft YaHei UI，
+  拉丁字符走系统字体，缺字由 DirectWrite 系统回退）。不要为了观感再内嵌完整 MiSans
+  （每份约 7.7 MB 常驻内存）。
 - 主题颜色集中在 `src/ui/theme.rs`，不要在各页面写死颜色；卡片与控件描边统一走
   `src/ui/widgets.rs` 的辅助函数。
 - 托盘：`backend/tray.rs`（`Shell_NotifyIcon` + 独立消息线程）；单实例 / 自启动 / 提权重启在

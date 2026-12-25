@@ -22,7 +22,6 @@ use gpui::{
     App, Bounds, QuitMode, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions,
     px, size,
 };
-use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -54,7 +53,11 @@ fn main() {
     }
 
     let settings = AppSettings::load();
+    // 后端基本都是异步管道 / RPC 调用，固定少量工作线程即可；会阻塞的操作（探测环境、检查更新、
+    // 等待提权子进程）都放到 spawn_blocking，避免按 CPU 核数拉起一整排长期驻留的线程。
     let rt = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
         .enable_all()
         .thread_name("mihome-backend")
         .build()
@@ -87,14 +90,6 @@ fn main() {
         .with_assets(ui::assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            let fonts: Vec<Cow<'static, [u8]>> = vec![
-                Cow::Borrowed(ui::assets::FONT_REGULAR),
-                Cow::Borrowed(ui::assets::FONT_MEDIUM),
-            ];
-            if let Err(error) = cx.text_system().add_fonts(fonts) {
-                log::warn(format!("加载 MiSans 字体失败：{error}"));
-            }
-
             let bounds = Bounds::centered(None, size(px(1160.), px(756.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

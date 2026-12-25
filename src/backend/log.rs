@@ -98,10 +98,32 @@ pub fn read_recent_logs(limit_bytes: usize) -> Vec<(String, String)> {
         .take(4)
         .map(|(_, path)| {
             let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let content = fs::read(&path).unwrap_or_default();
-            let start = content.len().saturating_sub(limit_bytes);
-            let text = String::from_utf8_lossy(&content[start..]).to_string();
+            let text = read_tail(&path, limit_bytes);
             (name, text)
         })
         .collect()
+}
+
+/// 只读取文件末尾 `limit_bytes` 字节，避免整份日志读进内存后再截断（大日志会瞬间拉高内存）。
+fn read_tail(path: &std::path::Path, limit_bytes: usize) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let Ok(mut file) = fs::File::open(path) else {
+        return String::new();
+    };
+    let length = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = length.saturating_sub(limit_bytes as u64);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut buffer = Vec::with_capacity((length - start) as usize);
+    if file.take(limit_bytes as u64).read_to_end(&mut buffer).is_err() {
+        return String::new();
+    }
+    // 从多字节字符中间截断时丢掉开头不完整的 UTF-8 续字节，其余部分按有损解码。
+    let offset = buffer
+        .iter()
+        .position(|byte| (byte & 0xC0) != 0x80)
+        .unwrap_or(buffer.len());
+    String::from_utf8_lossy(&buffer[offset..]).to_string()
 }

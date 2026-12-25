@@ -1,4 +1,4 @@
-//! 通用控件样式助手：卡片、按钮、开关、分段控制等（统一 MiSans 字体与圆角）。
+//! 通用控件样式助手：卡片、按钮、开关、分段控制等（统一系统 UI 字体与圆角）。
 
 use crate::ui::theme::Theme;
 use gpui::prelude::*;
@@ -6,7 +6,8 @@ use gpui::{
     Div, ElementId, FontWeight, Rgba, SharedString, Stateful, div, font, px, rgb, svg, Svg,
 };
 
-pub const FONT_FAMILY: &str = "MiSans";
+// `.SystemUIFont` 由 GPUI 映射为 Windows 系统界面字体（中文环境为 Microsoft YaHei UI），不内嵌字体文件。
+pub const FONT_FAMILY: &str = ".SystemUIFont";
 
 pub fn tfont() -> gpui::Font {
     font(FONT_FAMILY)

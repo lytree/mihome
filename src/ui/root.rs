@@ -139,7 +139,7 @@ pub struct Root {
     pub hotkey_registered: bool,
     pub update_result: Option<UpdateCheckResult>,
     pub update_checking: bool,
-    pub logs: Vec<(String, String)>,
+    pub logs: Vec<(String, SharedString)>,
     pub notification_list: ListState,
     pub notification_entries: Vec<NotificationEntry>,
     pub toast: Option<(String, bool)>,
@@ -791,14 +791,20 @@ impl Root {
 
     pub fn refresh_environment(&mut self, cx: &mut Context<Self>) {
         self.env_busy = true;
+        // 服务探测与防火墙 COM 枚举都是同步阻塞调用，放到阻塞线程池里执行。
         let fut = async move {
-            let env = environment::probe();
-            let firewall = firewall::check(None);
-            (env, firewall)
+            tokio::task::spawn_blocking(move || {
+                let env = environment::probe();
+                let firewall = firewall::check(None);
+                (env, firewall)
+            })
+            .await
         };
-        Self::run_task(cx, &self.rt, fut, |this, (env, firewall), _cx| {
-            this.environment = Some(env);
-            this.firewall = firewall;
+        Self::run_task(cx, &self.rt, fut, |this, result, _cx| {
+            if let Ok((env, firewall)) = result {
+                this.environment = Some(env);
+                this.firewall = firewall;
+            }
             this.env_busy = false;
         });
     }
@@ -808,7 +814,20 @@ impl Root {
             return;
         }
         self.update_checking = true;
-        let fut = async move { updater::check() };
+        // ureq 是同步 HTTP 客户端（最多阻塞 12 秒），不能占用异步工作线程。
+        let fut = async move {
+            match tokio::task::spawn_blocking(updater::check).await {
+                Ok(result) => result,
+                Err(error) => updater::UpdateCheckResult {
+                    current_version: updater::CURRENT_VERSION.to_string(),
+                    latest_version: updater::CURRENT_VERSION.to_string(),
+                    has_update: false,
+                    release_url: None,
+                    notes: None,
+                    error: Some(format!("检查更新失败：{error}")),
+                },
+            }
+        };
         Self::run_task(cx, &self.rt, fut, |this, result, _cx| {
             this.update_checking = false;
             this.update_checking_done = true;
@@ -817,7 +836,10 @@ impl Root {
     }
 
     pub fn load_logs(&mut self) {
-        self.logs = log::read_recent_logs(256 * 1024);
+        self.logs = log::read_recent_logs(256 * 1024)
+            .into_iter()
+            .map(|(name, text)| (name, SharedString::from(text)))
+            .collect();
     }
 
     fn handle_tray(&mut self, event: TrayEvent, cx: &mut Context<Self>) {
@@ -1834,9 +1856,16 @@ impl Root {
     pub fn run_firewall_action(&mut self, action: firewall::FirewallElevatedAction, cx: &mut Context<Self>) {
         self.env_busy = true;
         self.env_message = format!("正在申请管理员权限执行：{}…", action.action_name());
-        let fut = async move { firewall::run_elevated(action) };
-        Self::run_task(cx, &self.rt, fut, move |this, outcome, _cx| {
+        // 等待 UAC 与提权子进程是阻塞操作，放到阻塞线程池里避免占住异步工作线程。
+        let fut = async move {
+            tokio::task::spawn_blocking(move || firewall::run_elevated(action)).await
+        };
+        Self::run_task(cx, &self.rt, fut, move |this, result, cx| {
             this.env_busy = false;
+            let outcome = match result {
+                Ok(outcome) => outcome,
+                Err(error) => firewall::FirewallElevatedOutcome::failure(format!("执行提权操作失败：{error}")),
+            };
             if outcome.cancelled {
                 this.env_message = "已取消管理员授权".into();
                 this.toast("已取消管理员授权", false);
@@ -1852,7 +1881,7 @@ impl Root {
                 );
                 this.toast(this.env_message.clone(), false);
             }
-            this.firewall = firewall::check(None);
+            this.refresh_environment(cx);
         });
     }
 
@@ -1878,9 +1907,20 @@ impl Root {
         }
         self.env_busy = true;
         self.env_message = format!("正在申请管理员权限{}服务…", if start { "启动" } else { "停止" });
-        let fut = async move { crate::backend::elevated::run_elevated_service(&names, start) };
-        Self::run_task(cx, &self.rt, fut, move |this, outcome, _cx| {
+        let fut = async move {
+            tokio::task::spawn_blocking(move || {
+                crate::backend::elevated::run_elevated_service(&names, start)
+            })
+            .await
+        };
+        Self::run_task(cx, &self.rt, fut, move |this, result, _cx| {
             this.env_busy = false;
+            let outcome = match result {
+                Ok(outcome) => outcome,
+                Err(error) => crate::backend::elevated::ElevatedServiceOutcome::failure(format!(
+                    "执行提权操作失败：{error}"
+                )),
+            };
             if outcome.cancelled {
                 this.env_message = "已取消管理员授权".into();
                 this.toast(this.env_message.clone(), false);
