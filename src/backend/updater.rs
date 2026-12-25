@@ -2,6 +2,7 @@
 
 use super::log;
 use serde::Serialize;
+use std::sync::Arc;
 use std::time::Duration;
 
 const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/lytree/mihome/releases/latest";
@@ -78,9 +79,14 @@ fn failed(current: String, error: String) -> UpdateCheckResult {
 }
 
 fn fetch_latest(current: &str) -> Result<UpdateCheckResult, String> {
+    // ureq 2 的 native-tls 特性不会自动生效，必须显式把连接器交给 Agent，否则 HTTPS 请求会报
+    // “Unknown Scheme: cannot make HTTPS request because no TLS backend is configured”。
+    let tls = ureq::native_tls::TlsConnector::new()
+        .map_err(|error| format!("初始化 TLS 失败：{error}"))?;
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(12))
         .user_agent(&format!("MiHome.Desktop/{current}"))
+        .tls_connector(Arc::new(tls))
         .build();
 
     let response = agent
